@@ -1,0 +1,6 @@
+[delivery]
+upstream = "andrewcamerongraham/counterpart-agent-tools"
+fork_owner = "supernecronomicon"
+fork_remote = "fork"
+base = "main"
+home = "andrewcamerongraham/counterpart-agent-tools"

@@ -1,0 +1,13 @@
+[project]
+name = "counterpart-agent-tools"
+version = "0.0.0"
+description = "A collection of vendor-agnostic tools and skills"
+requires-python = ">=3.14"
+license = "MPL-2.0"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tools"]
