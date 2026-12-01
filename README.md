@@ -17,7 +17,7 @@ The repository uses a uv workspace. Python requires 3.14 or later. Pytest collec
 uv sync --locked
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy .
+uv run mypy . .github/scripts/release_check.py
 uv run pytest
 ```
 
@@ -31,6 +31,7 @@ uv run pre-commit run --all-files
 ```
 
 The hooks run the same whole-tree lint, format and type commands as CI.
+The type command adds the release script explicitly because mypy's `.` discovery skips dot-directories.
 
 ## Components and releases
 
