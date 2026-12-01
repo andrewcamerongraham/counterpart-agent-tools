@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
 .counterpart/
 .claude/plans/
 __pycache__/
