@@ -18,7 +18,13 @@ repos:
         always_run: true
       - id: mypy
         name: mypy
-        entry: uv run mypy . .github/scripts/release_check.py
+        entry: uv run mypy .
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: mypy-release-script
+        name: mypy release script
+        entry: uv run mypy .github/scripts/release_check.py
         language: system
         pass_filenames: false
         always_run: true
