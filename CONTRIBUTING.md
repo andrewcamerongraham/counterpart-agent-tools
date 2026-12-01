@@ -115,13 +115,27 @@ Before a deliberate retarget, replace `release-smoke` success with `pending`. Fo
 
 GitHub statuses alone do not enforce base identity. This explicit maintainer pre-merge obligation supplies that part. CI handles pull request `edited` base changes as well as opened, reopened and synchronize events.
 
-For a base advance that emits no head event, read the current pair with `gh pr view PR --json baseRefName,baseRefOid,headRefOid`. Dispatch `ci.yml` from the reviewed foundation revision with explicit operands:
+For every live-pair comparison, read the base branch name and head SHA from the pull request:
+
+```sh
+gh pr view PR --repo OWNER/REPO --json baseRefName,headRefOid
+```
+
+Read the current base SHA from that branch's tip:
+
+```sh
+gh api repos/OWNER/REPO/branches/BASE_BRANCH --jq .commit.sha
+```
+
+Replace `BASE_BRANCH` with the returned `baseRefName`, URL-encoded as a path segment. Use the returned `.commit.sha` as `BASE_SHA` and `headRefOid` as `HEAD_SHA`. PR metadata fields `baseRefOid` and REST `pulls.base.sha` can remain stale after the base branch advances. They do not establish its current tip.
+
+For a base advance that emits no head event, obtain the current pair with these lookups. Dispatch `ci.yml` from the reviewed foundation revision with explicit operands:
 
 ```sh
 gh workflow run ci.yml --ref FOUNDATION_REF -f base=BASE_SHA -f head=HEAD_SHA
 ```
 
-The manual run checks out the supplied head, runs both quality legs and the release check, and logs both operands. Compare those logs with a fresh PR query before merging. A rerun of an old event can retain stale operands, so it cannot count. Manual runs provide pair-specific evidence; verify the native required PR checks separately. They do not silently replace branch protection's required contexts.
+The manual run checks out the supplied head, runs both quality legs and the release check, and logs both operands. Before merging, compare those logs with fresh PR and base-branch-tip lookups as described above. A rerun of an old event can retain stale operands, so it cannot count. Manual runs provide pair-specific evidence; verify the native required PR checks separately. They do not silently replace branch protection's required contexts.
 
 To record a reviewed smoke result, use the exact head and dated report URL:
 
