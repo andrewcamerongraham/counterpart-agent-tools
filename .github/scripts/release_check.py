@@ -70,7 +70,9 @@ def resolve_revision(root: Path, revision: str) -> str:
 
 def tag_exists(root: Path, tag: str) -> bool:
     """Whether a tag names a commit."""
-    result = run_git(root, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}")
+    result = run_git(
+        root, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"
+    )
     return result.returncode == 0
 
 
@@ -118,7 +120,9 @@ def read_manifest(root: Path, revision: str) -> dict[str, str]:
     manifest: dict[str, str] = {}
     for key, value in cast(dict[object, object], parsed).items():
         if not isinstance(key, str) or not isinstance(value, str):
-            raise CheckError(".release-please-manifest.json must map strings to strings")
+            raise CheckError(
+                ".release-please-manifest.json must map strings to strings"
+            )
         manifest[key] = value
     return manifest
 
@@ -239,8 +243,12 @@ def workspace_members(root: Path, revision: str) -> dict[str, Member]:
         if isinstance(uv, dict):
             workspace = cast(dict[str, object], uv).get("workspace")
             if isinstance(workspace, dict):
-                patterns = string_list(cast(dict[str, object], workspace).get("members"))
-                excludes = string_list(cast(dict[str, object], workspace).get("exclude"))
+                patterns = string_list(
+                    cast(dict[str, object], workspace).get("members")
+                )
+                excludes = string_list(
+                    cast(dict[str, object], workspace).get("exclude")
+                )
     if patterns:
         tree = git_text(root, "ls-tree", "-r", "--name-only", revision)
         directories: set[str] = set()
@@ -261,7 +269,9 @@ def workspace_members(root: Path, revision: str) -> dict[str, Member]:
     return members
 
 
-def component_member(members: Mapping[str, Member], component: Component) -> Member | None:
+def component_member(
+    members: Mapping[str, Member], component: Component
+) -> Member | None:
     """Find the workspace member for one release-please component."""
     for member in members.values():
         if member.path == component.path:

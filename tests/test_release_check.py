@@ -224,7 +224,9 @@ def test_release_check_dependency_closure(tmp_path: Path, case: str) -> None:
 def test_release_check_controls(tmp_path: Path, case: str, expected: int) -> None:
     repo = tmp_path / "repo"
     graph = {"credentials": [], "notify": ["credentials"], "other": []}
-    base, versions = seed(repo, graph, [] if case == "empty-components" else list(graph))
+    base, versions = seed(
+        repo, graph, [] if case == "empty-components" else list(graph)
+    )
     if case == "unrelated":
         versions["other"] = "0.2.0"
         write(repo, "tools/other/module.py", "VALUE = 2\n")
@@ -243,7 +245,9 @@ def test_release_check_controls(tmp_path: Path, case: str, expected: int) -> Non
     if case == "missing-manifest":
         (repo / ".release-please-manifest.json").unlink()
     head = commit(repo)
-    check(repo, "absent-revision" if case == "missing-revision" else base, head, expected)
+    check(
+        repo, "absent-revision" if case == "missing-revision" else base, head, expected
+    )
 
 
 @pytest.mark.parametrize(
