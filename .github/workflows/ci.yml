@@ -47,7 +47,7 @@ jobs:
       - name: Ruff format
         run: sh .github/scripts/offline-check.sh ruff format --check .
       - name: Mypy
-        run: sh .github/scripts/offline-check.sh mypy .
+        run: sh .github/scripts/offline-check.sh mypy . .github/scripts/release_check.py
       - name: Pytest
         run: sh .github/scripts/offline-check.sh pytest
       - name: Record the comparison pair
