@@ -94,7 +94,9 @@ def _run(name: str, argv: list[str], executable: str, timeout: float) -> str:
         try:
             value = str(view[:used], encoding="utf-8", errors="strict").strip()
         except UnicodeDecodeError:
-            raise CredentialError(f"{name}: command output is not valid UTF-8") from None
+            raise CredentialError(
+                f"{name}: command output is not valid UTF-8"
+            ) from None
         if not value:
             raise CredentialError(f"{name}: command produced no output")
         return value
