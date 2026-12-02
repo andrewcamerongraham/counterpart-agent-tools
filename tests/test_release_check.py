@@ -251,6 +251,111 @@ def test_release_check_controls(tmp_path: Path, case: str, expected: int) -> Non
 
 
 @pytest.mark.parametrize(
+    "case,expected",
+    [
+        ("empty", 0),
+        ("registered-zero", 0),
+        ("first-release", 0),
+        ("missing-dependant", 1),
+        ("all-bumped", 0),
+    ],
+)
+def test_release_check_bootstrap(tmp_path: Path, case: str, expected: int) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    git(repo, "config", "user.name", "Fixture")
+    git(repo, "config", "user.email", "fixture@example.invalid")
+    write(
+        repo,
+        "pyproject.toml",
+        '[project]\nname = "fixture"\nversion = "0.0.0"\n'
+        '[tool.uv.workspace]\nmembers = ["tools/*"]\n',
+    )
+    # Before registration, this edge must not create an old-release obligation.
+    member(repo, "credentials", [])
+    member(repo, "notify", ["credentials"])
+    base = commit(repo)
+    registered = [] if case == "empty" else ["credentials", "notify"]
+    write(
+        repo,
+        "release-please-config.json",
+        json.dumps(
+            {
+                "packages": {
+                    f"tools/{name}": {"release-type": "python", "package-name": name}
+                    for name in registered
+                }
+            }
+        ),
+    )
+    versions = dict.fromkeys(registered, "0.0.0")
+    if case in ("first-release", "missing-dependant", "all-bumped"):
+        versions["credentials"] = "0.1.0"
+    if case == "first-release":
+        member(repo, "notify", [])
+    if case == "all-bumped":
+        versions["notify"] = "0.1.0"
+    manifest(repo, versions)
+    check(repo, base, commit(repo), expected)
+
+
+@pytest.mark.parametrize("revision", ["base", "head"])
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "config-only",
+        "manifest-only",
+        "malformed-config",
+        "malformed-manifest",
+        "path-disagreement",
+        "invalid-version",
+    ],
+)
+def test_release_check_invalid_release_state(
+    tmp_path: Path, revision: str, fault: str
+) -> None:
+    repo = tmp_path / "repo"
+    base, _versions = seed(repo, {}, [])
+    config = (repo / "release-please-config.json").read_text(encoding="utf-8")
+    if fault == "config-only":
+        (repo / ".release-please-manifest.json").unlink()
+    elif fault == "manifest-only":
+        (repo / "release-please-config.json").unlink()
+    elif fault == "malformed-config":
+        write(repo, "release-please-config.json", "{")
+    elif fault == "malformed-manifest":
+        write(repo, ".release-please-manifest.json", "{")
+    else:
+        manifest(
+            repo, {"credentials": "broken" if fault == "invalid-version" else "0.1.0"}
+        )
+        if fault == "invalid-version":
+            write(
+                repo,
+                "release-please-config.json",
+                json.dumps({"packages": {"tools/credentials": {}}}),
+            )
+    invalid = commit(repo)
+    if revision == "base":
+        write(repo, "release-please-config.json", config)
+        manifest(repo, {})
+        check(repo, invalid, commit(repo), 2)
+    else:
+        check(repo, base, invalid, 2)
+
+
+def test_release_check_head_requires_release_state(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    base, _versions = seed(repo, {}, [])
+    (repo / "release-please-config.json").unlink()
+    (repo / ".release-please-manifest.json").unlink()
+    head = commit(repo)
+    check(repo, base, head, 2)
+    check(repo, head, head, 2)
+
+
+@pytest.mark.parametrize(
     "before,after,expected",
     [
         ("1.0.0-rc.9", "1.0.0-rc.10", 1),
