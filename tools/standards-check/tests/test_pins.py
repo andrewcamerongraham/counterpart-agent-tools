@@ -29,7 +29,9 @@ def test_pin_mismatch_fails(tmp_path: Path) -> None:
     write(tmp_path, "AGENTS.md", "# Repository instructions\n")
     result = run(tmp_path, "check")
     assert result.returncode == 1
-    assert result.stderr.splitlines() == [f"standards pins disagree: {release} != missing"]
+    assert result.stderr.splitlines() == [
+        f"standards pins disagree: {release} != missing"
+    ]
 
     pins(tmp_path, release)
     write(

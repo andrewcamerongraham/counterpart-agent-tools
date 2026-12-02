@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[project]
+name = "counterpart-standards-check"
+version = "0.0.0"
+description = "Offline verification and sync of pinned Python standards"
+readme = "README.md"
+requires-python = ">=3.14"
+license = "MPL-2.0"
+dependencies = []
+
+[project.scripts]
+standards-check = "standards_check.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "standards_check"
+source-include = ["RULES.md", "src/standards_check/shared/.pre-commit-config.yaml"]
