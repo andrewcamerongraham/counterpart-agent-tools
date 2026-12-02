@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+"""Pin checks through the installed CLI in real temporary repositories."""
+
+from pathlib import Path
+
+from standards_helpers import pins, prepare, run, write
+
+
+def test_pin_mismatch_fails(tmp_path: Path) -> None:
+    release = prepare(tmp_path)
+    result = run(tmp_path, "check")
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+
+    different = "987.654.321"
+    write(
+        tmp_path,
+        ".github/workflows/standards.yml",
+        f"jobs:\n  check:\n    with:\n      release: {different}\n",
+    )
+    result = run(tmp_path, "check")
+    assert result.returncode == 1
+    assert result.stderr.splitlines() == [
+        f"standards pins disagree: {release} != {different}"
+    ]
+
+    pins(tmp_path, release)
+    write(tmp_path, "AGENTS.md", "# Repository instructions\n")
+    result = run(tmp_path, "check")
+    assert result.returncode == 1
+    assert result.stderr.splitlines() == [f"standards pins disagree: {release} != missing"]
+
+    pins(tmp_path, release)
+    write(
+        tmp_path,
+        ".github/workflows/standards.yml",
+        f"env:\n  release: {release}\njobs:\n  check:\n"
+        f'    with:\n      release: "{release}"\n',
+    )
+    result = run(tmp_path, "check")
+    assert result.returncode == 1
+    assert result.stderr.splitlines() == [
+        "standards-check: ambiguous release lines in .github/workflows/standards.yml"
+    ]
+
+    pins(tmp_path, different)
+    result = run(tmp_path, "check")
+    assert result.returncode == 1
+    assert result.stderr.splitlines() == [
+        f"standards-check: installed release {release} != pinned {different}"
+    ]
