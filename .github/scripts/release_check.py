@@ -400,9 +400,17 @@ def check(root: Path, base: str, head: str) -> int:
     """Apply the directional release rule and return the CLI exit status."""
     base = resolve_revision(root, base)
     head = resolve_revision(root, head)
-    base_manifest = read_manifest(root, base)
+    if (
+        show_bytes(root, base, "release-please-config.json") is None
+        and show_bytes(root, base, ".release-please-manifest.json") is None
+    ):
+        # A base before registration has no prior release state.
+        base_manifest: dict[str, str] = {}
+        base_components: dict[str, Component] = {}
+    else:
+        base_manifest = read_manifest(root, base)
+        base_components = components(read_config(root, base))
     head_manifest = read_manifest(root, head)
-    base_components = components(read_config(root, base))
     head_components = components(read_config(root, head))
     for registered, manifest in (
         (base_components, base_manifest),

@@ -78,6 +78,8 @@ uv run python .github/scripts/release_check.py --base BASE --head HEAD
 
 Run it in a Git repository that has both revisions and the relevant component tags. It exits 0 for admission, 1 for a missing required dependant bump, and 2 for invalid or missing input. Diagnostic prose is not a contract.
 
+If `BASE` has neither release-please file, it predates registration. The check uses no registered components and version `0.0.0` for each component at `BASE`. An empty `HEAD` manifest is a source-only PR; an increased version follows the first-release rules below. A `BASE` with only one release-please file is invalid. `HEAD` must have both files. Malformed files and config/manifest path disagreements remain invalid at either revision.
+
 A normal source pull request with no manifest version increase is admitted. A release candidate is a pull request that increases at least one component's manifest version.
 
 For each proposed component release, the check compares the package contents at `HEAD` with the existing `<component>-v<BASE manifest version>` tag. With no previous release (BASE version `0.0.0`), it treats that component as changed. A missing tag for a previously released version is invalid input.
