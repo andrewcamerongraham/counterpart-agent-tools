@@ -3,5 +3,10 @@
   "release-type": "python",
   "separate-pull-requests": true,
   "include-component-in-tag": true,
-  "packages": {}
+  "packages": {
+    "tools/credentials": {
+      "release-type": "python",
+      "package-name": "credentials"
+    }
+  }
 }
