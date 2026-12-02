@@ -49,9 +49,7 @@ import subprocess
 
 
 def tracked_paths() -> list[str]:
-    result = subprocess.run(
-        ["git", "ls-files", "-z"], capture_output=True, check=False
-    )
+    result = subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=False)
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", errors="replace")
         raise RuntimeError(f"cannot list tracked files: {detail}")
