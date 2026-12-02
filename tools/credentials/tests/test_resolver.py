@@ -214,7 +214,9 @@ def test_process_safeguards(
 
 
 def test_output_at_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(f"{NAME}_COMMAND", command("import os; os.write(1, b'x' * 65536)"))
+    monkeypatch.setenv(
+        f"{NAME}_COMMAND", command("import os; os.write(1, b'x' * 65536)")
+    )
     assert resolve(NAME).reveal() == "x" * 65536
 
 
