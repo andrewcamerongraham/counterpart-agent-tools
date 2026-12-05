@@ -275,6 +275,28 @@ def test_diff_mode(tmp_path: Path) -> None:
     assert result.stderr == ""
 
 
+def test_diff_mode_ignores_user_prefix_config(tmp_path: Path) -> None:
+    base_files = {"tracked.py": "\n".join([*SPDX, "# narrative comment"]) + "\n"}
+    cases: list[tuple[str, list[tuple[str, str]]]] = [
+        ("mnemonic", [("diff.mnemonicPrefix", "true")]),
+        ("noprefix", [("diff.noprefix", "true")]),
+        ("custom", [("diff.srcPrefix", "source/"), ("diff.dstPrefix", "target/")]),
+    ]
+    for name, settings in cases:
+        repo = tmp_path / name
+        base = _init_repo(repo, base_files)
+        for key, value in settings:
+            _git(repo, "config", key, value)
+        tracked = repo / "tracked.py"
+        tracked.write_text(
+            tracked.read_text(encoding="utf-8") + "# new narrative\n", encoding="utf-8"
+        )
+        result = _run(["--base", base], cwd=repo)
+        assert result.returncode == 1, name
+        assert result.stdout == "comment not allowed: tracked.py:4\n", name
+        assert result.stderr == "", name
+
+
 def test_cli_contract(tmp_path: Path) -> None:
     notes = tmp_path / "notes.md"
     _write(notes, ["# heading", "# another"])
