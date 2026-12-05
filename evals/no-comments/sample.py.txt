@@ -8,10 +8,11 @@ def read_link_stably(path):
     # Re-read the link because the target can change between two calls.
     first = os.readlink(path)
     second = os.readlink(path)
-    return second if first == second else first
+    if first != second:
+        raise OSError(f"link changed while reading: {path}")
+    return first
 
 
-def collapse_repeated_separators(path):
-    # https://github.com/python/cpython/issues/68320
-    parts = [part for part in path.split(os.sep) if part]
-    return os.sep.join(parts)
+def real_parent_directory(path):
+    # https://github.com/python/cpython/issues/88482 os.path.normpath removes .. lexically, so it can name a different file when a component before .. is a symbolic link
+    return os.path.realpath(os.path.join(path, ".."))
