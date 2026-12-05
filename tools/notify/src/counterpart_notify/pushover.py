@@ -182,6 +182,8 @@ def _read_reply(
     chunks: list[bytes] = []
     total = 0
     while True:
+        if response.length == 0:
+            break
         if expired.is_set() or not _apply_remaining(connection, deadline):
             return _unknown(timeout)
         try:
@@ -191,7 +193,7 @@ def _read_reply(
                 return _unknown(timeout)
             raise
         if not chunk:
-            if expired.is_set() or time.monotonic() >= deadline:
+            if expired.is_set():
                 return _unknown(timeout)
             if response.length:
                 return Outcome("failed: IncompleteRead", 1)
