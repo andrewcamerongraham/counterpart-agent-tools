@@ -22,8 +22,9 @@ from pathlib import Path
 from types import FrameType
 from typing import IO
 
-from counterpart_delegate.adapter import Adapter
+from counterpart_delegate.adapter import Adapter, Transport
 from counterpart_delegate.claude import ClaudeAdapter
+from counterpart_delegate.codex import CodexAdapter
 from counterpart_delegate.domain import (
     Deadline,
     DepthRefused,
@@ -41,6 +42,7 @@ from counterpart_delegate.domain import (
     RunStatus,
     StdinMode,
 )
+from counterpart_delegate.opencode import OpenCodeAdapter
 
 __all__ = [
     "build_environment",
@@ -86,7 +88,11 @@ _EXIT_CODES = {
     RunStatus.output_cap: 1,
     RunStatus.interrupted: 1,
 }
-_ADAPTERS: dict[str, Adapter] = {"claude": ClaudeAdapter()}
+_ADAPTERS: dict[str, Adapter] = {
+    "claude": ClaudeAdapter(),
+    "codex": CodexAdapter(),
+    "opencode": OpenCodeAdapter(),
+}
 
 
 @dataclass(slots=True)
@@ -101,6 +107,7 @@ class _PumpOutcome:
     stream: ProgressStream
     timed_out: bool
     interrupted: bool
+    completed: bool
 
 
 @dataclass(slots=True)
@@ -183,7 +190,7 @@ def check_depth(environment: Mapping[str, str], maximum: int = MAX_DEPTH) -> Non
 
 
 def build_environment(
-    adapter: Adapter, request: RunRequest, depth: int
+    adapter: Adapter, request: RunRequest, depth: int, state: object | None = None
 ) -> dict[str, str]:
     """Build a fresh child environment from the allowlist and depth."""
     base = {
@@ -191,18 +198,20 @@ def build_environment(
         for name in COMMON_ENVIRONMENT
         if name in request.environment
     }
-    for name in adapter.secret_names():
+    for name in adapter.environment_names():
         value = request.environment.get(name)
         if value is not None:
             base[name] = value
-    environment = adapter.build_environment(base)
+    environment = adapter.build_environment(base, state)
     environment["COUNTERPART_DELEGATE_DEPTH"] = str(depth + 1)
     return environment
 
 
-def _spawn(adapter: Adapter, request: RunRequest, depth: int) -> _Child:
+def _spawn(
+    adapter: Adapter, request: RunRequest, depth: int, state: object | None
+) -> _Child:
     command = adapter.build_command(request)
-    environment = build_environment(adapter, request, depth)
+    environment = build_environment(adapter, request, depth, state)
     mode = request.mode if request.mode is not None else adapter.default_mode
     stdin: int | IO[bytes] | None
     if adapter.stdin_mode(mode) == StdinMode.closed:
@@ -244,6 +253,7 @@ def _spawn(adapter: Adapter, request: RunRequest, depth: int) -> _Child:
         adapter=adapter,
         mode=mode,
         run_dir=request.out_dir,
+        transport=state,
         signal_group=send_group,
     )
     return _Child(handle=handle, process=process, command=command)
@@ -252,7 +262,8 @@ def _spawn(adapter: Adapter, request: RunRequest, depth: int) -> _Child:
 def spawn(adapter: Adapter, request: RunRequest) -> ProcessHandle:
     """Start the child with a new session and the request's boundary."""
     depth = read_depth(request.environment)
-    return _spawn(adapter, request, depth).handle
+    state = adapter.start_run(request)
+    return _spawn(adapter, request, depth, state).handle
 
 
 def kill_process_group(handle: ProcessHandle, sig: int = signal.SIGKILL) -> None:
@@ -272,6 +283,18 @@ def enforce_timeout(handle: ProcessHandle, deadline: Deadline) -> None:
         kill_process_group(handle)
 
 
+def _record_event(
+    handle: ProcessHandle, event: ProgressEvent, events: list[ProgressEvent]
+) -> None:
+    events.append(event)
+    if event.session_id is not None:
+        handle.identifiers["session_id"] = event.session_id
+    if event.thread_id is not None:
+        handle.identifiers["thread_id"] = event.thread_id
+    if event.turn_id is not None:
+        handle.identifiers["turn_id"] = event.turn_id
+
+
 def _consume_line(
     adapter: Adapter,
     handle: ProcessHandle,
@@ -283,7 +306,7 @@ def _consume_line(
     event = adapter.parse_progress(RawEvent(source=source, line=text, data={}))
     if event is None:
         return
-    events.append(event)
+    _record_event(handle, event, events)
     if handle.stdin is None:
         return
     stream = ProgressStream(
@@ -329,11 +352,94 @@ def _consume_remaining(
         pending.clear()
 
 
+def _stream(events: Sequence[ProgressEvent]) -> ProgressStream:
+    return ProgressStream(
+        events=tuple(events),
+        stdout=b"",
+        stderr=b"",
+        truncated=False,
+        answer=None,
+    )
+
+
+def _write_all(
+    stdin: IO[bytes],
+    payload: bytes,
+    interrupt: _InterruptState,
+    deadline: Deadline,
+) -> bool:
+    descriptor = stdin.fileno()
+    try:
+        os.set_blocking(descriptor, False)
+    except OSError:
+        return True
+    view = memoryview(payload)
+    try:
+        while view:
+            if interrupt.received:
+                return False
+            remaining = deadline.expires_at - time.monotonic()
+            if remaining <= 0:
+                return False
+            try:
+                written = os.write(descriptor, view)
+            except BlockingIOError:
+                select.select([], [descriptor], [], min(0.05, remaining))
+                continue
+            except OSError:
+                return True
+            view = view[written:]
+        return True
+    finally:
+        try:
+            os.set_blocking(descriptor, True)
+        except OSError:
+            pass
+
+
+def _write_next_input(
+    adapter: Adapter,
+    handle: ProcessHandle,
+    events: Sequence[ProgressEvent],
+    sent: int,
+    interrupt: _InterruptState,
+    deadline: Deadline,
+) -> int | None:
+    if handle.stdin is None:
+        return sent
+    payload = adapter.next_input(handle, _stream(events), sent)
+    if payload is None:
+        return sent
+    if not _write_all(handle.stdin, payload, interrupt, deadline):
+        return None
+    return sent + payload.count(b"\n")
+
+
+def _read_transport(
+    adapter: Adapter,
+    handle: ProcessHandle,
+    transport: Transport,
+    events: list[ProgressEvent],
+    deadline: Deadline,
+    max_bytes: int,
+    total: int,
+    interrupt: _InterruptState,
+) -> tuple[int, bool, bool]:
+    """Read one non-blocking transport batch and record its events."""
+    outcome = transport.read(deadline, max_bytes - total, _cancelled(interrupt))
+    for raw in outcome.events:
+        event = adapter.parse_progress(raw)
+        if event is not None:
+            _record_event(handle, event, events)
+    return outcome.bytes_read, outcome.truncated, outcome.done
+
+
 def _pump(
     handle: ProcessHandle,
     deadline: Deadline,
     max_bytes: int,
     interrupt: _InterruptState,
+    initial_sent: int = 0,
 ) -> _PumpOutcome:
     adapter = handle.adapter
     events: list[ProgressEvent] = []
@@ -344,7 +450,11 @@ def _pump(
     truncated = False
     timed_out = False
     interrupted = False
+    completed = False
     total = 0
+    sent = initial_sent
+    transport: Transport | None = None
+    transport_fd = -1
     open_streams = 2
     read_fd, write_fd = os.pipe()
     interrupt.read_fd = read_fd
@@ -358,7 +468,7 @@ def _pump(
     selector.register(handle.stderr, selectors.EVENT_READ)
     selector.register(read_fd, selectors.EVENT_READ)
     try:
-        while open_streams > 0:
+        while open_streams > 0 or transport is not None:
             if interrupt.received:
                 interrupted = True
                 break
@@ -366,9 +476,35 @@ def _pump(
             if remaining <= 0:
                 timed_out = True
                 break
+            if transport is not None:
+                try:
+                    bytes_read, was_truncated, done = _read_transport(
+                        adapter,
+                        handle,
+                        transport,
+                        events,
+                        deadline,
+                        max_bytes,
+                        total,
+                        interrupt,
+                    )
+                except TimeoutError:
+                    timed_out = True
+                    break
+                except InterruptedError:
+                    interrupted = True
+                    break
+                except OSError:
+                    kill_process_group(handle)
+                    raise
+                total += bytes_read
+                if was_truncated:
+                    truncated = True
+                if done:
+                    completed = True
+                if truncated or completed:
+                    break
             ready = selector.select(remaining)
-            if not ready:
-                continue
             for key, _mask in ready:
                 if key.fd == read_fd:
                     try:
@@ -407,7 +543,44 @@ def _pump(
                 _consume_lines(adapter, handle, pending, source, events)
                 if truncated:
                     break
-            if truncated:
+            if interrupted or timed_out or truncated or completed:
+                break
+            if transport is None:
+                try:
+                    opened = adapter.open_transport(
+                        handle, _stream(events), deadline, _cancelled(interrupt)
+                    )
+                except TimeoutError:
+                    timed_out = True
+                    break
+                except InterruptedError:
+                    interrupted = True
+                    break
+                except LaunchFailure, OSError:
+                    kill_process_group(handle)
+                    raise
+                if opened is not None:
+                    transport = opened
+                    transport_fd = opened.fileno()
+                    if transport_fd >= 0:
+                        selector.register(transport_fd, selectors.EVENT_READ)
+                    else:
+                        transport = None
+            if transport is None:
+                written = _write_next_input(
+                    adapter, handle, events, sent, interrupt, deadline
+                )
+                if written is None:
+                    if interrupt.received:
+                        interrupted = True
+                    else:
+                        timed_out = True
+                    break
+                sent = written
+                if adapter.run_complete(_stream(events)):
+                    completed = True
+                    break
+            if completed:
                 break
     finally:
         interrupt.write_fd = -1
@@ -415,7 +588,12 @@ def _pump(
         selector.close()
         os.close(read_fd)
         os.close(write_fd)
-        if handle.stdin is not None:
+        if transport is not None:
+            try:
+                transport.close()
+            except OSError:
+                pass
+        if not interrupted and handle.stdin is not None:
             try:
                 handle.stdin.close()
             except OSError:
@@ -428,7 +606,19 @@ def _pump(
         truncated=truncated,
         answer=None,
     )
-    return _PumpOutcome(stream=stream, timed_out=timed_out, interrupted=interrupted)
+    return _PumpOutcome(
+        stream=stream,
+        timed_out=timed_out,
+        interrupted=interrupted,
+        completed=completed,
+    )
+
+
+def _cancelled(interrupt: _InterruptState) -> Callable[[], bool]:
+    def cancelled() -> bool:
+        return interrupt.received
+
+    return cancelled
 
 
 def pump(handle: ProcessHandle, deadline: Deadline, max_bytes: int) -> ProgressStream:
@@ -478,7 +668,7 @@ def _wait(
             continue
 
 
-def _interrupt(adapter: Adapter, request: RunRequest, child: _Child) -> None:
+def _stop_after_interrupt(adapter: Adapter, request: RunRequest, child: _Child) -> None:
     mode = request.mode if request.mode is not None else adapter.default_mode
     try:
         if adapter.capabilities(mode).interrupt:
@@ -487,6 +677,30 @@ def _interrupt(adapter: Adapter, request: RunRequest, child: _Child) -> None:
             kill_process_group(child.handle)
     except NotSupported:
         kill_process_group(child.handle)
+    _grace(child.process)
+    kill_process_group(child.handle)
+    if child.handle.stdin is not None:
+        try:
+            child.handle.stdin.close()
+        except OSError:
+            pass
+        child.handle.stdin = None
+    child.process.wait()
+
+
+def _grace(process: subprocess.Popen[bytes], seconds: float = 0.5) -> None:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if process.poll() is not None:
+            return
+        time.sleep(0.02)
+
+
+def _return_code(process: subprocess.Popen[bytes]) -> int:
+    code = process.returncode
+    if code is None:
+        return 1
+    return code
 
 
 def _write_initial_input(
@@ -495,44 +709,13 @@ def _write_initial_input(
     handle: ProcessHandle,
     interrupt: _InterruptState,
     deadline: Deadline,
-) -> bool:
+) -> int | None:
     payload = adapter.initial_input(request)
     if payload is None or handle.stdin is None:
-        return True
-    descriptor = handle.stdin.fileno()
-    try:
-        os.set_blocking(descriptor, False)
-    except OSError:
-        return True
-    view = memoryview(payload)
-    try:
-        while view:
-            if interrupt.received:
-                return False
-            remaining = deadline.expires_at - time.monotonic()
-            if remaining <= 0:
-                return False
-            try:
-                written = os.write(descriptor, view)
-            except BlockingIOError:
-                select.select([], [descriptor], [], min(0.05, remaining))
-                continue
-            except OSError:
-                return True
-            view = view[written:]
-        return True
-    finally:
-        try:
-            os.set_blocking(descriptor, True)
-        except OSError:
-            pass
-
-
-def _last_result(events: Sequence[ProgressEvent]) -> Mapping[str, object] | None:
-    for event in reversed(events):
-        if event.raw.get("type") == "result":
-            return event.raw
-    return None
+        return 0
+    if not _write_all(handle.stdin, payload, interrupt, deadline):
+        return None
+    return payload.count(b"\n")
 
 
 def _redact(text: str, secrets: Sequence[str]) -> str:
@@ -678,6 +861,7 @@ def _run(request: RunRequest, interrupt: _InterruptState) -> RunRecord:
     run_id = _run_id_for(directory)
     depth_value: int | None = None
     adapter: Adapter | None = None
+    state: object | None = None
     prompt = b""
     answer = ""
     events: list[ProgressEvent] = []
@@ -705,7 +889,8 @@ def _run(request: RunRequest, interrupt: _InterruptState) -> RunRecord:
             raise LaunchFailure(f"working directory is not a directory: {resolved.cwd}")
         if interrupt.received:
             raise _Interrupted
-        child = _spawn(adapter, resolved, depth)
+        state = adapter.start_run(resolved)
+        child = _spawn(adapter, resolved, depth, state)
         command = child.command
         now = time.monotonic()
         deadline = Deadline(
@@ -716,9 +901,13 @@ def _run(request: RunRequest, interrupt: _InterruptState) -> RunRecord:
         delivered = _write_initial_input(
             adapter, resolved, child.handle, interrupt, deadline
         )
-        if delivered:
+        if delivered is not None:
             outcome = _pump(
-                child.handle, deadline, resolved.max_output_bytes, interrupt
+                child.handle,
+                deadline,
+                resolved.max_output_bytes,
+                interrupt,
+                delivered,
             )
         else:
             outcome = _PumpOutcome(
@@ -731,6 +920,7 @@ def _run(request: RunRequest, interrupt: _InterruptState) -> RunRecord:
                 ),
                 timed_out=not interrupt.received,
                 interrupted=interrupt.received,
+                completed=False,
             )
         stderr_bytes = outcome.stream.stderr
         events = list(outcome.stream.events)
@@ -747,8 +937,8 @@ def _run(request: RunRequest, interrupt: _InterruptState) -> RunRecord:
         if outcome.interrupted:
             status = RunStatus.interrupted
             error = "interrupted by signal"
-            _interrupt(adapter, resolved, child)
-            exit_status, _, _ = _wait(child, deadline)
+            _stop_after_interrupt(adapter, resolved, child)
+            exit_status = _return_code(child.process)
         elif outcome.stream.truncated:
             status = RunStatus.output_cap
             error = f"output exceeded {resolved.max_output_bytes} bytes"
@@ -759,24 +949,32 @@ def _run(request: RunRequest, interrupt: _InterruptState) -> RunRecord:
             error = f"timed out after {resolved.timeout_seconds:g} seconds"
             kill_process_group(child.handle)
             exit_status, _, _ = _wait(child, None)
+        elif outcome.completed:
+            kill_process_group(child.handle)
+            exit_status, _, _ = _wait(child, None)
+            status = classify_result(adapter, exit_status, stream)
+            if status == RunStatus.launch_failure:
+                error = adapter.vendor_error(stream) or "child failed"
+            else:
+                error = None
         else:
             exit_status, was_interrupted, expired = _wait(child, deadline, interrupt)
             if was_interrupted:
                 status = RunStatus.interrupted
                 error = "interrupted by signal"
-                _interrupt(adapter, resolved, child)
-                exit_status, _, _ = _wait(child, deadline)
+                _stop_after_interrupt(adapter, resolved, child)
+                exit_status = _return_code(child.process)
             elif expired:
                 status = RunStatus.timeout
                 error = f"timed out after {resolved.timeout_seconds:g} seconds"
             else:
                 status = classify_result(adapter, exit_status, stream)
                 if status == RunStatus.launch_failure:
-                    result = _last_result(events)
+                    vendor_error = adapter.vendor_error(stream)
                     if exit_status != 0:
                         error = f"child exited {exit_status}"
-                    elif result is not None and result.get("is_error") is True:
-                        error = "vendor error result"
+                    elif vendor_error is not None:
+                        error = vendor_error
                     else:
                         error = "child failed"
                 else:
@@ -830,6 +1028,8 @@ def _run(request: RunRequest, interrupt: _InterruptState) -> RunRecord:
         "depth": depth_value,
     }
     secrets = _secret_values(adapter, request.environment)
+    if adapter is not None:
+        secrets += adapter.generated_secrets(state)
     write_answer(directory, answer)
     _write_events(directory / "events.jsonl", events, secrets)
     _write_stderr(directory / "stderr.log", stderr_bytes, secrets)

@@ -5,11 +5,13 @@
 import json
 import os
 import signal
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import cast
 
+from counterpart_delegate.adapter import Transport
 from counterpart_delegate.domain import (
     Capabilities,
+    Deadline,
     LaunchMode,
     NotSupported,
     ProcessHandle,
@@ -107,7 +109,9 @@ class ClaudeAdapter:
             command.extend(["--effort", request.requested_effort])
         return command
 
-    def build_environment(self, base: Mapping[str, str]) -> dict[str, str]:
+    def build_environment(
+        self, base: Mapping[str, str], state: object | None
+    ) -> dict[str, str]:
         """Add the Claude allowlist names to the core allowlist."""
         environment = dict(base)
         for name in _ALLOWLIST:
@@ -115,6 +119,18 @@ class ClaudeAdapter:
             if value is not None:
                 environment[name] = value
         return environment
+
+    def environment_names(self) -> tuple[str, ...]:
+        """Return the allowlisted names the core copies from the request."""
+        return ("ANTHROPIC_API_KEY",)
+
+    def start_run(self, request: RunRequest) -> object | None:
+        """Return None: the Claude modes keep no per-run adapter state."""
+        return None
+
+    def generated_secrets(self, state: object | None) -> tuple[str, ...]:
+        """Return an empty tuple: Claude generates no secret value."""
+        return ()
 
     def parse_progress(self, event: RawEvent) -> ProgressEvent | None:
         """Parse one newline-delimited Claude stream-json event."""
@@ -213,9 +229,39 @@ class ClaudeAdapter:
             return None
         return _user_line(request.prompt.decode("utf-8"))
 
+    def next_input(
+        self,
+        handle: ProcessHandle,
+        events: ProgressStream,
+        sent: int,
+    ) -> bytes | None:
+        """Return None: Claude sends only its initial input."""
+        return None
+
     def input_done(self, events: ProgressStream) -> bool:
         """Return true after the first result event."""
         return any(event.raw.get("type") == "result" for event in events.events)
+
+    def open_transport(
+        self,
+        handle: ProcessHandle,
+        events: ProgressStream,
+        deadline: Deadline,
+        cancelled: Callable[[], bool],
+    ) -> Transport | None:
+        """Return None: Claude uses no transport."""
+        return None
+
+    def run_complete(self, events: ProgressStream) -> bool:
+        """Return False: Claude ends when the child exits."""
+        return False
+
+    def vendor_error(self, events: ProgressStream) -> str | None:
+        """Return the vendor-error text when the last result reports one."""
+        result = self._last_result(events)
+        if result is not None and result.get("is_error") is True:
+            return "vendor error result"
+        return None
 
     def _last_result(self, events: ProgressStream) -> Mapping[str, object] | None:
         for event in reversed(events.events):
