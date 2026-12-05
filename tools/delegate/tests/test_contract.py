@@ -12,6 +12,7 @@ reap. See the declaring site's test-double record.
 import importlib.metadata
 import hashlib
 import json
+import errno
 import os
 import shutil
 import signal
@@ -176,6 +177,34 @@ def _content_text(payload: object) -> str:
     text = cast("dict[str, object]", first)["text"]
     assert isinstance(text, str)
     return text
+
+
+def _read_pids(path: Path) -> list[int]:
+    if not path.is_file():
+        return []
+    raw = _read_json(path)
+    assert isinstance(raw, list)
+    return [int(str(value)) for value in cast("list[object]", raw)]
+
+
+def _kill_pids(pids: Sequence[int]) -> None:
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def _open_fifo_writer(path: Path, timeout: float = 5.0) -> int:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            return os.open(path, os.O_WRONLY | os.O_NONBLOCK)
+        except OSError as error:
+            if error.errno != errno.ENXIO:
+                raise
+            time.sleep(0.02)
+    raise AssertionError(f"the delegate did not open {path}")
 
 
 def test_hang_times_out(tmp_path: Path, vendor: Vendor) -> None:
@@ -864,3 +893,297 @@ def test_version() -> None:
     assert result.returncode == 0, result.stderr
     version = importlib.metadata.version("counterpart-delegate")
     assert result.stdout.decode("utf-8").strip() == f"counterpart-delegate {version}"
+
+
+def test_sigint_before_spawn_is_interrupted(tmp_path: Path, vendor: Vendor) -> None:
+    prompt = tmp_path / "prompt.fifo"
+    os.mkfifo(prompt)
+    marker = tmp_path / "marker"
+    bin_dir = tmp_path / "bin"
+    vendor.write(
+        bin_dir,
+        """open(@MARKER@, "w", encoding="utf-8").write("ran")
+""",
+        MARKER=str(marker),
+    )
+    out = tmp_path / "out"
+    process: subprocess.Popen[bytes] = subprocess.Popen(
+        [
+            *_delegate_command(),
+            "run",
+            "--adapter",
+            vendor.name,
+            "--prompt-file",
+            str(prompt),
+            "--timeout",
+            "20",
+            "--out",
+            str(out),
+        ],
+        env=_environment(bin_dir),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    writer = -1
+    try:
+        writer = _open_fifo_writer(prompt)
+        process.send_signal(signal.SIGINT)
+        try:
+            os.write(writer, b"prompt\n")
+        except OSError:
+            pass
+    finally:
+        if writer >= 0:
+            os.close(writer)
+    try:
+        _stdout, stderr = process.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        _stdout, stderr = process.communicate()
+    assert process.returncode == 1, stderr
+    record = _record(out)
+    assert record["status"] == "interrupted"
+    error = record["error"]
+    assert isinstance(error, str)
+    assert error
+    assert not marker.exists()
+
+
+def test_sigint_during_reap_is_interrupted(tmp_path: Path, vendor: Vendor) -> None:
+    prompt = _prompt(tmp_path)
+    pids_path = tmp_path / "pids.json"
+    ready_path = tmp_path / "ready"
+    bin_dir = tmp_path / "bin"
+    vendor.write(
+        bin_dir,
+        """import json, os, sys, time
+with open(@PIDS@, "w", encoding="utf-8") as handle:
+    json.dump([os.getpid()], handle)
+sys.stdout.write(json.dumps({"type": "result", "result": "late"}) + "\\n")
+sys.stdout.flush()
+null = os.open(os.devnull, os.O_WRONLY)
+os.dup2(null, 1)
+os.dup2(null, 2)
+with open(@READY@, "w", encoding="utf-8") as handle:
+    handle.write("ready")
+time.sleep(60)
+""",
+        PIDS=str(pids_path),
+        READY=str(ready_path),
+    )
+    out = tmp_path / "out"
+    process: subprocess.Popen[bytes] = subprocess.Popen(
+        [
+            *_delegate_command(),
+            "run",
+            "--adapter",
+            vendor.name,
+            "--prompt-file",
+            str(prompt),
+            "--timeout",
+            "5",
+            "--out",
+            str(out),
+        ],
+        env=_environment(bin_dir),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        assert _wait_for(ready_path)
+        time.sleep(0.5)
+        process.send_signal(signal.SIGINT)
+        _stdout, stderr = process.communicate(timeout=10)
+        pids = _read_pids(pids_path)
+        assert process.returncode == 1, stderr
+        record = _record(out)
+        assert record["status"] == "interrupted"
+        error = record["error"]
+        assert isinstance(error, str)
+        assert error
+        assert _wait_not_alive(pids)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+        _kill_pids(_read_pids(pids_path))
+
+
+def test_sigint_during_initial_input_is_interrupted(
+    tmp_path: Path, vendor: Vendor
+) -> None:
+    prompt = _prompt(tmp_path, "x" * (4 * 1024 * 1024))
+    pids_path = tmp_path / "pids.json"
+    ready_path = tmp_path / "ready"
+    bin_dir = tmp_path / "bin"
+    vendor.write(
+        bin_dir,
+        """import json, os, time
+with open(@PIDS@, "w", encoding="utf-8") as handle:
+    json.dump([os.getpid()], handle)
+with open(@READY@, "w", encoding="utf-8") as handle:
+    handle.write("ready")
+time.sleep(60)
+""",
+        PIDS=str(pids_path),
+        READY=str(ready_path),
+    )
+    out = tmp_path / "out"
+    process: subprocess.Popen[bytes] = subprocess.Popen(
+        [
+            *_delegate_command(),
+            "run",
+            "--adapter",
+            vendor.name,
+            "--prompt-file",
+            str(prompt),
+            "--timeout",
+            "20",
+            "--out",
+            str(out),
+            "--mode",
+            "claude_stream_json",
+        ],
+        env=_environment(bin_dir),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        assert _wait_for(ready_path)
+        time.sleep(0.3)
+        process.send_signal(signal.SIGINT)
+        try:
+            _stdout, stderr = process.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            _stdout, stderr = process.communicate()
+        pids = _read_pids(pids_path)
+        assert process.returncode == 1, stderr
+        record = _record(out)
+        assert record["status"] == "interrupted"
+        assert _wait_not_alive(pids)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+        _kill_pids(_read_pids(pids_path))
+
+
+def test_non_ascii_depth_is_launch_failure(tmp_path: Path, vendor: Vendor) -> None:
+    prompt = _prompt(tmp_path)
+    marker = tmp_path / "marker"
+    bin_dir = tmp_path / "bin"
+    vendor.write(
+        bin_dir,
+        """open(@MARKER@, "w", encoding="utf-8").write("ran")
+""",
+        MARKER=str(marker),
+    )
+    out = tmp_path / "out"
+    result = _run(
+        [
+            "run",
+            "--adapter",
+            vendor.name,
+            "--prompt-file",
+            str(prompt),
+            "--timeout",
+            "5",
+            "--out",
+            str(out),
+        ],
+        _environment(bin_dir, COUNTERPART_DELEGATE_DEPTH="\u00b2"),
+    )
+    assert result.returncode == 1, result.stderr
+    record = _record(out)
+    assert record["status"] == "launch_failure"
+    assert record["depth"] is None
+    error = record["error"]
+    assert isinstance(error, str)
+    assert error
+    assert not marker.exists()
+
+
+def test_non_finite_timeout_is_launch_failure(tmp_path: Path, vendor: Vendor) -> None:
+    prompt = _prompt(tmp_path)
+    marker = tmp_path / "marker"
+    bin_dir = tmp_path / "bin"
+    vendor.write(
+        bin_dir,
+        """import time
+time.sleep(0.2)
+open(@MARKER@, "w", encoding="utf-8").write("ran")
+""",
+        MARKER=str(marker),
+    )
+    for index, value in enumerate(("nan", "inf")):
+        out = tmp_path / f"out-{index}"
+        result = _run(
+            [
+                "run",
+                "--adapter",
+                vendor.name,
+                "--prompt-file",
+                str(prompt),
+                "--timeout",
+                value,
+                "--out",
+                str(out),
+            ],
+            _environment(bin_dir),
+        )
+        assert result.returncode == 1, (value, result.stderr)
+        record = _record(out)
+        assert record["status"] == "launch_failure"
+        error = record["error"]
+        assert isinstance(error, str)
+        assert error
+        assert not marker.exists()
+
+
+def test_closed_streams_honour_timeout(tmp_path: Path, vendor: Vendor) -> None:
+    prompt = _prompt(tmp_path)
+    pids_path = tmp_path / "pids.json"
+    bin_dir = tmp_path / "bin"
+    vendor.write(
+        bin_dir,
+        """import json, os, sys, time
+with open(@PIDS@, "w", encoding="utf-8") as handle:
+    json.dump([os.getpid()], handle)
+sys.stdout.write(json.dumps({"type": "result", "result": "late"}) + "\\n")
+sys.stdout.flush()
+null = os.open(os.devnull, os.O_WRONLY)
+os.dup2(null, 1)
+os.dup2(null, 2)
+time.sleep(60)
+""",
+        PIDS=str(pids_path),
+    )
+    out = tmp_path / "out"
+    started = time.monotonic()
+    try:
+        result = _run(
+            [
+                "run",
+                "--adapter",
+                vendor.name,
+                "--prompt-file",
+                str(prompt),
+                "--timeout",
+                "1",
+                "--out",
+                str(out),
+            ],
+            _environment(bin_dir),
+        )
+        elapsed = time.monotonic() - started
+        pids = _read_pids(pids_path)
+        assert result.returncode == 3, result.stderr
+        assert elapsed < 3
+        assert _record(out)["status"] == "timeout"
+        assert _wait_not_alive(pids)
+    finally:
+        _kill_pids(_read_pids(pids_path))
