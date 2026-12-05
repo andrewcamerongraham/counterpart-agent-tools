@@ -16,6 +16,7 @@ dev = [
     "counterpart-standards-check",
     "counterpart-delegate",
     "counterpart-notify",
+    "counterpart-gemini-search",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=8",
@@ -31,6 +32,7 @@ counterpart-comment-gate = { workspace = true }
 counterpart-standards-check = { workspace = true }
 counterpart-delegate = { workspace = true }
 counterpart-notify = { workspace = true }
+counterpart-gemini-search = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tools", "tests"]
