@@ -3,7 +3,7 @@
 module = "tools/delegate/tests/test_contract.py"
 
 [[substitution]]
-replaced = "External vendor claude executable"
-by = "Temporary Python programs named claude with sys.executable shebangs and controlled argv and streams"
+replaced = "External vendor claude, codex and opencode executables"
+by = "Temporary Python programs named claude, codex and opencode with sys.executable shebangs and controlled argv and streams"
 real = "Real Python subprocesses exercise process groups, pipes, PATH lookup, signals, timeout and reap"
-reason = "Offline delegate proof needs no vendor CLI, network or credential; vendor stream-json semantics are outside the claim"
+reason = "Offline delegate proof needs no vendor CLI, network or credential; vendor stream-json and JSON semantics are outside the claim"
