@@ -4,8 +4,8 @@ module = "tools/notify/tests/test_notify.py"
 
 [[substitution]]
 replaced = "Pushover HTTP service"
-by = "An http.server server on 127.0.0.1 port 0 in the test process that records each request and sends a fixed reply"
-real = "The real command, HTTP client, URL encoding, timeout and reply classification run against a local socket"
+by = "An http.server server on 127.0.0.1 port 0 in the test process that records each request and sends fixed, slow-drip and close-delimited replies"
+real = "The real command, HTTP client, URL encoding, whole-send deadline and reply-size limit run against a local socket"
 reason = "Offline proof needs no Pushover account or network; the real service and its reply policy are outside the claim"
 
 [[substitution]]

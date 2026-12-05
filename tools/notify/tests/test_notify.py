@@ -6,11 +6,11 @@ Accepted test-double: an http.server server on 127.0.0.1 port 0 in the test
 process replaces the Pushover service; temporary Python programs named
 notify-send and osascript replace the desktop backends; and the platform name
 linux or darwin is passed to the OS-native transport so both forms run on any
-host. The fake server and programs implement only HTTP request and reply, argv,
-exit and timeout cases. They make no claim about the real Pushover service or
-the real desktop banners. Real Python subprocesses exercise the command, PATH
-lookup, HTTP, argv and process lifetime. See the declaring site's test-double
-record.
+host. The fake server sends fixed, slow-drip and close-delimited replies. The
+fake programs implement only argv, exit and timeout cases. They make no claim
+about the real Pushover service or the real desktop banners. Real Python
+subprocesses exercise the command, PATH lookup, HTTP, argv and process
+lifetime. See the declaring site's test-double record.
 """
 
 import http.server
@@ -40,12 +40,22 @@ class FakePushover:
     """A local Pushover endpoint that records requests and sends a fixed reply."""
 
     def __init__(
-        self, *, status: int = 200, body: bytes = b'{"status": 1}', hang: bool = False
+        self,
+        *,
+        status: int = 200,
+        body: bytes = b'{"status": 1}',
+        hang: bool = False,
+        drip: bool = False,
+        drip_interval: float = 0.2,
+        close_delimited: bool = False,
     ) -> None:
         self.requests: list[tuple[str, dict[str, list[str]]]] = []
         self._status = status
         self._body = body
         self._hang = hang
+        self._drip = drip
+        self._drip_interval = drip_interval
+        self._close_delimited = close_delimited
         self._release = threading.Event()
         self._server = http.server.ThreadingHTTPServer(
             ("127.0.0.1", 0), self._handler()
@@ -84,18 +94,49 @@ class FakePushover:
                     return
                 self.send_response(owner._status)
                 self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(owner._body)))
+                if not owner._close_delimited:
+                    self.send_header("Content-Length", str(len(owner._body)))
                 self.end_headers()
-                self.wfile.write(owner._body)
+                if owner._drip:
+                    for byte in owner._body:
+                        if owner._release.is_set():
+                            return
+                        try:
+                            self.wfile.write(bytes([byte]))
+                            self.wfile.flush()
+                        except OSError:
+                            return
+                        time.sleep(owner._drip_interval)
+                    return
+                try:
+                    self.wfile.write(owner._body)
+                    self.wfile.flush()
+                except OSError:
+                    return
+                if owner._close_delimited:
+                    self.close_connection = True
 
         return Handler
 
 
 @contextmanager
 def fake_pushover(
-    *, status: int = 200, body: bytes = b'{"status": 1}', hang: bool = False
+    *,
+    status: int = 200,
+    body: bytes = b'{"status": 1}',
+    hang: bool = False,
+    drip: bool = False,
+    drip_interval: float = 0.2,
+    close_delimited: bool = False,
 ) -> Iterator[FakePushover]:
-    server = FakePushover(status=status, body=body, hang=hang)
+    server = FakePushover(
+        status=status,
+        body=body,
+        hang=hang,
+        drip=drip,
+        drip_interval=drip_interval,
+        close_delimited=close_delimited,
+    )
     server.start()
     try:
         yield server
@@ -277,6 +318,43 @@ def test_timeout_unknown(tmp_path: Path) -> None:
         assert len(server.requests) == 1
 
 
+def test_timeout_covers_slow_reply(tmp_path: Path) -> None:
+    body = b'{"status": 1}' + b" " * 8
+    with fake_pushover(drip=True, drip_interval=0.2, body=body) as server:
+        env = environment(tmp_path, server.endpoint, target="pushover")
+        env["PUSHOVER_TOKEN"] = _TOKEN
+        env["PUSHOVER_USER"] = _USER
+        started = time.monotonic()
+        result = run_command(
+            ["--title", _TITLE, "--body", _BODY, "--timeout", "1"],
+            env,
+            timeout=9.0,
+        )
+        elapsed = time.monotonic() - started
+        assert result.returncode == 5
+        assert result.stdout == "outcome unknown: no reply within 1s\n"
+        assert result.stderr == ""
+        assert elapsed < 3.0
+        assert len(server.requests) == 1
+
+
+def test_oversized_close_delimited_reply(tmp_path: Path) -> None:
+    prefix = b'{"status": 1}'
+    body = prefix + b" " * (65537 - len(prefix))
+    assert len(body) == 65537
+    with fake_pushover(body=body, close_delimited=True) as server:
+        env = environment(tmp_path, server.endpoint, target="pushover")
+        env["PUSHOVER_TOKEN"] = _TOKEN
+        env["PUSHOVER_USER"] = _USER
+        result = run_command(
+            ["--title", _TITLE, "--body", _BODY, "--timeout", "2"], env
+        )
+        assert result.returncode == 1
+        assert result.stdout == "refused: reply is not a JSON object\n"
+        assert result.stderr == ""
+        assert len(server.requests) == 1
+
+
 def test_duplicate_suppressed(tmp_path: Path) -> None:
     with fake_pushover(hang=True) as server:
         env = environment(tmp_path / "unknown", server.endpoint, target="pushover")
@@ -312,6 +390,25 @@ def test_duplicate_suppressed(tmp_path: Path) -> None:
             assert _TITLE.encode() not in data
             assert _BODY.encode() not in data
             assert b"A different body" not in data
+
+
+def test_empty_record_is_not_expired(tmp_path: Path) -> None:
+    with fake_pushover() as server:
+        env = environment(tmp_path, server.endpoint, target="pushover")
+        env["PUSHOVER_TOKEN"] = _TOKEN
+        env["PUSHOVER_USER"] = _USER
+        arguments = ["--title", _TITLE, "--body", _BODY, "--timeout", "2"]
+        first = run_command(arguments, env)
+        assert first.returncode == 0
+        assert first.stdout == "accepted and queued\n"
+        assert len(server.requests) == 1
+        records = list(tmp_path.rglob("*.json"))
+        assert len(records) == 1
+        records[0].write_bytes(b"")
+        second = run_command(arguments, env)
+        assert second.returncode == 0
+        assert second.stdout == "duplicate suppressed\n"
+        assert len(server.requests) == 1
 
 
 def test_no_target_is_null(tmp_path: Path) -> None:
