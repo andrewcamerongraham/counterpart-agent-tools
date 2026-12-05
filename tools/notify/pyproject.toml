@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[project]
+name = "counterpart-notify"
+version = "0.0.0"
+description = "Send one notification through a selected transport"
+readme = "README.md"
+requires-python = ">=3.14"
+license = "MPL-2.0"
+dependencies = ["counterpart-credentials"]
+
+[project.scripts]
+counterpart-notify = "counterpart_notify.cli:main"
+
+[project.entry-points."counterpart_notify.transports"]
+pushover = "counterpart_notify.pushover:make_transport"
+os-native = "counterpart_notify.osnative:make_transport"
+
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+counterpart-credentials = { workspace = true }
