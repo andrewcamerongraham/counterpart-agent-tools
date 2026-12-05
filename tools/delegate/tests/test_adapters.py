@@ -78,6 +78,7 @@ mode = @MODE@
 base = @BASE@
 password = os.environ.get("OPENCODE_PASSWORD", "")
 prompt_time = None
+prompt_release = threading.Event()
 def record(name, data):
     with open(os.path.join(base, name + ".json"), "a", encoding="utf-8") as handle:
         handle.write(json.dumps(data) + "\\n")
@@ -126,9 +127,17 @@ class Handler(BaseHTTPRequestHandler):
                     time.sleep(1)
             self._json({"data": {"id": "session-1"}})
         elif self.path.endswith("/prompt"):
-            if mode in ("interrupt", "interrupt_hang"):
+            if mode in ("interrupt", "interrupt_hang", "interrupt_slow_prompt"):
                 with open(os.path.join(base, "ready"), "w", encoding="utf-8") as handle:
                     handle.write("ready")
+            if mode == "interrupt_slow_prompt":
+                prompt_release.wait(3)
+                try:
+                    self._json({"data": {"id": "inbox-1"}})
+                except OSError:
+                    pass
+                prompt_time = time.monotonic()
+                return
             self._json({"data": {"id": "inbox-1"}})
             prompt_time = time.monotonic()
             if mode in ("exit_after_prompt_0", "exit_after_prompt_1"):
@@ -138,6 +147,8 @@ class Handler(BaseHTTPRequestHandler):
             if mode == "interrupt_hang":
                 while True:
                     time.sleep(1)
+            if mode == "interrupt_slow_prompt":
+                prompt_release.set()
             self._json({"interrupted": True})
         else:
             self._json({"error": "not found"}, 404)
@@ -160,7 +171,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             self.wfile.flush()
-            if mode in ("interrupt", "interrupt_hang"):
+            if mode in ("interrupt", "interrupt_hang", "interrupt_slow_prompt"):
                 while True:
                     time.sleep(1)
             if mode in ("exit_after_prompt_0", "exit_after_prompt_1"):
@@ -614,6 +625,45 @@ def test_opencode_serve_interrupt(tmp_path: Path) -> None:
     ]
     assert len(interrupts) == 1
     assert _wait_not_alive([_pid(base / "pid")])
+
+
+def test_opencode_serve_interrupt_during_prompt(tmp_path: Path) -> None:
+    bin_dir, prompt, base, cwd = _opencode_case(tmp_path, "interrupt_slow_prompt")
+    out = base / "out"
+    started = time.monotonic()
+    process: subprocess.Popen[bytes] = subprocess.Popen(
+        [
+            *_delegate_command(),
+            *_opencode_arguments(prompt, cwd, out, "20"),
+        ],
+        env=_environment(bin_dir),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        assert _wait_for(base / "ready")
+        process.send_signal(signal.SIGINT)
+        _stdout, stderr = process.communicate(timeout=10)
+        elapsed = time.monotonic() - started
+        assert process.returncode == 1, stderr
+        assert _record(out)["status"] == "interrupted"
+        requests = _lines(base / "requests.json")
+        interrupts = [
+            request
+            for request in requests
+            if request["path"] == "/api/session/session-1/interrupt"
+        ]
+        assert len(interrupts) == 1
+        assert _wait_not_alive([_pid(base / "pid")])
+        assert elapsed < 10
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+        pid_path = base / "pid"
+        if pid_path.is_file():
+            _kill_pids([_pid(pid_path)])
 
 
 def test_opencode_serve_interrupt_failure_still_stops(tmp_path: Path) -> None:
