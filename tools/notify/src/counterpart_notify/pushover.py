@@ -5,6 +5,8 @@
 import http.client
 import json
 import os
+import socket
+import threading
 import time
 import urllib.parse
 
@@ -80,7 +82,17 @@ class PushoverTransport:
         else:
             connection = http.client.HTTPConnection(host, parts.port, timeout=timeout)
         deadline = time.monotonic() + timeout
+        expired = threading.Event()
+        timer = threading.Timer(
+            max(0.0, deadline - time.monotonic()),
+            _abort,
+            args=(connection, expired),
+        )
+        timer.daemon = True
+        timer.start()
         try:
+            if not _apply_remaining(connection, deadline):
+                return _unknown(timeout)
             connection.request(
                 "POST",
                 path,
@@ -97,17 +109,20 @@ class PushoverTransport:
             declared = response.getheader("Content-Length")
             if declared is not None and _declared_too_long(declared):
                 return Outcome("refused: reply is not a JSON object", 1)
-            body = response.read(_REPLY_LIMIT)
-            if response.length not in (None, 0):
-                return Outcome("refused: reply is not a JSON object", 1)
+            body = _read_reply(response, connection, deadline, expired, timeout)
+            if isinstance(body, Outcome):
+                return body
             return _classify(body)
-        except TimeoutError:
-            return _unknown(timeout)
         except OSError as error:
+            if expired.is_set() or time.monotonic() >= deadline:
+                return _unknown(timeout)
             return Outcome(f"failed: {type(error).__name__}", 1)
         except http.client.HTTPException as error:
+            if expired.is_set() or time.monotonic() >= deadline:
+                return _unknown(timeout)
             return Outcome(f"failed: {type(error).__name__}", 1)
         finally:
+            timer.cancel()
             connection.close()
 
 
@@ -143,6 +158,49 @@ def _apply_remaining(connection: http.client.HTTPConnection, deadline: float) ->
     if connection.sock is not None:
         connection.sock.settimeout(remaining)
     return True
+
+
+def _abort(connection: http.client.HTTPConnection, expired: threading.Event) -> None:
+    """Mark the deadline expired and unblock a socket operation that is waiting."""
+    expired.set()
+    sock = connection.sock
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
+def _read_reply(
+    response: http.client.HTTPResponse,
+    connection: http.client.HTTPConnection,
+    deadline: float,
+    expired: threading.Event,
+    timeout: float,
+) -> bytes | Outcome:
+    """Read the body within the remaining time and the reply-size limit."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        if expired.is_set() or not _apply_remaining(connection, deadline):
+            return _unknown(timeout)
+        try:
+            chunk = response.read1(_REPLY_LIMIT + 1 - total)
+        except OSError:
+            if expired.is_set() or time.monotonic() >= deadline:
+                return _unknown(timeout)
+            raise
+        if not chunk:
+            if expired.is_set() or time.monotonic() >= deadline:
+                return _unknown(timeout)
+            if response.length:
+                return Outcome("failed: IncompleteRead", 1)
+            break
+        total += len(chunk)
+        if total > _REPLY_LIMIT:
+            return Outcome("refused: reply is not a JSON object", 1)
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _declared_too_long(value: str) -> bool:
