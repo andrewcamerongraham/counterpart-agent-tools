@@ -198,6 +198,7 @@ class ServeTransport:
         self._session_id = session_id
         self._socket: socket.socket | None = None
         self._buffer = bytearray()
+        self._uncounted = 0
 
     def open(self, deadline: Deadline, cancelled: Callable[[], bool]) -> None:
         """Open GET /api/event and read its response headers."""
@@ -217,6 +218,7 @@ class ServeTransport:
             raise OSError(f"event stream returned status {status}")
         self._socket = sock
         self._buffer.extend(rest)
+        self._uncounted += len(rest)
         sock.setblocking(False)
 
     def fileno(self) -> int:
@@ -235,7 +237,13 @@ class ServeTransport:
         if self._socket is None:
             return TransportRead(events=(), bytes_read=0, truncated=False, done=True)
         sock = self._socket
-        limit = max_bytes + 1
+        pending = self._uncounted
+        self._uncounted = 0
+        if pending > max_bytes:
+            return TransportRead(
+                events=(), bytes_read=pending, truncated=True, done=False
+            )
+        limit = max_bytes - pending + 1
         chunk = bytearray()
         while len(chunk) < limit:
             if cancelled():
@@ -251,15 +259,13 @@ class ServeTransport:
             if not piece:
                 break
             chunk.extend(piece)
-        truncated = len(chunk) > max_bytes
-        if truncated:
-            del chunk[max_bytes:]
         self._buffer.extend(chunk)
         events, done, extra = self._parse(deadline, cancelled)
+        received = pending + len(chunk) + extra
         return TransportRead(
             events=tuple(events),
-            bytes_read=len(chunk) + extra,
-            truncated=truncated,
+            bytes_read=received,
+            truncated=received > max_bytes,
             done=done,
         )
 
