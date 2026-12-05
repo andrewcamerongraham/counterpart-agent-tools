@@ -1,0 +1,50 @@
+[
+  {
+    "id": "python-latest",
+    "question": "What is the latest stable Python release, and when was it published?"
+  },
+  {
+    "id": "uv-latest",
+    "question": "What is the latest released version of uv, and when was that release published?"
+  },
+  {
+    "id": "ruff-latest",
+    "question": "What is the latest released version of Ruff?"
+  },
+  {
+    "id": "mypy-latest",
+    "question": "What is the latest released version of mypy?"
+  },
+  {
+    "id": "pytest-latest",
+    "question": "What is the latest released version of pytest?"
+  },
+  {
+    "id": "postgres-latest",
+    "question": "What is the latest stable PostgreSQL major release?"
+  },
+  {
+    "id": "git-latest",
+    "question": "What is the latest released version of Git?"
+  },
+  {
+    "id": "linux-kernel-latest",
+    "question": "What is the latest stable Linux kernel release?"
+  },
+  {
+    "id": "github-actions-latest",
+    "question": "What is the latest release of the actions/checkout GitHub Action?"
+  },
+  {
+    "id": "openssl-latest",
+    "question": "What is the latest stable OpenSSL release series?"
+  },
+  {
+    "id": "rust-latest",
+    "question": "What is the latest stable Rust release, and when was it published?"
+  },
+  {
+    "id": "sqlite-latest",
+    "question": "What is the latest released version of SQLite?"
+  }
+]
