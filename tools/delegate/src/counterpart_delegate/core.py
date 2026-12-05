@@ -668,24 +668,39 @@ def _wait(
             continue
 
 
-def _stop_after_interrupt(adapter: Adapter, request: RunRequest, child: _Child) -> None:
+def _stop_after_interrupt(
+    adapter: Adapter,
+    request: RunRequest,
+    child: _Child,
+    deadline: Deadline,
+) -> None:
     mode = request.mode if request.mode is not None else adapter.default_mode
+    stop = adapter.stop_after_interrupt(mode)
+    if not stop:
+        _close_stdin(child.handle)
     try:
         if adapter.capabilities(mode).interrupt:
             adapter.interrupt(child.handle)
         else:
             kill_process_group(child.handle)
-    except NotSupported:
+    except NotSupported, OSError:
         kill_process_group(child.handle)
-    _grace(child.process)
-    kill_process_group(child.handle)
-    if child.handle.stdin is not None:
+    if stop:
+        _grace(child.process)
+        kill_process_group(child.handle)
+        child.process.wait()
+        _close_stdin(child.handle)
+    else:
+        _wait(child, deadline)
+
+
+def _close_stdin(handle: ProcessHandle) -> None:
+    if handle.stdin is not None:
         try:
-            child.handle.stdin.close()
+            handle.stdin.close()
         except OSError:
             pass
-        child.handle.stdin = None
-    child.process.wait()
+        handle.stdin = None
 
 
 def _grace(process: subprocess.Popen[bytes], seconds: float = 0.5) -> None:
@@ -898,6 +913,7 @@ def _run(request: RunRequest, interrupt: _InterruptState) -> RunRecord:
             expires_at=now + resolved.timeout_seconds,
             timeout_seconds=resolved.timeout_seconds,
         )
+        child.handle.deadline = deadline
         delivered = _write_initial_input(
             adapter, resolved, child.handle, interrupt, deadline
         )
@@ -937,7 +953,7 @@ def _run(request: RunRequest, interrupt: _InterruptState) -> RunRecord:
         if outcome.interrupted:
             status = RunStatus.interrupted
             error = "interrupted by signal"
-            _stop_after_interrupt(adapter, resolved, child)
+            _stop_after_interrupt(adapter, resolved, child, deadline)
             exit_status = _return_code(child.process)
         elif outcome.stream.truncated:
             status = RunStatus.output_cap
@@ -962,7 +978,7 @@ def _run(request: RunRequest, interrupt: _InterruptState) -> RunRecord:
             if was_interrupted:
                 status = RunStatus.interrupted
                 error = "interrupted by signal"
-                _stop_after_interrupt(adapter, resolved, child)
+                _stop_after_interrupt(adapter, resolved, child, deadline)
                 exit_status = _return_code(child.process)
             elif expired:
                 status = RunStatus.timeout
