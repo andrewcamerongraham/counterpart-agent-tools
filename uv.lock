@@ -14,6 +14,7 @@ members = [
     "counterpart-delegate",
     "counterpart-gemini-search",
     "counterpart-notify",
+    "counterpart-search",
     "counterpart-standards-check",
 ]
 
@@ -133,6 +134,7 @@ dev = [
     { name = "counterpart-delegate" },
     { name = "counterpart-gemini-search" },
     { name = "counterpart-notify" },
+    { name = "counterpart-search" },
     { name = "counterpart-standards-check" },
     { name = "mypy" },
     { name = "pre-commit" },
@@ -149,6 +151,7 @@ dev = [
     { name = "counterpart-delegate", editable = "tools/delegate" },
     { name = "counterpart-gemini-search", editable = "tools/gemini-search" },
     { name = "counterpart-notify", editable = "tools/notify" },
+    { name = "counterpart-search", editable = "tools/search" },
     { name = "counterpart-standards-check", editable = "tools/standards-check" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "pre-commit", specifier = ">=4.7.0" },
@@ -198,6 +201,11 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "counterpart-credentials", editable = "tools/credentials" }]
+
+[[package]]
+name = "counterpart-search"
+version = "0.0.0"
+source = { editable = "tools/search" }
 
 [[package]]
 name = "counterpart-standards-check"
