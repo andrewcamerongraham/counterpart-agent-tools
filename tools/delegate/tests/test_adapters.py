@@ -71,7 +71,7 @@ while True:
         send({"jsonrpc": "2.0", "id": message.get("id"), "result": {"turnId": turn}})
 """
 
-_OPENCODE_TEMPLATE = """import json, os, sys, threading, time
+_OPENCODE_TEMPLATE = """import json, os, socket, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 mode = @MODE@
 base = @BASE@
@@ -91,6 +91,13 @@ record("argv", sys.argv[1:])
 record("env", dict(os.environ))
 sys.stderr.write("password=" + password + "\\n")
 sys.stderr.flush()
+if mode == "listening_then_exit":
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    dead_port = probe.getsockname()[1]
+    probe.close()
+    print("server listening on http://127.0.0.1:" + str(dead_port), flush=True)
+    os._exit(1)
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
     def log_message(self, *args):
@@ -773,6 +780,18 @@ def test_opencode_serve_message_fetch_after_exit(tmp_path: Path) -> None:
     assert result.returncode == 4, result.stderr
     assert elapsed < 5, elapsed
     assert _record(out)["status"] == "empty_answer"
+    assert _wait_not_alive([_pid(base / "pid")])
+
+
+def test_opencode_serve_listening_then_exit(tmp_path: Path) -> None:
+    started = time.monotonic()
+    result, base, out = _failure_case(
+        tmp_path, "listening-then-exit", "listening_then_exit", "10"
+    )
+    elapsed = time.monotonic() - started
+    assert result.returncode == 1, result.stderr
+    assert elapsed < 5, elapsed
+    assert _record(out)["status"] == "launch_failure"
     assert _wait_not_alive([_pid(base / "pid")])
 
 
