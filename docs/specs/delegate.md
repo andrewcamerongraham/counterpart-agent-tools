@@ -47,13 +47,14 @@ The core owns the run lifecycle. The adapter owns vendor syntax. The core must n
 
 | Operation | Responsibility |
 |---|---|
-| `run(request: RunRequest) -> RunRecord` | Validate the request, resolve the adapter, check the nesting depth, load the prompt, spawn the child, pump its streams, enforce the deadline and the output cap, collect the answer, classify the result, write the run record and return it. |
+| `run(request: RunRequest) -> RunRecord` | Validate the request, resolve the adapter and the launch mode, check the nesting depth, load the prompt, spawn the child or connect the transport, pump its streams, enforce the deadline and the output cap, collect the answer, classify the result, write the run record and return it. |
 | `resolve_adapter(name: str) -> Adapter` | Return the registered adapter. An unknown name is a `launch_failure`. |
+| `resolve_mode(adapter: Adapter, requested: LaunchMode \| None) -> LaunchMode` | Return `requested`, or `adapter.default_mode` when it is `None`. A mode the adapter does not list in `modes` is a `launch_failure`. |
 | `load_prompt(path: Path) -> bytes` | Read the prompt file. A missing file or an empty file is a `launch_failure`. |
 | `build_environment(adapter: Adapter, depth: int) -> dict[str, str]` | Build a fresh environment from the adapter allowlist. Add `COUNTERPART_DELEGATE_DEPTH=depth+1`. Do not inherit the parent environment. |
 | `check_depth(environment: Mapping[str, str], maximum: int = 1) -> None` | Raise `DepthRefused` when the current depth is at least the maximum. |
-| `spawn(adapter: Adapter, request: RunRequest) -> ProcessHandle` | Start the child with the requested working directory, the built environment, `start_new_session=True`, and the adapter stdin mode. |
-| `pump(handle: ProcessHandle, deadline: Deadline, max_bytes: int) -> ProgressStream` | Read stdout and stderr, parse adapter progress events, write `events.jsonl`, and stop at the output cap. |
+| `spawn(adapter: Adapter, request: RunRequest) -> ProcessHandle` | Start the child or connect the mode's transport with the requested working directory, the built environment, `start_new_session=True`, and the stdin mode for `request.mode`. |
+| `pump(handle: ProcessHandle, deadline: Deadline, max_bytes: int) -> ProgressStream` | Read stdout, stderr and the mode's transport, wrap each line or frame in `RawEvent`, parse adapter progress events, write `events.jsonl`, and stop at the output cap. |
 | `enforce_timeout(handle: ProcessHandle, deadline: Deadline) -> None` | Kill the process group when the deadline expires. |
 | `kill_process_group(handle: ProcessHandle, sig: int = SIGKILL) -> None` | Send the signal to the child process group. Reap the child. |
 | `collect_answer(handle: ProcessHandle, events: ProgressStream) -> str` | Take the adapter's final answer. An empty answer raises `EmptyAnswer`. |
@@ -79,19 +80,21 @@ counterpart-delegate --version
 
 This is the pinned #8 command line. Optional flags and additive fields in this document are recommendations in section 10.1. They do not change the pinned contract.
 
+The optional `--mode` flag in section 10.1 selects `RunRequest.mode`. Without it the adapter's `default_mode` applies.
+
 The core must close stdin for the default prompt-delivery mode. The core must not read the prompt from stdin.
 
 ### 2.3 Run lifecycle
 
 1. Parse the command line.
-2. Resolve the adapter.
+2. Resolve the adapter and the launch mode.
 3. Read `COUNTERPART_DELEGATE_DEPTH`. Treat an unset value as `0`.
 4. If the depth is at least the maximum (`1` by default), write `run.json` with `status: depth_refused`, exit 6, and do not start the child.
 5. Read the prompt file.
 6. Build the child environment. Set `COUNTERPART_DELEGATE_DEPTH` to the current depth plus one.
-7. Start the child in a new session.
-8. Write the prompt to the adapter's prompt channel and close the channel. In the default mode the channel is a positional argument and stdin is closed.
-9. Pump stdout and stderr. Write normalized events to `events.jsonl`.
+7. Start the child or connect the mode's transport in a new session.
+8. Deliver the prompt through the mode's prompt channel. For `claude_print`, `codex_exec`, `opencode_run` and `opencode_serve` the channel is not stdin and stdin is closed. For `claude_stream_json` and `codex_app_server` stdin carries the structured stream.
+9. Pump stdout, stderr and the mode's transport. Write normalized events to `events.jsonl`.
 10. Enforce the deadline and the output cap.
 11. Collect the final answer.
 12. Classify the result.
@@ -127,6 +130,8 @@ This rule enforces "delegated agents never spawn adversaries" (plan decision 10)
 
 ### 3.1 Types
 
+The interface uses these domain types. The Python standard-library types `str`, `int`, `float`, `bool`, `bytes`, `Path`, `BinaryIO`, `Mapping`, `Sequence` and `dict` keep their standard meanings and need no further fields.
+
 ```text
 Capabilities:
   prompt_stdin_closed: bool
@@ -137,8 +142,84 @@ Capabilities:
   served_effort: bool
 
 StdinMode: closed | prompt_then_close | stream_json
-SteerRoute: stream_json | app_server | inbox
+SteerRoute: stream_json | app_server | serve | inbox
+LaunchMode: claude_print | claude_stream_json | codex_exec | codex_app_server | opencode_run | opencode_serve
 RunStatus: ok | timeout | empty_answer | depth_refused | launch_failure | output_cap | interrupted
+EventSource: stdout | stderr | event_stream | transport
+
+RunRequest:
+  adapter: str                   # claude, codex or opencode
+  mode: LaunchMode | None        # None selects Adapter.default_mode
+  prompt: bytes                  # non-empty prompt-file contents
+  prompt_path: Path              # the file the prompt came from
+  cwd: Path                      # working directory; must be a directory
+  out_dir: Path                  # run record directory
+  timeout_seconds: float         # positive
+  max_output_bytes: int          # positive; default 10 MiB
+  requested_model: str | None    # the model the caller asked for
+  requested_effort: str | None   # the effort the caller asked for
+  depth: int                     # current COUNTERPART_DELEGATE_DEPTH
+  environment: Mapping[str, str] # caller environment, read only for the allowlist
+  extra_args: Sequence[str]      # validated adapter arguments; default empty
+
+RunRecord:
+  adapter: str                   # claude, codex or opencode
+  requested_model: str | None    # the model the caller asked for
+  requested_effort: str | None   # the effort the caller asked for
+  served_model: str              # the vendor-reported model, or "unknown"
+  served_effort: str             # the vendor-reported effort, or "unknown"
+  exit_status: int               # child exit status, or core status when no child ran
+  duration_seconds: float        # wall-clock duration of the run
+  status: RunStatus              # one status from section 2.4
+
+ProcessHandle:
+  pid: int                       # child process id
+  pgid: int                      # child process group id
+  stdin: BinaryIO | None         # None when the selected StdinMode is closed
+  stdout: BinaryIO               # child stdout
+  stderr: BinaryIO               # child stderr
+  adapter: Adapter               # the resolved adapter
+  mode: LaunchMode               # the selected launch mode
+  run_dir: Path                  # the run record directory
+  transport: object | None       # HTTP client or JSON-RPC connection for a server mode
+  identifiers: dict[str, str]    # session_id, thread_id or turn_id as the mode provides
+
+Deadline:
+  started_at: float              # time.monotonic() at spawn
+  expires_at: float              # started_at plus timeout_seconds
+  timeout_seconds: float         # the selected positive timeout
+
+RawEvent:
+  source: EventSource            # stdout, stderr, event_stream or transport
+  line: str | None               # one stdout or stderr line; None for SSE or JSON-RPC
+  data: Mapping[str, object]     # decoded SSE data or JSON-RPC message; empty for a text line
+
+ProgressEvent:
+  source: EventSource            # where the event came from
+  kind: str                      # vendor event name, such as item/agentMessage/delta or session.text.delta
+  text: str | None               # assistant text carried by the event
+  session_id: str | None         # OpenCode sessionID when the event carries it
+  thread_id: str | None          # Codex threadId when the event carries it
+  turn_id: str | None            # Codex turnId when the event carries it
+  model: str | None              # served model when the event carries it
+  effort: str | None             # served effort when the event carries it
+  raw: Mapping[str, object]      # the decoded vendor payload
+
+ProgressStream:
+  events: Sequence[ProgressEvent] # normalized events in arrival order
+  stdout: bytes                  # captured stdout bytes, capped
+  stderr: bytes                  # captured stderr bytes, capped
+  truncated: bool                # true when the output cap stopped the stream
+  answer: str | None             # final assistant text when the adapter found it
+```
+
+These exceptions are part of the interface:
+
+```text
+DepthRefused(depth: int, maximum: int)
+EmptyAnswer(events: ProgressStream)
+NotSupported(adapter: str, mode: LaunchMode, capability: str)
+LaunchFailure(reason: str, cause: Exception | None)
 ```
 
 ### 3.2 Operations and fields
@@ -147,18 +228,20 @@ RunStatus: ok | timeout | empty_answer | depth_refused | launch_failure | output
 |---|---|---|
 | `name` | `str` | The adapter name used by `--adapter`. |
 | `executable` | `str` | The executable the adapter runs. The adapter must name it explicitly. The core must not use a `python3` found first on `PATH`. |
-| `capabilities` | `Capabilities` | The declared abilities. |
-| `stdin_mode` | `StdinMode` | How the adapter receives the prompt and whether stdin stays open. |
-| `steer_route` | `SteerRoute` | The route used for steering. |
-| `build_command(request)` | `list[str]` | Build the vendor command. |
-| `build_environment(base)` | `dict[str, str]` | Add adapter-specific variables to the core allowlist. |
-| `parse_progress(line)` | `ProgressEvent \| None` | Parse one vendor progress line or event. |
-| `final_answer(events, stdout)` | `str \| None` | Return the final assistant answer. |
-| `served_model(events)` | `str \| None` | Return the vendor-reported served model, or `None`. |
-| `served_effort(events)` | `str \| None` | Return the vendor-reported served effort, or `None`. |
-| `steer(handle, text)` | `None` | Send one steering message. Raise `NotSupported` when the capability is absent. |
-| `interrupt(handle)` | `None` | Ask the vendor to end the current turn. |
-| `normalize_status(exit_code, signal, events)` | `RunStatus` | Map vendor evidence to one status. |
+| `modes` | `tuple[LaunchMode, ...]` | The launch modes the adapter implements. |
+| `default_mode` | `LaunchMode` | The mode used when `RunRequest.mode` is `None`. |
+| `capabilities(mode: LaunchMode)` | `Capabilities` | The declared abilities in that mode. |
+| `stdin_mode(mode: LaunchMode)` | `StdinMode` | How the adapter receives the prompt in that mode and whether stdin stays open. |
+| `steer_route(mode: LaunchMode)` | `SteerRoute \| None` | The route used for steering in that mode, or `None`. |
+| `build_command(request: RunRequest)` | `list[str]` | Build the vendor command for `request.mode`. |
+| `build_environment(base: Mapping[str, str])` | `dict[str, str]` | Add adapter-specific variables to the core allowlist. |
+| `parse_progress(event: RawEvent)` | `ProgressEvent \| None` | Parse one stdout or stderr line, one SSE data frame, or one JSON-RPC message. |
+| `final_answer(events: ProgressStream)` | `str \| None` | Return the final assistant answer. |
+| `served_model(events: ProgressStream)` | `str \| None` | Return the vendor-reported served model, or `None`. |
+| `served_effort(events: ProgressStream)` | `str \| None` | Return the vendor-reported served effort, or `None`. |
+| `steer(handle: ProcessHandle, text: str)` | `None` | Send one steering message in a mode whose `steer_route` is not `None`. Raise `NotSupported` otherwise. |
+| `interrupt(handle: ProcessHandle)` | `None` | Ask the vendor to end the current turn. Raise `NotSupported` when the mode has no interrupt control. |
+| `normalize_status(exit_code: int \| None, signal: int \| None, events: ProgressStream)` | `RunStatus` | Map vendor evidence to one status. |
 
 The core must call only these members. An adapter must not write `answer.md` or `run.json`.
 
@@ -170,33 +253,68 @@ Each capability has one state:
 - `unverified`: the control is plausible but the cited check will settle it. The spec names the follow-up.
 - `absent`: the vendor does not document a control. The adapter records `unknown` where the capability is a served value.
 
+A state may name a launch mode. The adapter reports the capability only in that mode. `steer` or `interrupt` in another mode raises `NotSupported`.
+
 A `verified` row gives the exact control, a link to the vendor documentation, and the check date. The live tier-2 exercises in #8 and #9 remain the real check.
 
 ### 3.4 Capability table
 
 | Capability | Claude | Codex | OpenCode |
 |---|---|---|---|
-| Prompt delivery with stdin closed | `verified` — `claude -p "<prompt>"`; stdin is closed. [CLI reference](https://docs.claude.com/en/docs/claude-code/cli-reference) (2026-12-05). | `verified` — `codex exec "<prompt>"`; stdin is closed. [CLI reference](https://developers.openai.com/codex/cli/reference) (2026-12-05). | `verified` — `opencode run "<prompt>"`; stdin is closed. [CLI](https://opencode.ai/docs/cli/) (2026-12-05). |
-| Steer | `verified` — `--input-format stream-json` with `--output-format stream-json --verbose`; user messages arrive on stdin and `--replay-user-messages` acknowledges them. [CLI reference](https://docs.claude.com/en/docs/claude-code/cli-reference) (2026-12-05). The cross-session inbox is `absent` as a documented steering control and is not used. | `verified` — app-server `turn/steer` with `expectedTurnId`; it appends input to the active turn. [App-server](https://developers.openai.com/codex/app-server/) (2026-12-05). | `verified` — `POST /api/session/{sessionID}/prompt`; `Session.Inbox.Delivery` defaults to `steer`, and `PATCH /api/session/{sessionID}/inbox/{inboxID}` changes a pending item to `steer`. [Server](https://opencode.ai/docs/server/) (2026-12-05). This is the current name for the plan's `prompt_async`. |
-| Interrupt | `verified` — send `SIGINT`, or call the Agent SDK `interrupt()`, to end the turn. `SIGTERM` exits 143 and leaves the turn unfinished. [Headless](https://docs.claude.com/en/docs/claude-code/headless) (2026-12-05). | `verified` — app-server `turn/interrupt`; the turn ends with `status: "interrupted"`. [App-server](https://developers.openai.com/codex/app-server/) (2026-12-05). | `verified` — `POST /api/session/{sessionID}/interrupt`; `interrupted=false` means nothing was running. [Server](https://opencode.ai/docs/server/) (2026-12-05). This is the current name for the plan's `abort`. |
-| Progress stream | `verified` — `--output-format stream-json --verbose --include-partial-messages`. [Headless](https://docs.claude.com/en/docs/claude-code/headless) (2026-12-05). | `verified` — `codex exec --json` prints newline-delimited JSON events. [CLI reference](https://developers.openai.com/codex/cli/reference) (2026-12-05). In app-server steering mode, read `item/*` and `turn/*` notifications. [App-server](https://developers.openai.com/codex/app-server/) (2026-12-05). | `verified` — `GET /api/event`; the stream carries `session.text.delta`, `session.tool.*` and `session.step.*` events. [Server](https://opencode.ai/docs/server/) (2026-12-05). |
-| Served model | `verified` — the `system/init` event reports the model. [Headless](https://docs.claude.com/en/docs/claude-code/headless) (2026-12-05). | `absent` — the vendor documents no served-model field. `run.json` records `unknown`. The app-server accepts `model` on `thread/start` and `turn/start`. [App-server](https://developers.openai.com/codex/app-server/) (2026-12-05). | `verified` — the assistant message has `model` of type `Model.Ref` (`id`, `providerID`, optional `variant`). Read it with `GET /api/session/{sessionID}/message`. [Server](https://opencode.ai/docs/server/) (2026-12-05). |
-| Served effort | `absent` — the vendor documents no served-effort field. `run.json` records `unknown`. The requested effort uses `--effort`. [CLI reference](https://docs.claude.com/en/docs/claude-code/cli-reference) (2026-12-05). | `absent` — the vendor documents no served-effort field. `run.json` records `unknown`. The requested effort uses the app-server `turn/start` `effort` field. [App-server](https://developers.openai.com/codex/app-server/) (2026-12-05). | `verified` — `Model.Ref.variant` is the served variant; the vendor describes variants as named options "often used for reasoning effort or token budgets." [Models](https://opencode.ai/docs/models/) and [Server](https://opencode.ai/docs/server/) (2026-12-05). When `variant` is absent, `run.json` records `unknown`. |
+| Prompt delivery with stdin closed | `verified` in `claude_print` — `claude -p "<prompt>"`; stdin is closed. [CLI reference](https://docs.claude.com/en/docs/claude-code/cli-reference) (2026-12-05). | `verified` in `codex_exec` — `codex exec "<prompt>"`; stdin is closed. [CLI reference](https://developers.openai.com/codex/cli/reference) (2026-12-05). | `verified` in `opencode_run` — `opencode run "<prompt>"`; stdin is closed. [CLI reference](https://opencode.ai/docs/cli/) (2026-12-05). Also `verified` in `opencode_serve` — `POST /api/session` then `POST /api/session/{sessionID}/prompt` with `{text}`; the server process is started with stdin closed. [Server](https://opencode.ai/docs/server/) and [OpenAPI](https://opencode.ai/openapi.json) (2026-12-05). |
+| Steer | `verified` in `claude_stream_json` — `--input-format stream-json` with `--output-format stream-json --verbose`; user messages arrive on stdin and `--replay-user-messages` acknowledges them. [CLI reference](https://docs.claude.com/en/docs/claude-code/cli-reference) (2026-12-05). The cross-session inbox is `absent` as a documented steering control and is not used. | `verified` in `codex_app_server` — JSON-RPC `turn/steer` with `threadId`, `input` and `expectedTurnId`; it appends input to the active turn and returns the accepted `turnId`. [App-server](https://developers.openai.com/codex/app-server/) (2026-12-05). | `verified` in `opencode_serve` — `POST /api/session/{sessionID}/prompt` with `delivery: "steer"`; `Session.Inbox.Delivery` defaults to `steer`, and `PATCH /api/session/{sessionID}/inbox/{inboxID}` with `{delivery: "steer"}` changes a pending item. [Server](https://opencode.ai/docs/server/) and [OpenAPI](https://opencode.ai/openapi.json) (2026-12-05). This is the current name for the plan's `prompt_async`. |
+| Interrupt | `verified` in `claude_stream_json` — send `SIGINT`, or call the Agent SDK `interrupt()`, to end the turn. `SIGTERM` exits 143 and leaves the turn unfinished. [Headless](https://docs.claude.com/en/docs/claude-code/headless) (2026-12-05). | `verified` in `codex_app_server` — JSON-RPC `turn/interrupt` with `threadId` and `turnId`; the turn ends with `status: "interrupted"`. [App-server](https://developers.openai.com/codex/app-server/) (2026-12-05). | `verified` in `opencode_serve` — `POST /api/session/{sessionID}/interrupt`; the response `interrupted` is `false` when nothing was running. [Server](https://opencode.ai/docs/server/) and [OpenAPI](https://opencode.ai/openapi.json) (2026-12-05). This is the current name for the plan's `abort`. |
+| Progress stream | `verified` in `claude_print` and `claude_stream_json` — `--output-format stream-json --verbose --include-partial-messages`; newline-delimited JSON on stdout. [Headless](https://docs.claude.com/en/docs/claude-code/headless) (2026-12-05). | `verified` in `codex_exec` — `codex exec --json` prints newline-delimited JSON events. [CLI reference](https://developers.openai.com/codex/cli/reference) (2026-12-05). In `codex_app_server`, read newline-delimited JSON-RPC notifications `item/*` and `turn/*` on stdout. [App-server](https://developers.openai.com/codex/app-server/) (2026-12-05). | `verified` in `opencode_serve` — `GET /api/event` returns server-sent events (`text/event-stream`); the stream carries `session.text.delta`, `session.tool.*`, `session.step.*` and `session.execution.*`. [Server](https://opencode.ai/docs/server/) and [OpenAPI](https://opencode.ai/openapi.json) (2026-12-05). |
+| Served model | `verified` in `claude_print` and `claude_stream_json` — the `system/init` event reports the model. [Headless](https://docs.claude.com/en/docs/claude-code/headless) (2026-12-05). | `absent` — the vendor documents no served-model field. `run.json` records `unknown`. The app-server accepts `model` on `thread/start` and `turn/start`. [App-server](https://developers.openai.com/codex/app-server/) (2026-12-05). | `verified` in `opencode_serve` — the assistant message has `model` of type `Model.Ref` (`id`, `providerID`, optional `variant`). Read it with `GET /api/session/{sessionID}/message`. [Server](https://opencode.ai/docs/server/) and [OpenAPI](https://opencode.ai/openapi.json) (2026-12-05). |
+| Served effort | `absent` — the vendor documents no served-effort field. `run.json` records `unknown`. The requested effort uses `--effort`. [CLI reference](https://docs.claude.com/en/docs/claude-code/cli-reference) (2026-12-05). | `absent` — the vendor documents no served-effort field. `run.json` records `unknown`. The requested effort uses the app-server `turn/start` `effort` field. [App-server](https://developers.openai.com/codex/app-server/) (2026-12-05). | `verified` in `opencode_serve` — `Model.Ref.variant` is the served variant; the vendor describes variants as named options "often used for reasoning effort or token budgets." [Models](https://opencode.ai/docs/models/) and [Server](https://opencode.ai/docs/server/) (2026-12-05). When `variant` is absent, `run.json` records `unknown`. |
 
 The Claude `system/init` event is the first event in the stream unless startup events precede it. The adapter must read it before it classifies the run.
 
 ### 3.5 Steering routes from plan decision 9
 
-| Vendor | Route | State |
-|---|---|---|
-| Claude | stream-json input | `verified` — `--input-format stream-json` with stream-json output (2026-12-05). |
-| Claude | cross-session inbox | `absent` — the CLI documentation names no steering inbox (2026-12-05). |
-| Codex | app-server `turn/steer` | `verified` — appends input to the active turn (2026-12-05). |
-| Codex | app-server `turn/interrupt` | `verified` — ends the turn with `status: "interrupted"` (2026-12-05). |
-| OpenCode | `serve` `prompt_async` | `verified` — current route is `POST /api/session/{sessionID}/prompt` (2026-12-05). |
-| OpenCode | `serve` `abort` | `verified` — current route is `POST /api/session/{sessionID}/interrupt` (2026-12-05). |
+| Vendor | Route | Mode | State |
+|---|---|---|---|
+| Claude | stream-json input | `claude_stream_json` | `verified` — `--input-format stream-json` with `--output-format stream-json --verbose`; write the user message to stdin and read the `--replay-user-messages` acknowledgement on stdout (2026-12-05). |
+| Claude | cross-session inbox | none | `absent` — the CLI documentation names no steering inbox (2026-12-05). |
+| Codex | app-server `turn/steer` | `codex_app_server` | `verified` — JSON-RPC `turn/steer` with `threadId`, `input` and `expectedTurnId`; it appends input to the active turn (2026-12-05). |
+| Codex | app-server `turn/interrupt` | `codex_app_server` | `verified` — JSON-RPC `turn/interrupt` with `threadId` and `turnId`; the turn ends with `status: "interrupted"` (2026-12-05). |
+| OpenCode | `serve` `prompt_async` | `opencode_serve` | `verified` — the current route is `POST /api/session/{sessionID}/prompt` with `delivery: "steer"` (2026-12-05). |
+| OpenCode | `serve` `abort` | `opencode_serve` | `verified` — the current route is `POST /api/session/{sessionID}/interrupt` (2026-12-05). |
 
-A steering client must use the adapter's `steer_route`. The core must not open a second connection when the adapter reports `absent`.
+A steering client must use the adapter's `steer_route` for the selected mode. The core must not open a second connection when the adapter reports `None` or `absent`.
+
+### 3.6 Launch modes and transports
+
+The adapter selects one launch mode for each run. The mode names the process or server, the transport, the prompt channel, the progress format, the steering route and the identifiers the adapter must obtain. `RunRequest.mode` selects it; `None` selects `default_mode`. An adapter must list every mode it implements and must refuse a mode it does not list as `launch_failure`.
+
+`stdin_mode` is `closed` for `claude_print`, `codex_exec`, `opencode_run` and `opencode_serve`, and `stream_json` for `claude_stream_json` and `codex_app_server`.
+
+#### 3.6.1 Claude
+
+| Mode | Process | Prompt channel | Progress format | Steering and interrupt | Identifiers |
+|---|---|---|---|---|---|
+| `claude_print` | `claude -p "<prompt>" --output-format stream-json --verbose --include-partial-messages` | positional argument; stdin closed | newline-delimited JSON on stdout | none; `steer` and `interrupt` raise `NotSupported` | none |
+| `claude_stream_json` | `claude --input-format stream-json --output-format stream-json --verbose --replay-user-messages` | newline-delimited JSON user messages on stdin; stdin stays open | newline-delimited JSON on stdout | write a user message to stdin; `SIGINT` to the process group ends the turn | none |
+
+`claude_print` is the default mode. The adapter reads the `system/init` event for the served model. It reads assistant text from the stream-json `assistant` events and the final result from the last `result` event.
+
+#### 3.6.2 Codex
+
+| Mode | Process | Prompt channel | Progress format | Steering and interrupt | Identifiers |
+|---|---|---|---|---|---|
+| `codex_exec` | `codex exec "<prompt>" --json` | positional argument; stdin closed | newline-delimited JSON on stdout | none; `steer` and `interrupt` raise `NotSupported` | none |
+| `codex_app_server` | `codex app-server` with the default stdio transport, or `codex app-server --listen ws://127.0.0.1:<port>` | JSON-RPC `turn/start` with `input: [{type: "text", text: <prompt>}]`; stdin carries JSON-RPC, not the prompt | newline-delimited JSON-RPC messages on stdout (stdio) or WebSocket frames | `turn/steer` with `threadId`, `input` and `expectedTurnId`; `turn/interrupt` with `threadId` and `turnId` | `thread/start` result `thread.id` -> threadId; `turn/start` result `turn.id` -> turnId; `turn/steer` result `turnId` |
+
+`codex_exec` is the default mode. In `codex_app_server` the adapter performs the `initialize` then `initialized` handshake, calls `thread/start` with the requested `model`, `cwd`, `approvalPolicy` and `sandbox`, and calls `turn/start` with the requested `model`, `effort`, `cwd`, `approvalPolicy` and `sandboxPolicy`. It reads assistant text from `item/agentMessage/delta`, the final status from `turn/completed`, and the active turn id from the `turn/start` result or the `turn/started` notification. `expectedTurnId` is that active turn id.
+
+#### 3.6.3 OpenCode
+
+| Mode | Process or server | Prompt channel | Progress format | Steering and interrupt | Identifiers |
+|---|---|---|---|---|---|
+| `opencode_run` | `opencode run "<prompt>"` with the requested `cwd` and stdin closed. | positional argument; stdin closed | none; the CLI reference does not document a JSON progress format, so `parse_progress` returns no events | none; `steer` and `interrupt` raise `NotSupported` | none |
+| `opencode_serve` | Start the vendor server (`opencode serve`) with the requested `cwd` and stdin closed, then read `GET /api/info` for its `urls`; the exact server command and flags are `unverified` (follow-up: the #9 tier-2 exercise). | HTTP `POST /api/session` then `POST /api/session/{sessionID}/prompt` with JSON `{text}`; the server never reads stdin | server-sent events from `GET /api/event` (`text/event-stream`) | `POST /api/session/{sessionID}/prompt` with `delivery: "steer"`; `PATCH /api/session/{sessionID}/inbox/{inboxID}` with `{delivery: "steer"}` changes a queued item; `POST /api/session/{sessionID}/interrupt` ends the turn | `POST /api/session` returns `{data: {id}}` -> sessionID; `POST /api/session/{sessionID}/prompt` returns the inbox item `id`; `GET /api/session/{sessionID}/message` returns assistant messages |
+
+`opencode_serve` is the default OpenCode mode. `opencode_run` is the documented one-shot alternative for closed-stdin prompt delivery when progress, steering, interrupt and the served model are not needed. The adapter sends the requested `cwd` in `location.directory` on `POST /api/session` and starts the server with the same `cwd` when it starts the server itself. It filters `GET /api/event` to the selected `sessionID`, reads assistant text from `session.text.delta`, and waits for `session.execution.succeeded`, `session.execution.failed` or `session.execution.interrupted`. `GET /api/event` is volatile by contract; the adapter reads the final answer and the served model from `GET /api/session/{sessionID}/message` after the terminal event. The assistant message `model` is a `Model.Ref` with `id`, `providerID` and optional `variant`.
 
 ## 4. Launch boundary
 
@@ -204,7 +322,7 @@ The plan's expected split is: enforced working directory, environment allowlist,
 
 | Boundary | Label | Mechanism or vendor control |
 |---|---|---|
-| Working directory | `enforced` | The core starts the child with `cwd` set to `--cwd` (default: the caller's current directory) and refuses a path that is not a directory. The adapter may also pass `--cd` (Codex) or use the process working directory (Claude, OpenCode). |
+| Working directory | `enforced` | The core starts the child or server with `cwd` set to `--cwd` (default: the caller's current directory) and refuses a path that is not a directory. `codex_app_server` starts `codex app-server` with that `cwd`. `opencode_run` runs `opencode run` with that `cwd`. `opencode_serve` starts the server with that `cwd` and sends the same `location.directory` on `POST /api/session`. The adapter may also pass `--cd` (Codex `codex_exec`). |
 | Environment allowlist | `enforced` | The core builds a fresh environment from the adapter allowlist and `COUNTERPART_DELEGATE_DEPTH`. It does not copy the parent environment. The common allowlist is `PATH`, `HOME`, `TMPDIR` or `TEMP`, `LANG`, `LC_ALL`, `TERM`, `NO_COLOR` and `CI`. The adapter adds its own names, such as `ANTHROPIC_API_KEY` and `CLAUDE_CONFIG_DIR` (Claude), `OPENAI_API_KEY` and `CODEX_HOME` (Codex), and `OPENCODE_API_KEY`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` (OpenCode). |
 | Timeout with process-group kill | `enforced` | The core starts the child with `start_new_session=True`. At `--timeout` it calls `os.killpg(os.getpgid(pid), SIGKILL)`, waits for the group to exit, and reaps the child. It writes `status: timeout` and exits 3. |
 | Output cap | `enforced` | The core reads stdout and stderr through a bounded reader. At `--max-output-bytes` (default: 10 MiB) it stops reading, kills the process group, writes `status: output_cap` and exits 1. |
@@ -219,12 +337,11 @@ No label differs from the plan's expected split. The `README draft` promises onl
 ### 5.1 Claude
 
 - Executable: `claude`.
-- Prompt delivery: `claude -p "<prompt>"`; stdin closed.
-- Progress: `--output-format stream-json --verbose --include-partial-messages`.
+- Default mode: `claude_print`. Prompt delivery: `claude -p "<prompt>"`; stdin closed. Progress: `--output-format stream-json --verbose --include-partial-messages`.
+- Steering mode: `claude_stream_json`. Command: `claude --input-format stream-json --output-format stream-json --verbose --replay-user-messages`; stdin stays open. Write a newline-delimited JSON user message to stdin. `--replay-user-messages` acknowledges it.
 - Served model: `system/init` event `model`.
 - Served effort: absent; record `unknown`.
-- Steering: `--input-format stream-json` with stream-json output. This mode keeps stdin open. It is a separate mode from the default closed-stdin run.
-- Interrupt: `SIGINT` or the Agent SDK `interrupt()`. Do not use `SIGTERM` to end a turn; it exits 143 and records no result.
+- Interrupt: in `claude_stream_json`, send `SIGINT` to the process group, or call the Agent SDK `interrupt()`. Do not use `SIGTERM` to end a turn; it exits 143 and records no result.
 - Requested effort: `--effort`.
 - Tool permissions: `--permission-mode`, `--allowedTools`, `--disallowedTools`, `--tools`.
 - Network request: `--restricted` and `--disallowedTools`.
@@ -232,33 +349,32 @@ No label differs from the plan's expected split. The `README draft` promises onl
 ### 5.2 Codex
 
 - Executable: `codex`.
-- Prompt delivery: `codex exec "<prompt>"`; stdin closed.
-- Progress: `codex exec --json` newline-delimited JSON.
+- Default mode: `codex_exec`. Prompt delivery: `codex exec "<prompt>"`; stdin closed. Progress: `codex exec --json` newline-delimited JSON.
+- Steering mode: `codex_app_server`. Start `codex app-server` with the default stdio transport (or `--listen ws://127.0.0.1:<port>`). Handshake with `initialize` then `initialized`. Call `thread/start` and read `thread.id`; call `turn/start` with the prompt input and read `turn.id`. Steer with `turn/steer` and `expectedTurnId`; interrupt with `turn/interrupt` and `turnId`.
 - Served model: absent; record `unknown`.
 - Served effort: absent; record `unknown`.
-- Steering: app-server `turn/steer` with `expectedTurnId`.
-- Interrupt: app-server `turn/interrupt`.
-- Requested model: `--model` on `codex exec`, or `model` on `turn/start`.
+- Requested model: `--model` on `codex exec`, or `model` on `thread/start` and `turn/start`.
 - Requested effort: app-server `turn/start` `effort`.
-- Tool permissions: `--sandbox` and `--ask-for-approval`, or `approvalPolicy` and `sandboxPolicy`.
-- Network request: `sandboxPolicy.networkAccess`.
+- Tool permissions: `--sandbox` and `--ask-for-approval` in `codex_exec`, or `approvalPolicy` and `sandboxPolicy` on `thread/start` and `turn/start`.
+- Network request: `sandboxPolicy.networkAccess` on `turn/start`.
 
-The Codex adapter uses `exec` for prompt delivery and the app-server for steering. It must not claim that `exec` alone provides steering.
+The Codex adapter uses `codex_exec` for closed-stdin prompt delivery and `codex_app_server` for steering. It must not claim that `codex_exec` alone provides steering.
 
 ### 5.3 OpenCode
 
 - Executable: `opencode`.
-- Prompt delivery: `opencode run "<prompt>"`; stdin closed.
-- Progress: `GET /api/event` with `session.text.delta`, `session.tool.*` and `session.step.*`.
-- Served model: the assistant message `model` (`Model.Ref`).
+- Mode: `opencode_serve` by default, or `opencode_run` for a closed-stdin one-shot without progress, steering or interrupt. Start the vendor server with the requested `cwd` and stdin closed, then read `GET /api/info` for its `urls`. The exact server command and flags are `unverified` (follow-up: the #9 tier-2 exercise).
+- Prompt delivery: `POST /api/session` with `location.directory` set to the requested `cwd`, then `POST /api/session/{sessionID}/prompt` with `{text}`. The server never reads stdin.
+- Progress: `GET /api/event` SSE (`text/event-stream`) with `session.text.delta`, `session.tool.*`, `session.step.*` and `session.execution.*`.
+- Served model: the assistant message `model` (`Model.Ref`) from `GET /api/session/{sessionID}/message`.
 - Served effort: `Model.Ref.variant`; record `unknown` when absent.
-- Steering: `POST /api/session/{sessionID}/prompt` with `Session.Inbox.Delivery` set to `steer`, or `PATCH /api/session/{sessionID}/inbox/{inboxID}`.
+- Steering: `POST /api/session/{sessionID}/prompt` with `delivery: "steer"`, or `PATCH /api/session/{sessionID}/inbox/{inboxID}` with `{delivery: "steer"}`.
 - Interrupt: `POST /api/session/{sessionID}/interrupt`.
-- Requested model and effort: `--model provider/model#variant`.
-- Tool permissions: `Permission.Ruleset` on the agent.
+- Requested model and effort: `model` (`Model.Ref` with `id`, `providerID` and optional `variant`) on `POST /api/session`, or `PATCH /api/session/{sessionID}/model`.
+- Tool permissions: `permissions` (`Permission.Ruleset`) on `POST /api/session`, or the selected agent's rules.
 - Network request: deny `bash` and `webfetch` in the `Permission.Ruleset`.
 
-The plan names `prompt_async` and `abort`. The current server documentation names `prompt` and `interrupt`. The adapter must use the current names and must record the mapping in its documentation.
+The plan names `prompt_async` and `abort`. The current server documentation and OpenAPI document name `session.prompt` and `session.interrupt`. The adapter must use the current names and must record the mapping in its documentation.
 
 ## 6. Run record
 
@@ -491,7 +607,7 @@ Change the tag in the install command and run it again.
 
 ## What it guarantees
 
-- The child runs in the working directory you name.
+- The child runs in the working directory the run selects: the caller's current directory by default, or `--cwd` when the installed version provides that flag.
 - The child sees only the allowlisted environment variables.
 - The child and its process group are killed at the timeout.
 - Output is capped. A run that exceeds the cap is stopped.
@@ -512,7 +628,7 @@ These changes are recommendations. They are not part of #8's pinned contract unt
 
 ### 10.1 #8
 
-- Add optional flags: `--cwd`, `--model`, `--effort`, `--max-output-bytes`.
+- Add optional flags: `--cwd`, `--model`, `--effort`, `--max-output-bytes`, `--mode`.
 - Default `--out` to the platform state directory when it is omitted.
 - Add `events.jsonl` and `stderr.log` to the run record.
 - Add `status: output_cap` with exit code 1, or give it a dedicated code in a later revision.
@@ -523,8 +639,10 @@ These changes are recommendations. They are not part of #8's pinned contract unt
 
 ### 10.2 #9
 
+- Add `modes`, `default_mode`, `RunRequest.mode`, `stdin_mode(mode)`, `steer_route(mode)`, `capabilities(mode)` and `parse_progress(RawEvent)` to the adapter interface.
+- Codex: implement `codex_exec` for closed-stdin prompt delivery and line JSON, and `codex_app_server` for stdio JSON-RPC steering, interrupt and progress. Read `thread.id` from `thread/start` and `turn.id` from `turn/start`; pass the active turn id as `expectedTurnId`.
+- OpenCode: implement `opencode_run` for documented closed-stdin one-shot prompt delivery, and `opencode_serve` with `POST /api/session`, `POST /api/session/{sessionID}/prompt`, `GET /api/event`, `POST /api/session/{sessionID}/interrupt` and `GET /api/session/{sessionID}/message` for progress, steering, interrupt, served model and served effort. The exact server command and flags are `unverified`; settle them in the #9 tier-2 exercise.
 - Use the current OpenCode route names `prompt` and `interrupt`. The plan's `prompt_async` and `abort` are older names.
-- Use `codex exec` for prompt delivery and the app-server for `turn/steer` and `turn/interrupt`.
 - Record `served_model: unknown` and `served_effort: unknown` for Codex. The vendor documents no served field.
 - Record `served_effort: unknown` for Claude. The vendor documents no served-effort field.
 
