@@ -8,6 +8,10 @@
       "release-type": "python",
       "package-name": "credentials"
     },
+    "tools/comment-gate": {
+      "release-type": "python",
+      "package-name": "comment-gate"
+    },
     "tools/standards-check": {
       "release-type": "python",
       "package-name": "python-standards"

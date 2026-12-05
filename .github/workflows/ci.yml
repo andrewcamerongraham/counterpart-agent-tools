@@ -62,6 +62,10 @@ jobs:
           echo "event=$GITHUB_EVENT_NAME"
           echo "action=${{ github.event.action }}"
           echo "run=$GITHUB_RUN_ID"
+      - name: Comment gate
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base }}
+        run: sh .github/scripts/offline-check.sh comment-gate --base "$BASE_SHA"
       - name: Directional release check
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base }}
