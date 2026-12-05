@@ -5,7 +5,8 @@
 Accepted test-double: temporary Python programs named ``codex`` and ``opencode``
 replace the external vendor executables. The Codex fake is a JSON-RPC peer on
 stdio. The OpenCode fake runs an ``http.server`` server on 127.0.0.1 port 0
-inside its own process. They make no claim about the real CLIs. Real Python
+inside its own process, or prints a listening line for a closed port and exits.
+They make no claim about the real CLIs. Real Python
 subprocesses exercise process groups, pipes, PATH lookup, signals, timeout,
 the output cap, the environment allowlist and reap. See the declaring site's
 test-double record.

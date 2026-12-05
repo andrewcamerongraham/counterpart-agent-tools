@@ -10,6 +10,6 @@ reason = "Offline server-mode proof needs no Codex CLI or model; the app-server 
 
 [[substitution]]
 replaced = "External OpenCode serve server"
-by = "A temporary Python program named opencode that runs http.server on 127.0.0.1 port 0 and serves the session, event and message routes"
+by = "A temporary Python program named opencode that runs http.server on 127.0.0.1 port 0 and serves the session, event and message routes, or prints a listening line for a closed port and exits"
 real = "Real subprocess pipes, a loopback HTTP server, Basic auth, SSE, SIGINT, process-group kill and reap"
 reason = "Offline server-mode proof needs no OpenCode CLI or model; the OpenCode 2.x server semantics are outside the claim"
