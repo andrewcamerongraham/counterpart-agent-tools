@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[project]
+name = "counterpart-comment-gate"
+version = "0.0.0"
+description = "Fail forbidden comment forms with parser-backed discovery"
+readme = "README.md"
+requires-python = ">=3.14"
+license = "MPL-2.0"
+dependencies = ["ast-grep-py==0.51.3"]
+
+[project.scripts]
+comment-gate = "comment_gate.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "comment_gate"
