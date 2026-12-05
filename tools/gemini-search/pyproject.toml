@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[project]
+name = "counterpart-gemini-search"
+version = "0.0.0"
+description = "Ask Gemini one question with Google Search grounding"
+readme = "README.md"
+requires-python = ">=3.14"
+license = "MPL-2.0"
+dependencies = ["counterpart-credentials"]
+
+[project.scripts]
+counterpart-gemini-search = "counterpart_gemini_search.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+counterpart-credentials = { workspace = true }
