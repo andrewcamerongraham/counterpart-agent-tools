@@ -297,6 +297,27 @@ def test_diff_mode_ignores_user_prefix_config(tmp_path: Path) -> None:
         assert result.stderr == "", name
 
 
+def test_diff_mode_checks_unusual_paths(tmp_path: Path) -> None:
+    base_files = {
+        "a b.py": "\n".join([*SPDX, '"""Doc."""']) + "\n",
+        'a"b.py': "\n".join([*SPDX, '"""Doc."""']) + "\n",
+    }
+    repo = tmp_path / "unusual-paths"
+    base = _init_repo(repo, base_files)
+    for name in base_files:
+        path = repo / name
+        path.write_text(
+            path.read_text(encoding="utf-8") + "# narrative comment\n",
+            encoding="utf-8",
+        )
+    result = _run(["--base", base], cwd=repo)
+    assert result.returncode == 1
+    assert result.stdout == (
+        'comment not allowed: a b.py:4\ncomment not allowed: a"b.py:4\n'
+    )
+    assert result.stderr == ""
+
+
 def test_cli_contract(tmp_path: Path) -> None:
     notes = tmp_path / "notes.md"
     _write(notes, ["# heading", "# another"])
