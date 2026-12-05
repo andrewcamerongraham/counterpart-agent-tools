@@ -268,9 +268,14 @@ class OpenCodeAdapter:
         )
 
     def interrupt(self, handle: ProcessHandle) -> None:
-        """Send one interrupt request to the run's session."""
+        """Send one interrupt request to the run's session.
+
+        The session id is enough. The request does not wait for the event
+        stream or the prompt reply, so a signal during start-up still reaches
+        the vendor once the session exists.
+        """
         state = handle.transport
-        if not isinstance(state, _ServeState) or state.transport is None:
+        if not isinstance(state, _ServeState):
             raise NotSupported(self.name, handle.mode, "interrupt")
         session_id = handle.identifiers.get("session_id")
         if session_id is None or state.host is None or state.port is None:
