@@ -108,6 +108,7 @@ class _PumpOutcome:
     timed_out: bool
     interrupted: bool
     completed: bool
+    transport_ended: bool = False
 
 
 @dataclass(slots=True)
@@ -424,14 +425,14 @@ def _read_transport(
     max_bytes: int,
     total: int,
     interrupt: _InterruptState,
-) -> tuple[int, bool, bool]:
+) -> tuple[int, bool, bool, bool]:
     """Read one non-blocking transport batch and record its events."""
     outcome = transport.read(deadline, max_bytes - total, _cancelled(interrupt))
     for raw in outcome.events:
         event = adapter.parse_progress(raw)
         if event is not None:
             _record_event(handle, event, events)
-    return outcome.bytes_read, outcome.truncated, outcome.done
+    return outcome.bytes_read, outcome.truncated, outcome.done, outcome.ended
 
 
 def _pump(
@@ -451,6 +452,7 @@ def _pump(
     timed_out = False
     interrupted = False
     completed = False
+    transport_ended = False
     total = 0
     sent = initial_sent
     transport: Transport | None = None
@@ -478,7 +480,7 @@ def _pump(
                 break
             if transport is not None:
                 try:
-                    bytes_read, was_truncated, done = _read_transport(
+                    bytes_read, was_truncated, done, ended = _read_transport(
                         adapter,
                         handle,
                         transport,
@@ -502,7 +504,9 @@ def _pump(
                     truncated = True
                 if done:
                     completed = True
-                if truncated or completed:
+                if ended:
+                    transport_ended = True
+                if truncated or completed or transport_ended:
                     break
             ready = selector.select(remaining)
             for key, _mask in ready:
@@ -611,6 +615,7 @@ def _pump(
         timed_out=timed_out,
         interrupted=interrupted,
         completed=completed,
+        transport_ended=transport_ended,
     )
 
 
@@ -709,6 +714,18 @@ def _grace(process: subprocess.Popen[bytes], seconds: float = 0.5) -> None:
         if process.poll() is not None:
             return
         time.sleep(0.02)
+
+
+def _reap_transport_end(child: _Child) -> tuple[int, bool]:
+    """Stop and reap a child whose transport ended before its terminal event."""
+    process = child.process
+    if process.poll() is None:
+        _grace(process)
+    exited_by_itself = process.poll() is not None
+    if not exited_by_itself:
+        kill_process_group(child.handle)
+    exit_status, _, _ = _wait(child, None)
+    return exit_status, exited_by_itself
 
 
 def _return_code(process: subprocess.Popen[bytes]) -> int:
@@ -973,6 +990,13 @@ def _run(request: RunRequest, interrupt: _InterruptState) -> RunRecord:
                 error = adapter.vendor_error(stream) or "child failed"
             else:
                 error = None
+        elif outcome.transport_ended:
+            exit_status, exited_by_itself = _reap_transport_end(child)
+            status = RunStatus.launch_failure
+            if exited_by_itself and exit_status != 0:
+                error = f"child exited {exit_status}"
+            else:
+                error = "server closed the event stream before the terminal event"
         else:
             exit_status, was_interrupted, expired = _wait(child, deadline, interrupt)
             if was_interrupted:

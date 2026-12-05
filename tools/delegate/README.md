@@ -170,7 +170,7 @@ Control members:
 - `steer(handle, text) -> None`
 - `interrupt(handle) -> None`
 
-A `ProcessHandle` carries the run `deadline`. An adapter uses it to bound every interrupt and steer request by the run's remaining time. A `Transport` has `fileno() -> int`, `read(deadline, max_bytes, cancelled) -> TransportRead`, and `close() -> None`. The core selects on the transport file descriptor and counts its bytes in the output cap.
+A `ProcessHandle` carries the run `deadline`. An adapter uses it to bound every interrupt and steer request by the run's remaining time. A `Transport` has `fileno() -> int`, `read(deadline, max_bytes, cancelled) -> TransportRead`, and `close() -> None`. The core selects on the transport file descriptor and counts its bytes in the output cap. A `TransportRead` reports `done` when it delivered the terminal event, and `ended` when the server closed the stream or the socket failed first; the core then reaps the child and classifies the run from its exit.
 
 ## What it guarantees
 
