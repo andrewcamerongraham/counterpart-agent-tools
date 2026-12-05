@@ -12,6 +12,7 @@ members = [
     "counterpart-comment-gate",
     "counterpart-credentials",
     "counterpart-delegate",
+    "counterpart-notify",
     "counterpart-standards-check",
 ]
 
@@ -129,6 +130,7 @@ dev = [
     { name = "counterpart-comment-gate" },
     { name = "counterpart-credentials" },
     { name = "counterpart-delegate" },
+    { name = "counterpart-notify" },
     { name = "counterpart-standards-check" },
     { name = "mypy" },
     { name = "pre-commit" },
@@ -143,6 +145,7 @@ dev = [
     { name = "counterpart-comment-gate", editable = "tools/comment-gate" },
     { name = "counterpart-credentials", editable = "tools/credentials" },
     { name = "counterpart-delegate", editable = "tools/delegate" },
+    { name = "counterpart-notify", editable = "tools/notify" },
     { name = "counterpart-standards-check", editable = "tools/standards-check" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "pre-commit", specifier = ">=4.7.0" },
@@ -170,6 +173,17 @@ source = { editable = "tools/credentials" }
 name = "counterpart-delegate"
 version = "0.0.0"
 source = { editable = "tools/delegate" }
+
+[[package]]
+name = "counterpart-notify"
+version = "0.0.0"
+source = { editable = "tools/notify" }
+dependencies = [
+    { name = "counterpart-credentials" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "counterpart-credentials", editable = "tools/credentials" }]
 
 [[package]]
 name = "counterpart-standards-check"
