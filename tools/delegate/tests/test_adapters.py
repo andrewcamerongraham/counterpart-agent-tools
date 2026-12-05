@@ -113,11 +113,14 @@ class Handler(BaseHTTPRequestHandler):
                     time.sleep(1)
             self._json({"data": {"id": "session-1"}})
         elif self.path.endswith("/prompt"):
-            if mode == "interrupt":
+            if mode in ("interrupt", "interrupt_hang"):
                 with open(os.path.join(base, "ready"), "w", encoding="utf-8") as handle:
                     handle.write("ready")
             self._json({"data": {"id": "inbox-1"}})
         elif self.path.endswith("/interrupt"):
+            if mode == "interrupt_hang":
+                while True:
+                    time.sleep(1)
             self._json({"interrupted": True})
         else:
             self._json({"error": "not found"}, 404)
@@ -129,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             self.wfile.flush()
-            if mode == "interrupt":
+            if mode in ("interrupt", "interrupt_hang"):
                 while True:
                     time.sleep(1)
             if mode == "overflow":
@@ -292,6 +295,14 @@ def _wait_not_alive(pids: Sequence[int], timeout: float = 3.0) -> bool:
             return True
         time.sleep(0.02)
     return not any(_alive(pid) for pid in pids)
+
+
+def _kill_pids(pids: Sequence[int]) -> None:
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
 
 
 def _wait_for(path: Path, timeout: float = 5.0) -> bool:
@@ -555,6 +566,35 @@ def test_opencode_serve_interrupt(tmp_path: Path) -> None:
     ]
     assert len(interrupts) == 1
     assert _wait_not_alive([_pid(base / "pid")])
+
+
+def test_opencode_serve_interrupt_failure_still_stops(tmp_path: Path) -> None:
+    bin_dir, prompt, base, cwd = _opencode_case(tmp_path, "interrupt_hang")
+    out = base / "out"
+    process: subprocess.Popen[bytes] = subprocess.Popen(
+        [
+            *_delegate_command(),
+            *_opencode_arguments(prompt, cwd, out, "5"),
+        ],
+        env=_environment(bin_dir),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        assert _wait_for(base / "ready")
+        process.send_signal(signal.SIGINT)
+        _stdout, stderr = process.communicate(timeout=10)
+        assert process.returncode == 1, stderr
+        assert _record(out)["status"] == "interrupted"
+        assert _wait_not_alive([_pid(base / "pid")])
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+        pid_path = base / "pid"
+        if pid_path.is_file():
+            _kill_pids([_pid(pid_path)])
 
 
 def _failure_case(

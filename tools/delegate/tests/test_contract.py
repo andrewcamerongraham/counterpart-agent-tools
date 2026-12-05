@@ -730,6 +730,67 @@ time.sleep(60)
     assert _content_text(_read_json(message_path)) == "interrupt prompt"
 
 
+def test_claude_stream_json_interrupt_waits_for_cleanup(tmp_path: Path) -> None:
+    prompt = _prompt(tmp_path, "slow cleanup prompt")
+    ready_path = tmp_path / "ready"
+    marker_path = tmp_path / "cleaned"
+    pids_path = tmp_path / "pids.json"
+    bin_dir = tmp_path / "bin"
+    _write_fake(
+        bin_dir,
+        CLAUDE.name,
+        f"""import json, os, signal, sys, time
+line = sys.stdin.buffer.readline()
+with open({str(pids_path)!r}, "w", encoding="utf-8") as handle:
+    json.dump([os.getpid()], handle)
+def handler(signum, frame):
+    time.sleep(1.5)
+    with open({str(marker_path)!r}, "w", encoding="utf-8") as handle:
+        handle.write("cleaned")
+    sys.exit(0)
+signal.signal(signal.SIGINT, handler)
+with open({str(ready_path)!r}, "w", encoding="utf-8") as handle:
+    handle.write("ready")
+time.sleep(60)
+""",
+    )
+    out = tmp_path / "out"
+    process: subprocess.Popen[bytes] = subprocess.Popen(
+        [
+            *_delegate_command(),
+            "run",
+            "--adapter",
+            CLAUDE.name,
+            "--prompt-file",
+            str(prompt),
+            "--timeout",
+            "20",
+            "--out",
+            str(out),
+            "--mode",
+            "claude_stream_json",
+        ],
+        env=_environment(bin_dir),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        assert _wait_for(ready_path)
+        process.send_signal(signal.SIGINT)
+        _stdout, stderr = process.communicate(timeout=10)
+        assert process.returncode == 1, stderr
+        record = _record(out)
+        assert record["status"] == "interrupted"
+        assert record["exit_status"] == 0
+        assert marker_path.exists()
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+        _kill_pids(_read_pids(pids_path))
+
+
 def test_stream_json_mode(tmp_path: Path) -> None:
     prompt = _prompt(tmp_path, "stream prompt")
     bin_dir = tmp_path / "bin"
