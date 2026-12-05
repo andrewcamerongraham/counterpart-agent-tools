@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/delegate/tests/test_contract.py"
+
+[[substitution]]
+replaced = "External vendor claude executable"
+by = "Temporary Python programs named claude with sys.executable shebangs and controlled argv and streams"
+real = "Real Python subprocesses exercise process groups, pipes, PATH lookup, signals, timeout and reap"
+reason = "Offline delegate proof needs no vendor CLI, network or credential; vendor stream-json semantics are outside the claim"
