@@ -7,6 +7,7 @@ keeps every outbound network call in one place.
 """
 
 import base64
+import errno
 import json
 import socket
 import time
@@ -49,7 +50,11 @@ def _basic(password: str) -> str:
 
 
 def _connect(
-    host: str, port: int, deadline: Deadline, cancelled: Callable[[], bool]
+    host: str,
+    port: int,
+    deadline: Deadline,
+    cancelled: Callable[[], bool],
+    retry: bool = True,
 ) -> socket.socket:
     while True:
         if cancelled():
@@ -59,9 +64,9 @@ def _connect(
             raise TimeoutError
         try:
             return socket.create_connection((host, port), timeout=min(remaining, 0.2))
-        except TimeoutError:
-            continue
-        except OSError:
+        except OSError as error:
+            if not retry or error.errno != errno.ECONNREFUSED:
+                raise
             if _remaining(deadline) <= 0:
                 raise TimeoutError from None
             time.sleep(0.02)
@@ -154,9 +159,10 @@ def request(
     deadline: Deadline,
     cancelled: Callable[[], bool],
     body: bytes | None = None,
+    retry: bool = True,
 ) -> HttpResponse:
     """Send one bounded HTTP request and read its response."""
-    sock = _connect(host, port, deadline, cancelled)
+    sock = _connect(host, port, deadline, cancelled, retry)
     try:
         lines = [
             f"{method} {path} HTTP/1.1",
@@ -199,6 +205,8 @@ class ServeTransport:
         self._socket: socket.socket | None = None
         self._buffer = bytearray()
         self._uncounted = 0
+        self._closed = False
+        self._terminal = False
 
     def open(self, deadline: Deadline, cancelled: Callable[[], bool]) -> None:
         """Open GET /api/event and read its response headers."""
@@ -233,9 +241,22 @@ class ServeTransport:
         max_bytes: int,
         cancelled: Callable[[], bool],
     ) -> TransportRead:
-        """Read available server-sent events up to the output cap."""
+        """Read available server-sent events up to the output cap.
+
+        ``done`` reports the terminal event. ``ended`` reports that the server
+        closed the stream or the socket failed before the terminal event. The
+        core then stops reading and classifies the run from the child's exit.
+        """
         if self._socket is None:
             return TransportRead(events=(), bytes_read=0, truncated=False, done=True)
+        if self._closed:
+            return TransportRead(
+                events=(),
+                bytes_read=0,
+                truncated=False,
+                done=self._terminal,
+                ended=not self._terminal,
+            )
         sock = self._socket
         pending = self._uncounted
         self._uncounted = 0
@@ -255,8 +276,10 @@ class ServeTransport:
             except BlockingIOError:
                 break
             except OSError:
+                self._closed = True
                 break
             if not piece:
+                self._closed = True
                 break
             chunk.extend(piece)
         self._buffer.extend(chunk)
@@ -265,13 +288,17 @@ class ServeTransport:
             return TransportRead(
                 events=(), bytes_read=received, truncated=True, done=False
             )
-        events, done, extra = self._parse(deadline, cancelled)
+        events, terminal, extra = self._parse(deadline, cancelled)
         received += extra
+        if terminal:
+            self._terminal = True
+            self._closed = True
         return TransportRead(
             events=tuple(events),
             bytes_read=received,
             truncated=received > max_bytes,
-            done=done,
+            done=terminal,
+            ended=self._closed and not terminal,
         )
 
     def close(self) -> None:
@@ -326,15 +353,23 @@ class ServeTransport:
         cancelled: Callable[[], bool],
     ) -> int:
         path = f"/api/session/{self._session_id}/message"
-        response = request(
-            self._host,
-            self._port,
-            "GET",
-            path,
-            self._password,
-            deadline,
-            cancelled,
-        )
+        try:
+            response = request(
+                self._host,
+                self._port,
+                "GET",
+                path,
+                self._password,
+                deadline,
+                cancelled,
+                retry=False,
+            )
+        except InterruptedError:
+            raise
+        except OSError:
+            if _remaining(deadline) <= 0:
+                raise TimeoutError from None
+            return 0
         if response.status != 200:
             return len(response.body)
         try:
