@@ -256,6 +256,10 @@ class ClaudeAdapter:
         """Return False: Claude ends when the child exits."""
         return False
 
+    def stop_after_interrupt(self, mode: LaunchMode) -> bool:
+        """Return False: the Claude modes wait for the child to exit."""
+        return False
+
     def vendor_error(self, events: ProgressStream) -> str | None:
         """Return the vendor-error text when the last result reports one."""
         result = self._last_result(events)
