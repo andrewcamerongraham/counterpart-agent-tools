@@ -183,6 +183,7 @@ ProcessHandle:
   run_dir: Path                  # the run record directory
   transport: object | None       # per-run adapter state or transport for a server mode
   identifiers: dict[str, str]    # session_id, thread_id or turn_id as the mode provides
+  deadline: Deadline | None      # the run deadline for bounded control requests
 
 Deadline:
   started_at: float              # time.monotonic() at spawn
@@ -233,6 +234,7 @@ LaunchFailure(reason: str, cause: Exception | None)
 | `capabilities(mode: LaunchMode)` | `Capabilities` | The declared abilities in that mode. |
 | `stdin_mode(mode: LaunchMode)` | `StdinMode` | How the adapter receives the prompt in that mode and whether stdin stays open. |
 | `steer_route(mode: LaunchMode)` | `SteerRoute \| None` | The route used for steering in that mode, or `None`. |
+| `stop_after_interrupt(mode: LaunchMode)` | `bool` | Whether the core stops the process group after the interrupt request in that mode. |
 | `build_command(request: RunRequest)` | `list[str]` | Build the vendor command for `request.mode`. |
 | `build_environment(base: Mapping[str, str])` | `dict[str, str]` | Add adapter-specific variables to the core allowlist. |
 | `parse_progress(event: RawEvent)` | `ProgressEvent \| None` | Parse one stdout or stderr line, one SSE data frame, or one JSON-RPC message. |
@@ -245,7 +247,7 @@ LaunchFailure(reason: str, cause: Exception | None)
 
 The core must call only these members. An adapter must not write `answer.md` or `run.json`.
 
-The server-mode extension adds these members, which the README documents: `environment_names()`, `start_run(request)`, `generated_secrets(state)`, `next_input(handle, events, sent)`, `open_transport(handle, events, deadline, cancelled)`, `run_complete(events)` and `vendor_error(events)`. `build_environment` takes the per-run state as a second argument. `Transport` has `fileno()`, `read(deadline, max_bytes, cancelled)` and `close()`.
+The server-mode extension adds these members, which the README documents: `environment_names()`, `start_run(request)`, `generated_secrets(state)`, `next_input(handle, events, sent)`, `open_transport(handle, events, deadline, cancelled)`, `run_complete(events)`, `stop_after_interrupt(mode)` and `vendor_error(events)`. `build_environment` takes the per-run state as a second argument. `ProcessHandle.deadline` carries the run deadline for bounded control requests. `Transport` has `fileno()`, `read(deadline, max_bytes, cancelled)` and `close()`.
 
 ### 3.3 Capability states
 

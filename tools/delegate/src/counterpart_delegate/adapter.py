@@ -2,8 +2,11 @@
 # SPDX-License-Identifier: MPL-2.0
 """The adapter interface that the delegate core calls."""
 
+import os
+import select
+import time
 from collections.abc import Callable, Mapping
-from typing import Protocol
+from typing import IO, Protocol
 
 from counterpart_delegate.domain import (
     Capabilities,
@@ -20,7 +23,7 @@ from counterpart_delegate.domain import (
     TransportRead,
 )
 
-__all__ = ["Adapter", "Transport"]
+__all__ = ["Adapter", "Transport", "write_bounded"]
 
 
 class Transport(Protocol):
@@ -157,3 +160,36 @@ class Adapter(Protocol):
     def run_complete(self, events: ProgressStream) -> bool:
         """Return true when a server mode reached its terminal event."""
         ...
+
+    def stop_after_interrupt(self, mode: LaunchMode) -> bool:
+        """Return true when the core stops the group after the interrupt request."""
+        ...
+
+
+def write_bounded(stdin: IO[bytes], payload: bytes, deadline: Deadline) -> None:
+    """Write every payload byte to stdin before the deadline expires.
+
+    Raise ``TimeoutError`` when the deadline expires and ``OSError`` when the
+    pipe fails.
+    """
+    descriptor = stdin.fileno()
+    os.set_blocking(descriptor, False)
+    view = memoryview(payload)
+    try:
+        while view:
+            remaining = deadline.expires_at - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            try:
+                written = os.write(descriptor, view)
+            except BlockingIOError:
+                select.select([], [descriptor], [], min(0.05, remaining))
+                continue
+            if written == 0:
+                raise OSError("stdin closed while writing")
+            view = view[written:]
+    finally:
+        try:
+            os.set_blocking(descriptor, True)
+        except OSError:
+            pass
