@@ -131,6 +131,15 @@ class RunRecord:
 SignalGroup = Callable[[int], None]
 
 
+@dataclass(frozen=True, slots=True)
+class Deadline:
+    """The wall-clock deadline of one run."""
+
+    started_at: float
+    expires_at: float
+    timeout_seconds: float
+
+
 @dataclass(slots=True)
 class ProcessHandle:
     """One started child process and the core's view of it."""
@@ -146,15 +155,7 @@ class ProcessHandle:
     transport: object | None = None
     identifiers: dict[str, str] = field(default_factory=dict)
     signal_group: SignalGroup | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class Deadline:
-    """The wall-clock deadline of one run."""
-
-    started_at: float
-    expires_at: float
-    timeout_seconds: float
+    deadline: Deadline | None = None
 
 
 @dataclass(frozen=True, slots=True)

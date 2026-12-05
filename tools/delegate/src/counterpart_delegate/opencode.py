@@ -5,7 +5,6 @@
 import base64
 import json
 import secrets
-import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import cast
@@ -38,7 +37,6 @@ _TERMINAL = (
     "session.execution.failed",
     "session.execution.interrupted",
 )
-_INTERRUPT_SECONDS = 2.0
 
 
 @dataclass(slots=True)
@@ -254,6 +252,9 @@ class OpenCodeAdapter:
         session_id = handle.identifiers.get("session_id")
         if session_id is None or state.host is None or state.port is None:
             raise NotSupported(self.name, handle.mode, "steer")
+        deadline = handle.deadline
+        if deadline is None:
+            raise NotSupported(self.name, handle.mode, "steer")
         body = json.dumps({"text": text, "delivery": "steer"}).encode("utf-8")
         request(
             state.host,
@@ -261,7 +262,7 @@ class OpenCodeAdapter:
             "POST",
             f"/api/session/{session_id}/prompt",
             state.password,
-            _short_deadline(),
+            deadline,
             _never,
             body=body,
         )
@@ -274,13 +275,16 @@ class OpenCodeAdapter:
         session_id = handle.identifiers.get("session_id")
         if session_id is None or state.host is None or state.port is None:
             raise NotSupported(self.name, handle.mode, "interrupt")
+        deadline = handle.deadline
+        if deadline is None:
+            raise NotSupported(self.name, handle.mode, "interrupt")
         request(
             state.host,
             state.port,
             "POST",
             f"/api/session/{session_id}/interrupt",
             state.password,
-            _short_deadline(),
+            deadline,
             _never,
         )
 
@@ -400,6 +404,10 @@ class OpenCodeAdapter:
         """Return False: the transport reports the terminal event."""
         return False
 
+    def stop_after_interrupt(self, mode: LaunchMode) -> bool:
+        """Return true in the serve mode: the core stops the server."""
+        return mode == _SERVE
+
     def _terminal(self, events: ProgressStream) -> str | None:
         for event in reversed(events.events):
             if event.kind in _TERMINAL:
@@ -414,15 +422,6 @@ def _password() -> str:
 
 def _never() -> bool:
     return False
-
-
-def _short_deadline() -> Deadline:
-    now = time.monotonic()
-    return Deadline(
-        started_at=now,
-        expires_at=now + _INTERRUPT_SECONDS,
-        timeout_seconds=_INTERRUPT_SECONDS,
-    )
 
 
 def _decode_line(line: str) -> dict[str, object] | None:

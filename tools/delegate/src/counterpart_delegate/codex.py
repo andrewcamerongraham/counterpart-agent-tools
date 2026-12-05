@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import cast
 
-from counterpart_delegate.adapter import Transport
+from counterpart_delegate.adapter import Transport, write_bounded
 from counterpart_delegate.domain import (
     Capabilities,
     Deadline,
@@ -250,8 +250,10 @@ class CodexAdapter:
                 "expectedTurnId": turn_id,
             },
         }
-        handle.stdin.write(_json_line(payload))
-        handle.stdin.flush()
+        deadline = handle.deadline
+        if deadline is None:
+            raise NotSupported(self.name, handle.mode, "steer")
+        write_bounded(handle.stdin, _json_line(payload), deadline)
 
     def interrupt(self, handle: ProcessHandle) -> None:
         """Write one turn/interrupt request to the app-server stdin."""
@@ -267,8 +269,10 @@ class CodexAdapter:
             "method": "turn/interrupt",
             "params": {"threadId": thread_id, "turnId": turn_id},
         }
-        handle.stdin.write(_json_line(payload))
-        handle.stdin.flush()
+        deadline = handle.deadline
+        if deadline is None:
+            raise NotSupported(self.name, handle.mode, "interrupt")
+        write_bounded(handle.stdin, _json_line(payload), deadline)
 
     def normalize_status(
         self,
@@ -362,6 +366,10 @@ class CodexAdapter:
     def run_complete(self, events: ProgressStream) -> bool:
         """Return true after the turn/completed notification."""
         return self._terminal_status(events) is not None
+
+    def stop_after_interrupt(self, mode: LaunchMode) -> bool:
+        """Return true in the app-server mode: the core stops the server."""
+        return mode == _APP
 
     def _thread_start(self, request: RunRequest) -> bytes:
         params: dict[str, object] = {

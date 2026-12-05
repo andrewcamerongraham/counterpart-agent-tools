@@ -137,6 +137,7 @@ Mode members:
 - `capabilities(mode) -> Capabilities`
 - `stdin_mode(mode) -> StdinMode`
 - `steer_route(mode) -> SteerRoute | None`
+- `stop_after_interrupt(mode) -> bool` declares whether the core stops the process group after the interrupt request.
 
 Command and environment members:
 
@@ -169,7 +170,7 @@ Control members:
 - `steer(handle, text) -> None`
 - `interrupt(handle) -> None`
 
-A `Transport` has `fileno() -> int`, `read(deadline, max_bytes, cancelled) -> TransportRead`, and `close() -> None`. The core selects on the transport file descriptor and counts its bytes in the output cap.
+A `ProcessHandle` carries the run `deadline`. An adapter uses it to bound every interrupt and steer request by the run's remaining time. A `Transport` has `fileno() -> int`, `read(deadline, max_bytes, cancelled) -> TransportRead`, and `close() -> None`. The core selects on the transport file descriptor and counts its bytes in the output cap.
 
 ## What it guarantees
 
