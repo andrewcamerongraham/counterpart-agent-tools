@@ -314,7 +314,7 @@ def test_search_output(tmp_path: Path) -> None:
     limited_output = _json_object(limited)
     limited_hits = cast("list[dict[str, object]]", limited_output["hits"])
     assert [hit["id"] for hit in limited_hits] == ["p1"]
-    syntax = _run("--db", str(db), "search", "AND (x")
+    syntax = _run("--db", str(db), "search", '"AND (x')
     assert syntax.returncode == 0
     syntax_output = _json_object(syntax)
     assert syntax_output["status"] == "COMPLETE"
