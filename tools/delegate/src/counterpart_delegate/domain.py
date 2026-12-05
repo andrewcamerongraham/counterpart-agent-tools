@@ -201,6 +201,7 @@ class TransportRead:
     bytes_read: int
     truncated: bool
     done: bool
+    ended: bool = False
 
 
 class DepthRefused(Exception):
