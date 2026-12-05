@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/notify/tests/test_notify.py"
+
+[[substitution]]
+replaced = "Pushover HTTP service"
+by = "An http.server server on 127.0.0.1 port 0 in the test process that records each request and sends a fixed reply"
+real = "The real command, HTTP client, URL encoding, timeout and reply classification run against a local socket"
+reason = "Offline proof needs no Pushover account or network; the real service and its reply policy are outside the claim"
+
+[[substitution]]
+replaced = "OS-native desktop backends notify-send and osascript"
+by = "Temporary Python programs with sys.executable shebangs that record their argv and exit with a chosen status"
+real = "The real transport runs real child processes through PATH lookup, argv passing and process lifetime"
+reason = "Offline proof needs no desktop session; the real banners and their host integration are outside the claim"
+
+[[substitution]]
+replaced = "Host platform name selected by sys.platform"
+by = "The platform argument linux or darwin passed to the OS-native transport constructor"
+real = "The transport's backend choice, argv construction and subprocess execution run for both forms on the test host"
+reason = "Both forms run on every host without a real macOS session; real macOS execution is outside the claim"
