@@ -8,6 +8,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -189,14 +190,12 @@ def _digest(target: str, request: Request) -> str:
 
 
 def _claim_record(sent_dir: Path, digest: str, window: int, now: float) -> bool:
-    """Create the send record, or report that a fresh record already exists."""
+    """Publish the complete send record, or report that a fresh record exists."""
     sent_dir.mkdir(parents=True, exist_ok=True)
     path = sent_dir / f"{digest}.json"
-    try:
-        _create_record(path, digest, now)
+    payload = _record_payload(digest, now)
+    if _publish_record(sent_dir, path, payload):
         return True
-    except FileExistsError:
-        pass
     if _is_fresh(path, window, now):
         return False
     lock = sent_dir / f"{digest}.lock"
@@ -209,11 +208,7 @@ def _claim_record(sent_dir: Path, digest: str, window: int, now: float) -> bool:
             path.unlink()
         except FileNotFoundError:
             pass
-        try:
-            _create_record(path, digest, now)
-        except FileExistsError:
-            return False
-        return True
+        return _publish_record(sent_dir, path, payload)
     finally:
         try:
             lock.unlink()
@@ -221,30 +216,67 @@ def _claim_record(sent_dir: Path, digest: str, window: int, now: float) -> bool:
             pass
 
 
-def _create_record(path: Path, digest: str, now: float) -> None:
-    """Create one record with an exclusive create and write only its digest and time."""
-    descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+def _record_payload(digest: str, now: float) -> bytes:
+    """Encode the record's digest and start time, and never the message text."""
+    return json.dumps({"digest": digest, "time": now}, separators=(",", ":")).encode(
+        "utf-8"
+    )
+
+
+def _publish_record(sent_dir: Path, path: Path, payload: bytes) -> bool:
+    """Write a complete temporary record, then link it into place without a gap."""
+    descriptor, temporary_name = tempfile.mkstemp(
+        dir=sent_dir, prefix=f".{path.name}.", suffix=".tmp"
+    )
+    temporary = Path(temporary_name)
     try:
-        payload = json.dumps(
-            {"digest": digest, "time": now}, separators=(",", ":")
-        ).encode("utf-8")
-        os.write(descriptor, payload)
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(payload)
+        try:
+            os.link(temporary, path)
+        except FileExistsError:
+            return False
+        except OSError:
+            return _create_record(path, payload)
+        return True
     finally:
-        os.close(descriptor)
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def _create_record(path: Path, payload: bytes) -> bool:
+    """Create a record with an exclusive create when the filesystem has no links."""
+    try:
+        descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return False
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(payload)
+    return True
 
 
 def _is_fresh(path: Path, window: int, now: float) -> bool:
-    """Report whether a readable record started inside the window."""
+    """Report whether a record, or an unreadable record file, is inside the window."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except OSError, ValueError:
-        return False
+        return _mtime_fresh(path, window, now)
     if not isinstance(data, dict):
-        return False
+        return _mtime_fresh(path, window, now)
     value = data.get("time")
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return False
+        return _mtime_fresh(path, window, now)
     return now - float(value) < window
+
+
+def _mtime_fresh(path: Path, window: int, now: float) -> bool:
+    """Treat an empty or half-written record as fresh until its file is old."""
+    try:
+        return now - path.stat().st_mtime < window
+    except OSError:
+        return False
 
 
 def _acquire_lock(lock: Path) -> bool:
