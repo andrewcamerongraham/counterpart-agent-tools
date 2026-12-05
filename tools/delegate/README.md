@@ -38,7 +38,7 @@ counterpart-delegate --version
 
 Flags:
 
-- `--adapter` accepts `claude`, `codex` and `opencode`. Only `claude` is registered in this release.
+- `--adapter` accepts `claude`, `codex` and `opencode`. All three are registered.
 - `--prompt-file` names the file that holds the prompt. A missing or empty file is a `launch_failure`.
 - `--timeout` is the deadline in seconds. It must be positive.
 - `--out` selects the run record directory. Without it the run uses the platform state directory.
@@ -46,6 +46,31 @@ Flags:
 - `--model` and `--effort` are the requested model and effort.
 - `--max-output-bytes` caps stdout plus stderr together. It defaults to 10485760 (10 MiB).
 - `--mode` selects a launch mode. Without it the adapter's default mode applies.
+
+## Adapters and modes
+
+| Adapter | Modes | Default mode |
+|---|---|---|
+| `claude` | `claude_print`, `claude_stream_json` | `claude_print` |
+| `codex` | `codex_exec`, `codex_app_server` | `codex_exec` |
+| `opencode` | `opencode_run`, `opencode_serve` | `opencode_run` |
+
+Each mode declares these capabilities:
+
+| Mode | `prompt_stdin_closed` | `steer` | `interrupt` | `progress_stream` | `served_model` | `served_effort` | `stdin_mode` | `steer_route` |
+|---|---|---|---|---|---|---|---|---|
+| `claude_print` | true | false | false | true | true | false | `closed` | none |
+| `claude_stream_json` | false | true | true | true | true | false | `stream_json` | `stream_json` |
+| `codex_exec` | true | false | false | true | false | false | `closed` | none |
+| `codex_app_server` | false | true | true | true | true | false | `stream_json` | `app_server` |
+| `opencode_run` | true | false | false | true | false | false | `closed` | none |
+| `opencode_serve` | true | true | true | true | true | true | `closed` | `serve` |
+
+`steer` and `interrupt` raise `NotSupported` in a mode whose value is false.
+
+The OpenCode server uses the current route names. The plan's `prompt_async` is `POST /api/session/{sessionID}/prompt` with `delivery: "steer"`. The plan's `abort` is `POST /api/session/{sessionID}/interrupt`.
+
+`opencode_serve` makes a new 32-byte base64url password for each run. It puts the password in the child environment as `OPENCODE_PASSWORD`. The core and the adapter see the password, and so does the one network module. The core redacts the password from `run.json`, `events.jsonl` and `stderr.log`.
 
 The run record directory defaults to:
 
@@ -99,6 +124,53 @@ The run directory holds:
 - `error`
 - `depth`
 
+## Adapter interface
+
+The core calls only these members. An adapter must not write `answer.md` or `run.json`.
+
+Fields:
+
+- `name`, `executable`, `modes`, `default_mode`.
+
+Mode members:
+
+- `capabilities(mode) -> Capabilities`
+- `stdin_mode(mode) -> StdinMode`
+- `steer_route(mode) -> SteerRoute | None`
+
+Command and environment members:
+
+- `build_command(request) -> list[str]`
+- `environment_names() -> tuple[str, ...]`
+- `start_run(request) -> object | None` creates the per-run adapter state.
+- `build_environment(base, state) -> dict[str, str]`
+- `generated_secrets(state) -> tuple[str, ...]`
+- `secret_names() -> tuple[str, ...]`
+
+Progress and outcome members:
+
+- `parse_progress(event) -> ProgressEvent | None`
+- `final_answer(events) -> str | None`
+- `served_model(events) -> str | None`
+- `served_effort(events) -> str | None`
+- `vendor_error(events) -> str | None`
+- `normalize_status(exit_code, signal, events) -> RunStatus`
+
+Input and transport members:
+
+- `initial_input(request) -> bytes | None`
+- `next_input(handle, events, sent) -> bytes | None`
+- `input_done(events) -> bool`
+- `open_transport(handle, events, deadline, cancelled) -> Transport | None`
+- `run_complete(events) -> bool`
+
+Control members:
+
+- `steer(handle, text) -> None`
+- `interrupt(handle) -> None`
+
+A `Transport` has `fileno() -> int`, `read(deadline, max_bytes, cancelled) -> TransportRead`, and `close() -> None`. The core selects on the transport file descriptor and counts its bytes in the output cap.
+
 ## What it guarantees
 
 - The child runs in the working directory the run selects: the caller's current directory by default, or `--cwd`.
@@ -114,3 +186,4 @@ The run directory holds:
 
 - Tool permissions and network access are requested from the vendor CLI, not enforced by delegate.
 - The depth limit stops accidental nesting, but not a child that rewrites its own environment.
+- In the server modes, delegate does not answer a permission or approval request from the vendor, so such a run ends at the timeout.

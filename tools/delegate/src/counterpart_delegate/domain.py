@@ -30,6 +30,7 @@ __all__ = [
     "StdinMode",
     "SteerRoute",
     "SignalGroup",
+    "TransportRead",
 ]
 
 
@@ -189,6 +190,16 @@ class ProgressStream:
     stderr: bytes
     truncated: bool
     answer: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class TransportRead:
+    """One non-blocking read from an adapter transport."""
+
+    events: tuple[RawEvent, ...]
+    bytes_read: int
+    truncated: bool
+    done: bool
 
 
 class DepthRefused(Exception):
