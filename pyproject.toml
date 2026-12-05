@@ -12,6 +12,7 @@ dependencies = []
 [dependency-groups]
 dev = [
     "counterpart-credentials",
+    "counterpart-comment-gate",
     "counterpart-standards-check",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
@@ -24,6 +25,7 @@ members = ["tools/*"]
 
 [tool.uv.sources]
 counterpart-credentials = { workspace = true }
+counterpart-comment-gate = { workspace = true }
 counterpart-standards-check = { workspace = true }
 
 [tool.pytest.ini_options]
