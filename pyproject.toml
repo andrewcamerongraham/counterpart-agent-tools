@@ -15,6 +15,7 @@ dev = [
     "counterpart-comment-gate",
     "counterpart-standards-check",
     "counterpart-delegate",
+    "counterpart-notify",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=8",
@@ -29,6 +30,7 @@ counterpart-credentials = { workspace = true }
 counterpart-comment-gate = { workspace = true }
 counterpart-standards-check = { workspace = true }
 counterpart-delegate = { workspace = true }
+counterpart-notify = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tools", "tests"]
