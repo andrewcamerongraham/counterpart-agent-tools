@@ -11,7 +11,7 @@ description: >-
 # No comments
 
 Review a change for comments that do not earn their place. This skill adapts
-the upstream `pstack/skills/no-comments/SKILL.md` skill by Lauren Tan, read at
+the upstream file `pstack/skills/no-comments/SKILL.md` by Lauren Tan, read at
 commit `ab87fbc2134ca71833bfb23e44ac4cb398960053` (last changed in
 `2f87c854fe3e2fcda44ca86b46ede35aad3c46b7`). Lauren Tan's text stays under the
 MIT licence in `LICENSES/MIT.txt`. This repository's changes are under
