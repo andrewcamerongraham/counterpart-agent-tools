@@ -82,8 +82,6 @@ def _request(arguments: argparse.Namespace) -> RunRequest:
     cwd = Path(cwd_argument).resolve() if cwd_argument is not None else Path.cwd()
     mode_argument = cast("str | None", arguments.mode)
     mode = LaunchMode(mode_argument) if mode_argument is not None else None
-    value = os.environ.get("COUNTERPART_DELEGATE_DEPTH")
-    depth = int(value) if value is not None and value.isdigit() else 0
     return RunRequest(
         adapter=cast("str", arguments.adapter),
         mode=mode,
@@ -95,7 +93,7 @@ def _request(arguments: argparse.Namespace) -> RunRequest:
         max_output_bytes=cast("int", arguments.max_output_bytes),
         requested_model=cast("str | None", arguments.model),
         requested_effort=cast("str | None", arguments.effort),
-        depth=depth,
+        depth=0,
         environment=dict(os.environ),
     )
 
