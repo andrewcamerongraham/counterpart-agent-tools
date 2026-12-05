@@ -71,14 +71,18 @@ while True:
         send({"jsonrpc": "2.0", "id": message.get("id"), "result": {"turnId": turn}})
 """
 
-_OPENCODE_TEMPLATE = """import json, os, sys, time
+_OPENCODE_TEMPLATE = """import json, os, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 mode = @MODE@
 base = @BASE@
 password = os.environ.get("OPENCODE_PASSWORD", "")
+prompt_time = None
 def record(name, data):
     with open(os.path.join(base, name + ".json"), "a", encoding="utf-8") as handle:
         handle.write(json.dumps(data) + "\\n")
+def exit_later(code):
+    time.sleep(0.3)
+    os._exit(code)
 with open(os.path.join(base, "pid"), "w", encoding="utf-8") as handle:
     handle.write(str(os.getpid()))
 with open(os.path.join(base, "started"), "w", encoding="utf-8") as handle:
@@ -105,6 +109,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
         self.wfile.flush()
     def do_POST(self):
+        global prompt_time
         body = self._body()
         self._record(body)
         if self.path == "/api/session":
@@ -117,6 +122,10 @@ class Handler(BaseHTTPRequestHandler):
                 with open(os.path.join(base, "ready"), "w", encoding="utf-8") as handle:
                     handle.write("ready")
             self._json({"data": {"id": "inbox-1"}})
+            prompt_time = time.monotonic()
+            if mode in ("exit_after_prompt_0", "exit_after_prompt_1"):
+                code = 0 if mode.endswith("_0") else 1
+                threading.Thread(target=exit_later, args=(code,), daemon=True).start()
         elif self.path.endswith("/interrupt"):
             if mode == "interrupt_hang":
                 while True:
@@ -146,6 +155,24 @@ class Handler(BaseHTTPRequestHandler):
             if mode in ("interrupt", "interrupt_hang"):
                 while True:
                     time.sleep(1)
+            if mode in ("exit_after_prompt_0", "exit_after_prompt_1"):
+                while True:
+                    time.sleep(1)
+            if mode == "terminal_then_exit":
+                while prompt_time is None:
+                    time.sleep(0.01)
+                self.wfile.write(b'data: {"type": "session.execution.succeeded", "sessionID": "session-1"}\\n\\n')
+                self.wfile.flush()
+                time.sleep(0.05)
+                server.server_close()
+                os._exit(0)
+            if mode == "close_stream":
+                while prompt_time is None:
+                    time.sleep(0.01)
+                end = prompt_time + 0.3
+                while time.monotonic() < end:
+                    time.sleep(0.02)
+                return
             if mode == "overflow":
                 self.wfile.write(b"data: " + b"x" * 8192 + b"\\n\\n")
                 self.wfile.flush()
@@ -168,6 +195,8 @@ class Handler(BaseHTTPRequestHandler):
             while True:
                 time.sleep(1)
         elif self.path == "/api/session/session-1/message":
+            if mode == "terminal_then_exit":
+                os._exit(0)
             self._json({"data": [
                 {"type": "assistant", "model": {"providerID": "prov", "id": "m1", "variant": "high"}, "content": [{"type": "text", "text": "hello "}, {"type": "text", "text": "world"}]},
                 {"type": "assistant", "model": {"providerID": "prov", "id": "m1", "variant": "high"}, "content": [{"type": "text", "text": "final "}, {"type": "text", "text": "answer"}]},
@@ -707,6 +736,44 @@ def test_opencode_serve_failures(tmp_path: Path) -> None:
     invalid_record = _record(invalid_out)
     assert invalid_record["status"] == "launch_failure"
     assert not (invalid_base / "started").exists()
+
+
+def test_opencode_serve_transport_end(tmp_path: Path) -> None:
+    cases = (
+        ("exit-1", "exit_after_prompt_1", "child exited 1"),
+        (
+            "exit-0",
+            "exit_after_prompt_0",
+            "server closed the event stream before the terminal event",
+        ),
+        (
+            "close",
+            "close_stream",
+            "server closed the event stream before the terminal event",
+        ),
+    )
+    for name, mode, message in cases:
+        started = time.monotonic()
+        result, base, out = _failure_case(tmp_path, name, mode, "10")
+        elapsed = time.monotonic() - started
+        assert result.returncode == 1, (name, result.stderr)
+        assert elapsed < 5, (name, elapsed)
+        record = _record(out)
+        assert record["status"] == "launch_failure", name
+        assert record["error"] == message, name
+        assert _wait_not_alive([_pid(base / "pid")]), name
+
+
+def test_opencode_serve_message_fetch_after_exit(tmp_path: Path) -> None:
+    started = time.monotonic()
+    result, base, out = _failure_case(
+        tmp_path, "terminal-then-exit", "terminal_then_exit", "10"
+    )
+    elapsed = time.monotonic() - started
+    assert result.returncode == 4, result.stderr
+    assert elapsed < 5, elapsed
+    assert _record(out)["status"] == "empty_answer"
+    assert _wait_not_alive([_pid(base / "pid")])
 
 
 def test_adapter_inputs(tmp_path: Path) -> None:
