@@ -7,7 +7,6 @@ keeps every outbound network call in one place.
 """
 
 import base64
-import errno
 import json
 import socket
 import time
@@ -54,22 +53,13 @@ def _connect(
     port: int,
     deadline: Deadline,
     cancelled: Callable[[], bool],
-    retry: bool = True,
 ) -> socket.socket:
-    while True:
-        if cancelled():
-            raise InterruptedError
-        remaining = _remaining(deadline)
-        if remaining <= 0:
-            raise TimeoutError
-        try:
-            return socket.create_connection((host, port), timeout=min(remaining, 0.2))
-        except OSError as error:
-            if not retry or error.errno != errno.ECONNREFUSED:
-                raise
-            if _remaining(deadline) <= 0:
-                raise TimeoutError from None
-            time.sleep(0.02)
+    if cancelled():
+        raise InterruptedError
+    remaining = _remaining(deadline)
+    if remaining <= 0:
+        raise TimeoutError
+    return socket.create_connection((host, port), timeout=min(remaining, 0.2))
 
 
 def _send_all(
@@ -159,10 +149,9 @@ def request(
     deadline: Deadline,
     cancelled: Callable[[], bool],
     body: bytes | None = None,
-    retry: bool = True,
 ) -> HttpResponse:
     """Send one bounded HTTP request and read its response."""
-    sock = _connect(host, port, deadline, cancelled, retry)
+    sock = _connect(host, port, deadline, cancelled)
     try:
         lines = [
             f"{method} {path} HTTP/1.1",
@@ -362,7 +351,6 @@ class ServeTransport:
                 self._password,
                 deadline,
                 cancelled,
-                retry=False,
             )
         except InterruptedError:
             raise
