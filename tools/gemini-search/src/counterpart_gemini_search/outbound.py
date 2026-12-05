@@ -40,9 +40,10 @@ REDIRECT_TIMEOUT = 15.0
 MAX_PAGE_REDIRECTS = 5
 
 _INSTRUCTION = (
-    "Answer only from the results of Google Search. Search as many times as the "
-    "question requires. Give dates and versions exactly as the sources state "
-    "them. When the sources disagree, or do not answer the question, say so."
+    "Base every statement on the Google Search results; never rely on your own "
+    "memory. Search again whenever the question needs more evidence. Use the "
+    "dates and version numbers the sources provide. If the sources disagree, or "
+    "none of them settles the question, say so."
 )
 
 
