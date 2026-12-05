@@ -260,8 +260,13 @@ class ServeTransport:
                 break
             chunk.extend(piece)
         self._buffer.extend(chunk)
+        received = pending + len(chunk)
+        if received > max_bytes:
+            return TransportRead(
+                events=(), bytes_read=received, truncated=True, done=False
+            )
         events, done, extra = self._parse(deadline, cancelled)
-        received = pending + len(chunk) + extra
+        received += extra
         return TransportRead(
             events=tuple(events),
             bytes_read=received,
