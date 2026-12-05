@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/gemini-search/tests/test_gemini_search.py"
+
+[[substitution]]
+replaced = "Gemini generateContent API, Google Search grounding and the Google redirect host"
+by = "An http.server server on 127.0.0.1 port 0 in the test process that records each request and sends fixed generateContent replies"
+real = "The real command, credential resolver, HTTP client, JSON request body, response parser and redirect HEAD request run against a local socket"
+reason = "Offline proof needs no Gemini account or network; the real model, search service and billing are outside the claim"
+
+[[substitution]]
+replaced = "GEMINI_API_KEY_COMMAND credential program"
+by = "Temporary Python programs with sys.executable shebangs in a temporary PATH directory"
+real = "The real credential resolver runs real child processes through PATH lookup and reads their output"
+reason = "Offline proof needs no operator vault or secret; the real credential store is outside the claim"
+
+[[substitution]]
+replaced = "Google vertexaisearch redirect host"
+by = "The fake server loopback host and http scheme passed to the redirect resolution keyword parameters"
+real = "The real redirect resolution sends one HEAD request and reads its status and Location header"
+reason = "Offline proof needs no Google redirect service; the real Google redirector is outside the claim"
