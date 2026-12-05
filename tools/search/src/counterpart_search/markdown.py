@@ -53,33 +53,38 @@ def _fence_closes(line: str, character: str, count: int) -> bool:
 
 def cuts(lines: Sequence[str]) -> list[tuple[int, int, str]]:
     """Return each passage's start line, end line and heading path."""
-    stack: list[tuple[int, str]] = []
-    boundaries: list[tuple[int, str]] = []
-    fence: tuple[str, int] | None = None
-    for number, line in enumerate(lines, 1):
-        if fence is not None:
-            if _fence_closes(line, fence[0], fence[1]):
-                fence = None
-            continue
-        opening = _fence_open(line)
-        if opening is not None:
-            fence = opening
-            continue
-        heading = _heading(line)
-        if heading is not None:
-            level, title = heading
-            while stack and stack[-1][0] >= level:
-                stack.pop()
-            stack.append((level, title))
-            boundaries.append((number, " > ".join(part for _, part in stack)))
-    if not boundaries or boundaries[0][0] != 1:
-        boundaries.insert(0, (1, "(preamble)"))
     passages: list[tuple[int, int, str]] = []
-    for index, (start, path) in enumerate(boundaries):
-        end = (
-            boundaries[index + 1][0] - 1 if index + 1 < len(boundaries) else len(lines)
-        )
-        passages.append((start, end, path))
+    open_titles: list[tuple[int, str]] = []
+    closing_fence: tuple[str, int] | None = None
+    current_start = 0
+    current_title = ""
+    for position, content in enumerate(lines, start=1):
+        if closing_fence is not None:
+            if _fence_closes(content, closing_fence[0], closing_fence[1]):
+                closing_fence = None
+            continue
+        marker = _fence_open(content)
+        if marker is not None:
+            closing_fence = marker
+            continue
+        found = _heading(content)
+        if found is None:
+            continue
+        if current_start == 0:
+            if position > 1:
+                passages.append((1, position - 1, "(preamble)"))
+        else:
+            passages.append((current_start, position - 1, current_title))
+        depth, label = found
+        while open_titles and open_titles[-1][0] >= depth:
+            open_titles.pop()
+        open_titles.append((depth, label))
+        current_start = position
+        current_title = " > ".join(name for _, name in open_titles)
+    if current_start == 0:
+        passages.append((1, len(lines), "(preamble)"))
+    else:
+        passages.append((current_start, len(lines), current_title))
     return passages
 
 
