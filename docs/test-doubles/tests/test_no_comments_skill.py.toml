@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tests/test_no_comments_skill.py"
+
+[[substitution]]
+replaced = "The external vendor claude executable"
+by = "A temporary Python program named claude with a sys.executable shebang that records its argv and emits one fixed result event"
+real = "The real counterpart-delegate and comment-gate console scripts run as subprocesses"
+reason = "Offline skill proof needs no vendor CLI, network or credential; live model judgement is outside the claim and is a tier-3 eval"
