@@ -12,3 +12,11 @@ path = [
 ]
 SPDX-FileCopyrightText = "2026 The counterpart-agent-tools contributors"
 SPDX-License-Identifier = "MPL-2.0"
+
+[[annotations]]
+path = [
+    "evals/gemini-search/questions.json",
+    "evals/gemini-search/prices.json",
+]
+SPDX-FileCopyrightText = "2026 The counterpart-agent-tools contributors"
+SPDX-License-Identifier = "MPL-2.0"
