@@ -27,6 +27,10 @@
     "tools/gemini-search": {
       "release-type": "python",
       "package-name": "gemini-search"
+    },
+    "tools/search": {
+      "release-type": "python",
+      "package-name": "search"
     }
   }
 }
