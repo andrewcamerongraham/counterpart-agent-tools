@@ -4,6 +4,7 @@
 
 import io
 import math
+import os
 import re
 import subprocess
 import tokenize
@@ -430,6 +431,52 @@ def _added_lines(root: Path, base: str) -> dict[str, set[int]]:
     result = subprocess.run(
         [
             "git",
+            "--literal-pathspecs",
+            "diff",
+            "-z",
+            "--name-status",
+            "--no-relative",
+            "--find-renames",
+            "--diff-filter=d",
+            base,
+            "--",
+        ],
+        cwd=root,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise GateError(_decode(result.stderr).strip() or "git diff failed")
+    added: dict[str, set[int]] = {}
+    for target, paths in _diff_targets(result.stdout):
+        added[target] = _added_for_path(root, base, paths)
+    return added
+
+
+def _diff_targets(output: bytes) -> list[tuple[str, list[str]]]:
+    tokens = [os.fsdecode(token) for token in output.split(b"\0") if token]
+    targets: list[tuple[str, list[str]]] = []
+    index = 0
+    while index < len(tokens):
+        status = tokens[index]
+        index += 1
+        if status.startswith(("R", "C")):
+            old = tokens[index]
+            new = tokens[index + 1]
+            index += 2
+            targets.append((new, [old, new]))
+            continue
+        path = tokens[index]
+        index += 1
+        targets.append((path, [path]))
+    return targets
+
+
+def _added_for_path(root: Path, base: str, paths: list[str]) -> set[int]:
+    result = subprocess.run(
+        [
+            "git",
+            "--literal-pathspecs",
             "-c",
             "core.quotePath=false",
             "diff",
@@ -442,43 +489,26 @@ def _added_lines(root: Path, base: str) -> dict[str, set[int]]:
             "--dst-prefix=b/",
             base,
             "--",
+            *paths,
         ],
         cwd=root,
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="surrogateescape",
         check=False,
     )
     if result.returncode != 0:
         raise GateError(result.stderr.strip() or "git diff failed")
-    added: dict[str, set[int]] = {}
-    current: str | None = None
-    in_hunk = False
+    added: set[int] = set()
     for line in result.stdout.splitlines():
-        if line.startswith("diff --git "):
-            current = None
-            in_hunk = False
+        if not line.startswith("@@"):
             continue
-        if line.startswith("@@"):
-            if current is not None:
-                match = _HUNK.search(line)
-                if match is not None:
-                    start = int(match.group(1))
-                    count = int(match.group(2)) if match.group(2) is not None else 1
-                    if count > 0:
-                        added.setdefault(current, set()).update(
-                            range(start, start + count)
-                        )
-            in_hunk = True
+        match = _HUNK.search(line)
+        if match is None:
             continue
-        if in_hunk:
-            continue
-        if line.startswith("+++ "):
-            target = line[4:]
-            if target == "/dev/null":
-                current = None
-            elif target.startswith("b/"):
-                current = target[2:]
-            else:
-                current = target
+        start = int(match.group(1))
+        count = int(match.group(2)) if match.group(2) is not None else 1
+        if count > 0:
+            added.update(range(start, start + count))
     return added
