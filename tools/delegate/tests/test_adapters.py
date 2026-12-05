@@ -127,6 +127,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self._record(b"")
         if self.path == "/api/event":
+            if mode == "overflow_with_headers":
+                frame = b"data: " + b"x" * 8192 + b"\\n\\n"
+                self.wfile.write(
+                    b"HTTP/1.1 200 OK\\r\\n"
+                    b"Content-Type: text/event-stream\\r\\n"
+                    b"Cache-Control: no-cache\\r\\n\\r\\n"
+                    + frame
+                )
+                self.wfile.flush()
+                while True:
+                    time.sleep(1)
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
@@ -681,6 +692,13 @@ def test_opencode_serve_failures(tmp_path: Path) -> None:
     assert overflow.returncode == 1, overflow.stderr
     assert _record(overflow_out)["status"] == "output_cap"
     assert _wait_not_alive([_pid(overflow_base / "pid")])
+
+    overflow_headers, overflow_headers_base, overflow_headers_out = _failure_case(
+        tmp_path, "overflow-headers", "overflow_with_headers", "5", max_bytes="4096"
+    )
+    assert overflow_headers.returncode == 1, overflow_headers.stderr
+    assert _record(overflow_headers_out)["status"] == "output_cap"
+    assert _wait_not_alive([_pid(overflow_headers_base / "pid")])
 
     invalid, invalid_base, invalid_out = _failure_case(
         tmp_path, "invalid-model", "turn", "5", model="m1"
