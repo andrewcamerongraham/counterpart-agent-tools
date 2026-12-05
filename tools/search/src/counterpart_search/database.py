@@ -236,12 +236,19 @@ def fetch_candidates(
 def check_database(connection: sqlite3.Connection) -> list[str]:
     """Return every problem that the database and its passages report."""
     problems: list[str] = []
-    rows = connection.execute(
-        "SELECT collection, id, title, locator, text, sha256 FROM passages"
-    ).fetchall()
+    try:
+        rows = connection.execute(
+            "SELECT collection, id, title, locator, text, sha256 FROM passages"
+        ).fetchall()
+    except sqlite3.Error as error:
+        return [f"database: {error}"]
     for row in rows:
         title = cast(str, row["title"])
-        locator = loads_object(cast(str, row["locator"]))
+        try:
+            locator = loads_object(cast(str, row["locator"]))
+        except ValueError as error:
+            problems.append(f"database: {error}")
+            continue
         text = cast(str, row["text"])
         stored = cast(str, row["sha256"])
         if passage_digest(title, locator, text) != stored:
