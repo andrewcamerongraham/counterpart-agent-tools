@@ -1,0 +1,218 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[[rule]]
+number = 1
+title = "Pin one standards release and its enforcement mapping."
+home = "21-lint"
+enforcement = ["standards-check pins", "standards-check shared-files", "standards-check local-config", "standards-check exceptions-shrink", "review: No consumer tool can prove that every rule names an honest check."]
+
+[[rule]]
+number = 2
+title = "Suppress one diagnostic with a reason."
+home = "21-lint"
+enforcement = ["ruff PGH003", "ruff PGH004", "ruff RUF100", "mypy enable_error_code ignore-without-code", "mypy warn_unused_ignores", "review: No tool reads the reason text."]
+
+[[rule]]
+number = 3
+title = "Use absolute imports and no wildcards."
+home = "22-imports"
+enforcement = ["ruff TID252", "ruff F403", "review: No tool distinguishes a module import from a member import."]
+
+[[rule]]
+number = 4
+title = "Raise a named exception and chain its cause."
+home = "24-exceptions"
+enforcement = ["ruff B904", "ruff E722", "review: No tool checks that the exception class is the right one for the failure."]
+
+[[rule]]
+number = 5
+title = "Catch only what you can handle."
+home = "24-exceptions"
+enforcement = ["ruff BLE001", "review: No tool knows which exceptions a block can handle."]
+
+[[rule]]
+number = 6
+title = "Validate at the boundary and keep failures visible."
+home = "24-exceptions"
+enforcement = ["review: No tool can tell a handled failure from a success-shaped empty value."]
+
+[[rule]]
+number = 7
+title = "Do not mutate module-level state."
+home = "25-mutable-global-state"
+enforcement = ["ruff PLW0603", "ruff RUF012", "review: No tool checks that a mutated global is intended."]
+
+[[rule]]
+number = 8
+title = "Use a comprehension for a simple transform."
+home = "27-comprehensions--generator-expressions"
+enforcement = ["ruff C416", "review: No tool measures whether a comprehension is clearer than a loop."]
+
+[[rule]]
+number = 9
+title = "Iterate containers directly."
+home = "28-default-iterators-and-operators"
+enforcement = ["ruff SIM118", "ruff PLC0206", "review: No tool rewrites every index loop."]
+
+[[rule]]
+number = 10
+title = "Use def for a named function."
+home = "210-lambda-functions"
+enforcement = ["ruff E731"]
+
+[[rule]]
+number = 11
+title = "Never use a mutable default."
+home = "212-default-argument-values"
+enforcement = ["ruff B006", "review: No tool can tell whether a custom default object is mutable."]
+
+[[rule]]
+number = 12
+title = "Use a property for attribute access without side effects."
+home = "213-properties"
+enforcement = ["ruff PLR0206", "review: No tool measures the cost or effect of a property body."]
+
+[[rule]]
+number = 13
+title = "Test truthiness directly."
+home = "214-truefalse-evaluations"
+enforcement = ["ruff E711", "ruff E712", "ruff E713", "ruff E714"]
+
+[[rule]]
+number = 14
+title = "Do not shadow an outer or built-in name."
+home = "216-lexical-scoping"
+enforcement = ["ruff A001", "review: No tool sees every enclosing name."]
+
+[[rule]]
+number = 15
+title = "Do not import annotations from __future__."
+home = "220-modern-python-from-__future__-imports"
+enforcement = ["ruff TID251", "review: No tool checks a version floor."]
+
+[[rule]]
+number = 16
+title = "Annotate every function."
+home = "221-type-annotated-code"
+enforcement = ["ruff ANN001", "ruff ANN201", "mypy strict"]
+
+[[rule]]
+number = 17
+title = "Use abstract parameter types and concrete return types."
+home = "221-type-annotated-code"
+enforcement = ["review: No tool knows how many times a function traverses its parameter."]
+
+[[rule]]
+number = 18
+title = "Do not use explicit Any without a boundary reason."
+home = "221-type-annotated-code"
+enforcement = ["mypy disallow_any_explicit", "review: No tool reads the reason text."]
+
+[[rule]]
+number = 19
+title = "Give a closed set a closed type."
+home = "221-type-annotated-code"
+enforcement = ["review: No tool can tell a domain string from free text."]
+
+[[rule]]
+number = 20
+title = "Choose absence deliberately."
+home = "221-type-annotated-code"
+enforcement = ["review: No tool can choose the right absence shape for a domain."]
+
+[[rule]]
+number = 21
+title = "Do not launder a type."
+home = "221-type-annotated-code"
+enforcement = ["review: No tool can tell a real invariant from a forged one."]
+
+[[rule]]
+number = 22
+title = "Keep lines within 88 characters."
+home = "32-line-length"
+enforcement = ["ruff E501", "formatter"]
+
+[[rule]]
+number = 23
+title = "Remove redundant parentheses."
+home = "33-parentheses"
+enforcement = ["ruff UP034", "review: No tool knows the author's intended grouping."]
+
+[[rule]]
+number = 24
+title = "Run a script file as a program."
+home = "37-shebang-line"
+enforcement = ["ruff EXE001", "ruff EXE002"]
+
+[[rule]]
+number = 25
+title = "Write a docstring for every public object."
+home = "38-comments-and-docstrings"
+enforcement = ["ruff D100", "ruff D101", "ruff D102", "ruff D103", "ruff D104", "ruff D105", "ruff D107", "ruff D200", "ruff D205", "ruff D400", "ruff D415", "review: No tool can judge whether a docstring is true."]
+
+[[rule]]
+number = 26
+title = "Use an f-string for a message and lazy arguments for logging."
+home = "310-strings"
+enforcement = ["ruff UP032", "ruff G004"]
+
+[[rule]]
+number = 27
+title = "Close a resource with a context manager."
+home = "311-files-sockets-and-similar-stateful-resources"
+enforcement = ["ruff SIM115", "review: No tool knows the lifetime of every resource."]
+
+[[rule]]
+number = 28
+title = "Mark a TODO with an owner and a link."
+home = "312-todo-comments"
+enforcement = ["ruff TD003", "review: No tool reads the owner or the link."]
+
+[[rule]]
+number = 29
+title = "Let the import sorter group and order imports."
+home = "313-imports-formatting"
+enforcement = ["ruff I001"]
+
+[[rule]]
+number = 30
+title = "Write one statement per line."
+home = "314-statements"
+enforcement = ["ruff E701", "ruff E702"]
+
+[[rule]]
+number = 31
+title = "Follow the naming conventions."
+home = "316-naming"
+enforcement = ["ruff N801", "ruff N802", "ruff N803", "ruff N818", "ruff N999", "review: No tool knows whether a name describes its value."]
+
+[[rule]]
+number = 32
+title = "Guard the program entry point."
+home = "317-main"
+enforcement = ["review: No tool can tell a program from a library module."]
+
+[[rule]]
+number = 33
+title = "Keep functions short and simple."
+home = "318-function-length"
+enforcement = ["ruff C901", "ruff PLR0915", "review: No tool can judge whether a split improves the design."]
+
+[[rule]]
+number = 34
+title = "Use modern annotation syntax."
+home = "319-type-annotations"
+enforcement = ["ruff UP006", "ruff UP007", "ruff UP035", "ruff UP045"]
+
+[[rule]]
+number = 35
+title = "Make a match over a union exhaustive."
+home = "319-type-annotations"
+enforcement = ["mypy enable_error_code exhaustive-match"]
+
+[[rule]]
+number = 36
+title = "Use dataclasses unless attrs features are needed."
+home = "319-type-annotations"
+enforcement = ["review: No tool can choose a data class library for a project."]
