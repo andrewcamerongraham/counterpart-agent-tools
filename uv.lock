@@ -16,6 +16,7 @@ members = [
     "counterpart-notify",
     "counterpart-search",
     "counterpart-standards-check",
+    "counterpart-ticket-search",
 ]
 
 [[package]]
@@ -136,6 +137,7 @@ dev = [
     { name = "counterpart-notify" },
     { name = "counterpart-search" },
     { name = "counterpart-standards-check" },
+    { name = "counterpart-ticket-search" },
     { name = "mypy" },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -153,6 +155,7 @@ dev = [
     { name = "counterpart-notify", editable = "tools/notify" },
     { name = "counterpart-search", editable = "tools/search" },
     { name = "counterpart-standards-check", editable = "tools/standards-check" },
+    { name = "counterpart-ticket-search", editable = "tools/ticket-search" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "pre-commit", specifier = ">=4.7.0" },
     { name = "pytest", specifier = ">=8" },
@@ -211,6 +214,17 @@ source = { editable = "tools/search" }
 name = "counterpart-standards-check"
 version = "0.0.0"
 source = { editable = "tools/standards-check" }
+
+[[package]]
+name = "counterpart-ticket-search"
+version = "0.0.0"
+source = { editable = "tools/ticket-search" }
+dependencies = [
+    { name = "counterpart-search" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "counterpart-search", editable = "tools/search" }]
 
 [[package]]
 name = "distlib"
