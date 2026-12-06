@@ -633,6 +633,32 @@ def test_os_native_fake_backend(
     assert failure_result.stdout == "failed: desktop notifier exited 4\n"
 
 
+def test_unstartable_backend_keeps_no_record(tmp_path: Path) -> None:
+    backend_bin = tmp_path / "unstartable-bin"
+    backend_bin.mkdir()
+    backend = backend_bin / host_backend()
+    backend.write_text(f"#!{tmp_path}/missing-interpreter\n", encoding="utf-8")
+    backend.chmod(0o755)
+    record = tmp_path / "unstartable-argv.jsonl"
+    env = environment(
+        tmp_path / "unstartable",
+        "http://127.0.0.1:9/1/messages.json",
+        target="os-native",
+        path=backend_bin,
+    )
+    arguments = ["--title", _TITLE, "--body", _BODY, "--timeout", "2"]
+    first = run_command(arguments, env)
+    assert first.returncode == 0
+    assert first.stdout == "nothing sent: no desktop notifier found\n"
+    sent_dir = tmp_path / "unstartable" / "state" / "counterpart-notify" / "sent"
+    assert list(sent_dir.glob("*.json")) == []
+    recording_program(backend_bin, host_backend(), record)
+    second = run_command(arguments, env)
+    assert second.returncode == 0
+    assert second.stdout == "delivered to the desktop notifier\n"
+    assert len(recorded(record)) == 1
+
+
 def test_version(tmp_path: Path) -> None:
     expected = (
         f"counterpart-notify {importlib.metadata.version('counterpart-notify')}\n"
