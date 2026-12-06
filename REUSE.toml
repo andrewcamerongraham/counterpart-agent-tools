@@ -20,3 +20,14 @@ path = [
 ]
 SPDX-FileCopyrightText = "2026 The counterpart-agent-tools contributors"
 SPDX-License-Identifier = "MPL-2.0"
+
+[[annotations]]
+path = [
+    "tools/search/tests/fixtures/render/documents.txt",
+    "tools/search/tests/fixtures/render/a.md",
+    "tools/search/tests/fixtures/render/plain.md",
+    "tools/search/tests/fixtures/render/shards.jsonl",
+    "tools/search/tests/fixtures/render/INDEX.md",
+]
+SPDX-FileCopyrightText = "2026 The counterpart-agent-tools contributors"
+SPDX-License-Identifier = "MPL-2.0"
