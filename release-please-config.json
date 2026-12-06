@@ -31,6 +31,10 @@
     "tools/search": {
       "release-type": "python",
       "package-name": "search"
+    },
+    "tools/ticket-search": {
+      "release-type": "python",
+      "package-name": "ticket-search"
     }
   }
 }
