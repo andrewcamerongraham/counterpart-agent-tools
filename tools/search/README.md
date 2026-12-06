@@ -95,7 +95,7 @@ standard output, does not open `--db`, and exits 1.
 
 The built-in ranker `keyword` gives each candidate the score `-bm25()`, so a larger score is better. When `--ranker` is absent, the requested rankers are `keyword` alone. `keyword` always runs; it orders the hits by its score, larger first, then by collection and id, and the core keeps the first `--limit` hits.
 
-A ranker is a Python object with a `name` and a `score` method. The method takes the query and the candidate passages and returns a score for each id. The core keeps a registry of rankers by name. It holds `keyword` and, when the `embeddings` extra is installed, `embedding`. A ranker may raise `RankerUnavailable`, which carries a notice string.
+A ranker is a Python object with a `name` and a `score` method. The method takes the query and the candidate passages and returns a score for each id. The core keeps a registry of rankers by name. It always holds `keyword` and `embedding`; the package registers `embedding` when it is imported, whether or not the `embeddings` extra is installed. Without the extra or a prepared model, a request for `--ranker embedding` gives INCOMPLETE with the notice `embedding_unavailable`. A ranker may raise `RankerUnavailable`, which carries a notice string.
 
 COMPLETE means every requested ranker ran on every candidate. A requested name that is not in the registry adds the notice `unknown_ranker: <name>`. A ranker that raises `RankerUnavailable` adds its notice. A ranker that returns no score for some candidate adds the notice `<name>: incomplete scores`. Any notice makes the status INCOMPLETE.
 
