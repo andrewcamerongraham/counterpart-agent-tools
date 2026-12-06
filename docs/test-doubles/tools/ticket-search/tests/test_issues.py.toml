@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/ticket-search/tests/test_issues.py"
+
+[[substitution]]
+replaced = "The listing function passed to the command's Python main"
+by = "In-memory callables that return fixed listing entries or raise a chosen exception"
+real = "The real refresh validation, stored passage reads, snapshot feed validation, transaction, search and served log run"
+reason = "Offline proof needs no live tracker; the listing input and its failure are the declared boundary"
+
+[[substitution]]
+replaced = "The fetch function passed to the command's Python main"
+by = "In-memory callables that return fixed raw issue objects or raise a chosen exception"
+real = "The real fetch validation, record construction, digest, snapshot apply, search and served log run"
+reason = "Offline proof needs no live tracker; the issue input and its failure are the declared boundary"
+
+[[substitution]]
+replaced = "The module's gh process call, run_gh"
+by = "A fake that records each argument list and returns recorded page or issue output"
+real = "The real default listing and fetch functions, their JSON parsing, paging join and failure rules run"
+reason = "Offline proof needs no gh executable or network; recorded output supplies the process result"
