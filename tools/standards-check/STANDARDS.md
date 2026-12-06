@@ -27,7 +27,7 @@ A repository adopts the release when it writes the three pins and runs `standard
 | 14 | Use a property only for cheap attribute access. | PLR0206, review |
 | 15 | Test the value itself, not a comparison with True or len(). | E711, E712, E713, E714, PLC1802 |
 | 16 | Do not reuse a built-in or enclosing name. | A001, A002, review |
-| 17 | Use caching and abstract decorators deliberately. | B019, B024, B027, review |
+| 17 | Use cache, abstract, staticmethod and classmethod decorators deliberately. | B019, B024, B027, review |
 | 18 | Do not import annotations from __future__. | TID251, review |
 | 19 | Declare a type alias with the type statement. | UP040, review |
 | 20 | Prefer object to Any; justify every Any. | disallow_any_explicit, review |
@@ -407,7 +407,7 @@ def render(value: list[str]) -> str:
     return ", ".join(value)
 ```
 
-**Does not apply.** A module that must run on Python 3.13 or earlier may need the import.
+**Does not apply.** The release targets Python 3.14, where the import is unnecessary. A module that must also run on Python 3.13 or earlier is outside this release.
 
 **Sources.** https://google.github.io/styleguide/pyguide.html#220-modern-python-from-__future__-imports; https://peps.python.org/pep-0649/; https://peps.python.org/pep-0749/
 
@@ -415,7 +415,7 @@ def render(value: list[str]) -> str:
 
 ### Rule 19: Declare a type alias with the type statement.
 
-**Rule.** Declare a type alias with the `type` statement on Python 3.12 or later, and use `typing.TypeAlias` only when an earlier floor requires it.
+**Rule.** Declare a type alias with the `type` statement. The release targets Python 3.14, so the statement is always available; do not use `typing.TypeAlias`.
 
 **Why.** The `type` statement needs no import, evaluates lazily for forward references, and scopes type parameters.
 
@@ -540,7 +540,7 @@ def render(value: str) -> str:
     return value.strip()
 ```
 
-**Does not apply.** A URL or a generated line that cannot wrap may exceed the limit; keep it on its own line.
+**Does not apply.** `E501` exempts a line that ends with a URL whose start is inside the limit. A generated line with whitespace that cannot wrap takes rule 2's `# noqa: E501 — <reason>` form.
 
 **Sources.** https://google.github.io/styleguide/pyguide.html#32-line-length; https://peps.python.org/pep-0008/#maximum-line-length; https://docs.astral.sh/ruff/formatter/
 
@@ -555,8 +555,8 @@ def render(value: str) -> str:
 **Example.**
 
 ```python
-print("ready")
-return value
+def first(values: list[str]) -> str:
+    return values[0]
 ```
 
 **Does not apply.** Keep parentheses that group a multiline expression or a tuple.
@@ -658,7 +658,7 @@ with path.open(encoding="utf-8") as handle:
     text = handle.read()
 ```
 
-**Does not apply.** A long-lived resource owned by an object may close in that object's `close` method.
+**Does not apply.** A long-lived resource owned by an object may open in its owner and close in that owner's `close` method; that line takes rule 2's `# noqa: SIM115 — <reason>` form.
 
 **Sources.** https://google.github.io/styleguide/pyguide.html#311-files-sockets-and-similar-stateful-resources; https://docs.python.org/3/library/contextlib.html; https://docs.astral.sh/ruff/rules/open-file-with-context-handler/
 
@@ -808,7 +808,7 @@ def first(values: Sequence[str]) -> str | None:
     return values[0] if values else None
 ```
 
-**Does not apply.** A library that supports Python 3.8 or earlier needs the `typing` forms.
+**Does not apply.** The release targets Python 3.14, where the built-in forms are always available. A library that must also support Python 3.8 or earlier is outside this release.
 
 **Sources.** https://typing.python.org/en/latest/reference/best_practices.html; https://peps.python.org/pep-0585/; https://peps.python.org/pep-0604/; https://google.github.io/styleguide/pyguide.html#31910-typevar; https://docs.astral.sh/ruff/rules/non-pep585-annotation/
 
