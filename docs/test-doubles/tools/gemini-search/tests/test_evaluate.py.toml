@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/gemini-search/tests/test_evaluate.py"
+
+[[substitution]]
+replaced = "Gemini generateContent API, the judge model and cited web pages"
+by = "An http.server server on 127.0.0.1 port 0 in the test process that records requests and sends fixed search, judge and page replies"
+real = "The real eval runner, credential resolver, HTTP client, redirect refusal, page fetch, HTML text extraction, judge parsing and report writer run against a local socket"
+reason = "Offline proof needs no Gemini account, network or money; the real models, search service, pages and billing are outside the claim"
+
+[[substitution]]
+replaced = "Local files named by file:// source URLs"
+by = "A temporary marker file that the runner must refuse to fetch"
+real = "The real page-fetch URL policy runs against real file URLs and refuses them"
+reason = "Offline proof needs no internal service; the real filesystem and internal network are outside the claim"
