@@ -33,7 +33,7 @@ Only these comments may stay. Each form has one judgement.
 - In Rust, a `///` doc comment directly before an item, or before that item's
   attributes, when the item's visibility is exactly `pub`. In Python, a
   public-API docstring. Keep either only when it states the contract.
-- In Python, a `# type: ignore[<codes>] — <reason>` or a
+- In Python, a `# type: ignore[<codes>]  # <reason>` or a
   `# noqa: <codes> — <reason>` suppression, kept only when the rule is faulty,
   pedantic or style-only for that line. A suppression that hides a correctness
   or safety check is `MUST KILL`. The same rule applies to a Rust
