@@ -8,7 +8,7 @@ import json
 import os
 import sqlite3
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import closing
 from pathlib import Path
 from typing import cast
@@ -18,6 +18,12 @@ from counterpart_search.database import (
     fetch_passage,
     ingest,
     open_database,
+)
+from counterpart_search.embeddings import (
+    SetupError,
+    configure as configure_embeddings,
+    default_model_dir,
+    setup_model,
 )
 from counterpart_search.feeds import FeedError, parse_feed
 from counterpart_search.fts5 import ensure_fts5
@@ -50,6 +56,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--db", metavar="PATH", help="The SQLite database file.")
     parser.add_argument(
+        "--model-dir",
+        metavar="PATH",
+        help="The prepared embedding model directory.",
+    )
+    parser.add_argument(
         "--served-log",
         metavar="PATH",
         help="Append served events to this file instead of the default.",
@@ -79,6 +90,7 @@ def _parser() -> argparse.ArgumentParser:
         default=10,
         help="Keep at most this many hits.",
     )
+    commands.add_parser("setup-model", help="Fetch the pinned embedding model files.")
     get_command = commands.add_parser("get", help="Print one stored passage.")
     get_command.add_argument("--collection", required=True)
     get_command.add_argument("--id", required=True)
@@ -240,11 +252,34 @@ def _freshness(
     return (root, cast(Path, documents), cast(Path, shards), cast(Path, index))
 
 
+def _model_directory(argument: str | None, environment: Mapping[str, str]) -> Path:
+    if argument is not None:
+        return Path(argument).expanduser().resolve()
+    return default_model_dir(environment).resolve()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line and return the process exit status."""
     parser = _parser()
     arguments = parser.parse_args(argv)
     command = cast(str, arguments.command)
+    model_directory = _model_directory(
+        cast("str | None", arguments.model_dir), os.environ
+    )
+    if command == "setup-model":
+        try:
+            setup_model(model_directory)
+        except SetupError as error:
+            print(f"counterpart-search: {error}", file=sys.stderr)
+            return 1
+        except OSError as error:
+            print(
+                f"counterpart-search: model download failed: {error}",
+                file=sys.stderr,
+            )
+            return 1
+        print(model_directory)
+        return 0
     if command == "render":
         try:
             return _run_render(
@@ -281,6 +316,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "ingest":
             return _run_ingest(db, cast(str, arguments.feed))
         if command == "search":
+            configure_embeddings(model_directory)
             return _run_search(
                 db,
                 cast("list[str]", arguments.query),
