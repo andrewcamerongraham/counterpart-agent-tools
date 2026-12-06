@@ -57,20 +57,28 @@ counterpart-search --version
 counterpart-search --db PATH ingest FEED
 counterpart-search --db PATH search QUERY... [--collection C]... [--ranker NAME]... [--limit N]
 counterpart-search --db PATH get --collection C --id ID [--expect-sha SHA]
-counterpart-search --db PATH check
+counterpart-search --db PATH check [--root DIR --documents FILE --shards FILE --index DIR]
+counterpart-search render --root DIR --documents FILE --shards FILE --out DIR
 counterpart-search markdown-headings --collection C --root DIR DOCUMENT
 ```
 
-`python -m counterpart_search` runs the same command.
+`python -m counterpart_search` runs the same command. The global option
+`--served-log PATH` comes before the command name and selects the served-event
+log file.
 
 - `--version` prints exactly `counterpart-search <version>` and exits 0.
 - `ingest` applies one feed. `-` reads standard input. On success it prints `{"upserted": <n>, "deleted": <m>}` and exits 0.
 - `search` joins the query words with single spaces. Each whitespace-separated word becomes an FTS5 string literal, a `"` in it is doubled, and the literals are joined with `OR`. `--limit` defaults to 10.
 - `get` prints the stored passage record as one JSON object and exits 0.
-- `check` verifies the database.
+- `check` verifies the database. With the four freshness options it also checks `INDEX.md`.
+- `render` writes `INDEX.md` and needs no `--db`.
 - `markdown-headings` prints one snapshot feed and needs no `--db`.
 
-Every command except `--version` and `markdown-headings` first checks that the `sqlite3` module supports FTS5, by creating a temporary FTS5 table in an in-memory database. When that fails, the command writes exactly `counterpart-search: SQLite lacks FTS5` to standard error, writes nothing to standard output, does not open `--db`, and exits 1.
+Every command except `--version`, `markdown-headings` and `render` first checks
+that the `sqlite3` module supports FTS5, by creating a temporary FTS5 table in an
+in-memory database. When that fails, the command writes exactly
+`counterpart-search: SQLite lacks FTS5` to standard error, writes nothing to
+standard output, does not open `--db`, and exits 1.
 
 ## Search
 
@@ -96,6 +104,22 @@ With `--expect-sha`, when the stored `sha256` differs from SHA, the command writ
 
 `check` computes `sha256` again from each stored passage's `title`, `locator` and `text`, and it runs SQLite `PRAGMA integrity_check` and the FTS5 `integrity-check` command. It prints one line for each problem, `sha256 mismatch <collection> <id>` or `database: <message>`, and exits 1 when there is a problem. With no problem it prints nothing and exits 0.
 
+`check` also takes the optional options `--root DIR --documents FILE --shards FILE --index DIR`. Give all four or none; otherwise `argparse` reports a usage error and exits 2. With them, `check` renders `INDEX.md` in memory by the Render rules and writes no file. When `DIR/INDEX.md` is missing or its bytes differ, `check` prints `stale: INDEX.md differs from a fresh render` after any database problem lines and exits 1. A render refusal is the same refusal as in `render`. `check` does not report missing or poor shards. The database checks above do not change, and `--db` stays required.
+
+## Served log
+
+`search` and `get` append events to a JSON Lines log. Each event is one JSON object on one line with exactly these keys:
+
+- `event`: `search_hit` or `get`.
+- `collection` and `id`: the passage.
+- `sha256`: the stored record `sha256`.
+- `time`: the UTC time, as `YYYY-MM-DDTHH:MM:SSZ`.
+- `run_id`: the value of `COUNTERPART_RUN_ID` when it is set and not empty, otherwise `unknown`.
+
+An event never holds the title, the locator, the text, the snippet or the query. `search` appends one `search_hit` event for each hit it prints, in hit order, for status COMPLETE and INCOMPLETE. `get` appends one `get` event when it prints a passage. A `get` refusal, a search with no hits and every other command append nothing.
+
+The log is `counterpart-search/served.jsonl` in the platform state directory: `$XDG_STATE_HOME`, or `~/.local/state` when `XDG_STATE_HOME` is unset or empty, on Linux and other POSIX systems; `~/Library/Application Support` on macOS; `%LOCALAPPDATA%`, or `~/AppData/Local` when it is unset, on Windows. The global option `--served-log PATH`, before the command name, selects another file. The tool creates the directory when needed. On POSIX, a new directory gets mode 0700 and a new log file gets mode 0600. When the tool cannot write the log, it writes `counterpart-search: served log not written: <reason>` to standard error. The command's standard output and exit status do not change. This log records what the tool served, not what an agent read.
+
 ## Results
 
 An `argparse` usage error exits 2 and writes no JSON. An invalid feed, an unreadable file or a database error writes one line that starts with `counterpart-search: ` to standard error, writes nothing to standard output and exits 1. An invalid feed line gives `counterpart-search: invalid feed line <n>: <reason>`, where `<n>` counts from 1.
@@ -109,6 +133,48 @@ The producer reads `DIR/DOCUMENT` as UTF-8 bytes. An empty file, or one that is 
 - Each heading starts a passage, which ends on the line before the next heading or on the last line. When line 1 is not a heading, a passage with heading path `(preamble)` starts at line 1. The passages of a document cover every line exactly once, in source order.
 - `title` is the heading path. `locator` is `{"path": DOCUMENT, "start": <first line>, "end": <last line>}`, counted from 1. `text` is the passage's lines joined with `\n`. `splitter_version` is `markdown-headings/1`. `metadata` is `{"occurrence": <n>}`, where `<n>` counts the earlier passages of the same document with the same heading path, from 0.
 - `id` is `p` followed by the first 10 hex characters of the SHA-256 of the UTF-8 bytes of DOCUMENT, a NUL character, the heading path, a NUL character and the decimal occurrence. The id does not depend on line numbers.
+
+## Render
+
+`counterpart-search render --root DIR --documents FILE --shards FILE --out DIR`
+writes one file, `INDEX.md`. It needs no `--db` and does not run the FTS5
+start-up check.
+
+The document list is UTF-8. It is split into lines as Python `str.splitlines`
+does. A line that is blank after `strip()`, or that starts with `#`, is skipped.
+Each other line is a document path relative to `--root`. List order is document
+order. Each document is cut exactly as the markdown-headings producer cuts it:
+the same line splitting, cutter, heading paths, occurrence count and passage id.
+An empty document or one that is not UTF-8 refuses with the producer's reason.
+
+A shard binds to a passage by the passage's text digest: the SHA-256 of the UTF-8
+bytes of the passage text, which is its lines joined with `\n`, with no final
+newline. This is not the record `sha256`, which also covers `title` and
+`locator`. A shard keyed by a record `sha256` binds to no passage.
+
+The shard file is JSON Lines, and a missing file counts as an empty one. It is
+split into lines as Python `str.splitlines` does, and each line is parsed as
+`json.loads` does. Each line is an object with exactly the keys `sha256` (64
+lowercase hex characters) and `shard` (a string that is not blank after
+`strip()`). Otherwise `render` refuses with
+`counterpart-search: invalid shard at <FILE>:<n>`, where `<n>` counts lines from
+1. When a key appears more than once, the last shard wins. One shard binds to
+every passage with that text digest. A shard that holds CR, LF, VT, FF,
+U+001C, U+001D, U+001E, U+0085, U+2028 or U+2029 refuses with
+`counterpart-search: shard contains a line break at <FILE>:<n>`. A tab or another
+space stays valid and unchanged. `<FILE>` is the `--shards` path as given.
+
+When two passages get the same id, `render` refuses with
+`counterpart-search: duplicate passage id <id>`. `render` creates `--out` when
+needed. For each document in list order it writes `## <document>` and then, for
+each passage in line order,
+`- <id> | <heading path> | lines <start>-<end> | <shard>`. A passage without a
+shard shows `(no context shard)`. Each line ends with `\n`, and nothing else is
+written. On success `render` prints nothing and exits 0.
+
+`render` checks all inputs before it writes, so a refusal leaves an existing
+`INDEX.md` unchanged. A refusal writes one line to standard error, writes nothing
+to standard output and exits 1.
 
 ## Rankers
 
