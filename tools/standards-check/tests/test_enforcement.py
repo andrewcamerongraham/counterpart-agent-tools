@@ -121,9 +121,10 @@ def per_file_ignore_errors(ruff_path: Path, codes: Sequence[str]) -> list[str]:
     """Return each per-file ignore that names an enforced code outside tests."""
     data = read_toml(ruff_path)
     tables_to_check: list[dict[str, object]] = []
-    top = data.get("per-file-ignores")
-    if isinstance(top, dict):
-        tables_to_check.append({str(key): value for key, value in top.items()})
+    for key in ("per-file-ignores", "extend-per-file-ignores"):
+        top = data.get(key)
+        if isinstance(top, dict):
+            tables_to_check.append({str(name): entry for name, entry in top.items()})
     lint = data.get("lint")
     if isinstance(lint, dict):
         for key in ("per-file-ignores", "extend-per-file-ignores"):
@@ -141,9 +142,12 @@ def per_file_ignore_errors(ruff_path: Path, codes: Sequence[str]) -> list[str]:
                 if not isinstance(value, str):
                     continue
                 for code in codes:
-                    if code.startswith(value) or value.startswith(code):
-                        if pattern not in TEST_PATTERNS:
-                            errors.append(f"{pattern} ignores {value}")
+                    if (
+                        value == "ALL"
+                        or code.startswith(value)
+                        or value.startswith(code)
+                    ) and pattern not in TEST_PATTERNS:
+                        errors.append(f"{pattern} ignores {value}")
     return errors
 
 
@@ -199,6 +203,18 @@ def test_enforcement_mapping_matches_shipped_config(tmp_path: Path) -> None:
         assert name in CHECK_NAMES
     assert shipped_errors(ruff_path, mypy_path) == []
     assert per_file_ignore_errors(ruff_path, codes_for(rules, "ruff")) == []
+
+    top_extend = tmp_path / "top-extend-ruff.toml"
+    top_extend.write_text(
+        'extend-per-file-ignores = {"src/**" = ["ALL"]}\n', encoding="utf-8"
+    )
+    assert per_file_ignore_errors(top_extend, ["F401"]) == ["src/** ignores ALL"]
+
+    test_extend = tmp_path / "test-extend-ruff.toml"
+    test_extend.write_text(
+        'extend-per-file-ignores = {"tests/**" = ["ALL"]}\n', encoding="utf-8"
+    )
+    assert per_file_ignore_errors(test_extend, ["F401"]) == []
 
     sample = tmp_path / "sample.py"
     sample.write_text(
