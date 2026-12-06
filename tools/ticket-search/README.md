@@ -1,0 +1,132 @@
+<!-- SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+
+# counterpart-ticket-search
+
+Refresh one repository's issues into a `counterpart-search` database and then
+search them.
+
+## Install
+
+```sh
+uv tool install "counterpart-ticket-search @ git+https://github.com/andrewcamerongraham/counterpart-agent-tools@<ticket-search-tag>#subdirectory=tools/ticket-search"
+```
+
+The command resolves the sibling `counterpart-search` package from the same tag.
+
+## Pin
+
+Pin the tag in the install command. Check the version with:
+
+```sh
+counterpart-ticket-search --version
+```
+
+## Update
+
+Change the tag in the install command and run it again.
+
+## Command line
+
+```text
+counterpart-ticket-search --version
+counterpart-ticket-search --db PATH --repo OWNER/NAME [--served-log PATH] [--limit N] QUESTION...
+```
+
+`python -m counterpart_ticket_search` runs the same command.
+
+- `--version` prints exactly `counterpart-ticket-search <version>` and exits 0.
+- `--repo` is `OWNER/NAME`. OWNER is one or more ASCII letters, digits or `-`,
+  and does not start with `-`. NAME is one or more ASCII letters, digits, `.`,
+  `_` or `-`, does not start with `-`, and is not `.` or `..`. Any other value
+  is an `argparse` usage error: exit 2, no JSON, and no `gh` call.
+- `--db`, `--served-log` and `--limit` mean what they mean for
+  `counterpart-search`. `--limit` defaults to 10.
+- One run does a refresh and then a search, in that order. The refresh prints
+  nothing.
+
+## Issue boundary
+
+The producer reads the tracker only through two replaceable functions. A caller
+passes them to the command's Python `main` function as keyword arguments.
+
+- The listing function takes `OWNER/NAME` and returns the complete list of the
+  repository's issues, open and closed, without pull requests and without
+  bodies. Each entry has the issue `number` and its `updatedAt` time.
+- The fetch function takes `OWNER/NAME` and one number, and returns the whole
+  raw REST issue object.
+
+The default listing runs
+`gh api graphql --paginate --slurp -f query=<QUERY> -f owner=<OWNER> -f name=<NAME>`.
+It uses `-f`, not `-F`, so that `gh` sends owner and name as strings. QUERY
+declares `$owner: String!`, `$name: String!` and `$endCursor: String`, and
+selects the repository's issues with `first: 100`, `after: $endCursor`,
+`nodes { number updatedAt }` and `pageInfo { hasNextPage endCursor }`. `--slurp`
+gives a JSON list of pages. The default listing joins the
+`data.repository.issues.nodes` of every page, in order. A nonzero `gh` exit,
+output that is not JSON, output that is not a list, a page with the key
+`errors`, or a page without `data.repository.issues.nodes` is a listing failure.
+
+The default fetch runs `gh api repos/OWNER/NAME/issues/<number>`. A nonzero `gh`
+exit or output that is not JSON is a fetch failure.
+
+Each default runs `gh` with an argument list through one process call in the
+module, never through a shell. `gh` owns authentication. The tool reads no token
+and passes none.
+
+## Refresh
+
+The refresh writes one `snapshot` feed for the collection
+`github-issues/OWNER/NAME`, with `source_scope` `OWNER/NAME`, and applies it to
+`--db` as the core applies a snapshot. OWNER and NAME are used exactly as given,
+with no case change. Give the repository in one fixed form.
+
+1. The command calls the listing function before it opens `--db`. A listing is
+   invalid when it is not a list, when an entry has no `number` that is a
+   positive integer and not a boolean, when an `updatedAt` is not an RFC 3339
+   time with a time zone, or when a number occurs twice.
+2. When `--db` exists, the command reads, for each listed number, the stored
+   passage with that collection and id, if one exists. It reads through the
+   `counterpart-search` package, and these reads add no served-log event. When
+   `--db` does not exist, nothing is stored, and the command does not create the
+   file before every needed fetch has succeeded.
+3. The command fetches an issue only when it has no stored passage, or when the
+   stored `metadata.updated_at` and the listed `updatedAt` are different
+   instants. A fetched object is invalid when it is not an object, when its
+   `number` differs from the requested number, when it has the key
+   `pull_request`, when `title` is not a string, when `body` is neither a string
+   nor null, when `html_url` or `state` is not a string, or when `updated_at` is
+   not an RFC 3339 time with a time zone.
+4. The snapshot holds one record for each listed issue: the stored record
+   unchanged for an issue that was not fetched, and a new record for a fetched
+   issue. An issue that the complete listing does not name, such as a
+   transferred or deleted issue, is therefore removed. Passages of other
+   collections and other scopes do not change.
+
+A new record has these values: `id` is the issue number in decimal; `title` is
+the issue title; `text` is the body, or the empty string when the body is null;
+`locator` is `{"repo": "OWNER/NAME", "number": <number>, "url": <html_url>}`;
+`splitter_version` is `github-issues/1`; `metadata` is
+`{"state": <state>, "updated_at": <the fetched object's own updated_at>}`; and
+`sha256` follows the core rule. Because `metadata.updated_at` keeps the fetched
+object's own time, an object that is older than its listing is fetched again on
+the next run. The feed passes the core's feed validation, and the core applies
+it in one transaction.
+
+## Results
+
+After a complete refresh, the command runs the core search with the question
+words, the collection `github-issues/OWNER/NAME` and `--limit`. Its standard
+output, its exit status and its served-log events are the same as for
+`counterpart-search --db PATH search QUESTION... --collection github-issues/OWNER/NAME --limit N`
+on the refreshed database.
+
+The refresh fails when the listing function raises an exception or returns an
+invalid listing, or when a needed fetch raises an exception or returns an
+invalid object. Then the command prints exactly one JSON object on standard
+output, `{"status": "INCOMPLETE", "notices": ["refresh failed: listing"], "hits": []}`
+or the same object with the notice `refresh failed: issue <number>`, and exits
+2. It applies no feed and runs no search: the bytes of an existing `--db` file
+do not change, a missing `--db` file is not created, and the served log gets no
+event. The notice holds no `gh` output. A failed run is not evidence that no
+ticket exists.
