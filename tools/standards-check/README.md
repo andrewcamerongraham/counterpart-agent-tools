@@ -94,7 +94,7 @@ Each of the 38 Google anchor ids has exactly one table.
 - a `pyproject.toml` with a `[tool.ruff]` or `[tool.mypy]` table or subtable;
 - a `setup.cfg` with a `[mypy]` or `[mypy-*]` section.
 
-Ruff uses the nearest config file, so an unlisted nested file silently overrides the strict root. Mypy uses one config for each run, so a nested mypy file takes effect only when a run starts there or names it. The exceptions list must still name it, because it is a local difference.
+Ruff uses the nearest config file, so an unlisted nested file silently overrides the strict root. Mypy uses one config for each run, so a nested mypy file takes effect only when the run starts in that directory or passes `mypy --config-file <path>`. The exceptions list must still name it, because it is a local difference.
 
 With `--base`, the exceptions list may only shrink while the release pin is unchanged. A removed entry passes. A missing base pin file counts as a pin change.
 
