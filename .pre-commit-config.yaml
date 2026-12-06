@@ -28,3 +28,9 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: comment-gate
+        name: comment gate
+        entry: uv run --locked comment-gate --base HEAD
+        language: system
+        pass_filenames: false
+        always_run: true
