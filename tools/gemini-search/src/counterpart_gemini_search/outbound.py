@@ -10,6 +10,7 @@ package uses these typed operations.
 import http.client
 import ipaddress
 import json
+import socket
 import urllib.parse
 from dataclasses import replace
 from typing import cast
@@ -474,13 +475,23 @@ def _page_url_allowed(
     port: int | None,
     allowed: tuple[str, int | None] | None,
 ) -> bool:
+    """Return whether an https host is a public page target."""
     if scheme == "https":
-        if host.lower() == "localhost":
+        try:
+            ascii_host = host.encode("idna").decode("ascii")
+        except UnicodeError:
+            return False
+        name = ascii_host.rstrip(".").lower()
+        if name == "localhost" or name.endswith(".localhost"):
             return False
         try:
-            address = ipaddress.ip_address(host)
+            address = ipaddress.ip_address(name)
         except ValueError:
-            return True
+            try:
+                packed = socket.inet_aton(name)
+            except OSError:
+                return True
+            address = ipaddress.IPv4Address(packed)
         return not (
             address.is_loopback
             or address.is_private
