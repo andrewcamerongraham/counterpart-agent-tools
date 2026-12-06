@@ -22,35 +22,36 @@ A repository adopts the release when it writes the three pins and runs `standard
 | 9 | Use a comprehension to map or filter one iterable. | PERF401, review |
 | 10 | Use the container's operations and literal constructors. | SIM118, PLC0206, C408, review |
 | 11 | Use def for a function that has a name. | E731 |
-| 12 | Use None, not a mutable object, as a default. | B006, review |
-| 13 | Use a property only for cheap attribute access. | PLR0206, review |
-| 14 | Test the value itself, not a comparison with True or len(). | E711, E712, E713, E714, PLC1802 |
-| 15 | Do not reuse a built-in or enclosing name. | A001, A002, review |
-| 16 | Do not cache a method; mark an abstract method. | B019, B024, B027, review |
-| 17 | Do not import annotations from __future__. | TID251, review |
-| 18 | Declare a type alias with the type statement. | UP040, review |
-| 19 | Prefer object to Any; justify every Any. | disallow_any_explicit, review |
-| 20 | Annotate every function and return a concrete type. | ANN001, ANN201, strict, review |
-| 21 | Give a closed set a closed type. | review |
-| 22 | Pick the right absence shape and never launder a type. | review |
-| 23 | Do not join statements with a semicolon. | E702 |
-| 24 | Keep every line within 88 characters. | E501, ruff format |
-| 25 | Remove parentheses that add no grouping. | UP034, ruff format, review |
-| 26 | Give an executable script a shebang and the mode. | EXE001, EXE002 |
-| 27 | Write a docstring for every public object. | D100, D101, D102, D103, D104, D105, D107, D200, D205, D400, D401, D415, D417, review |
-| 28 | Remove commented-out code. | ERA001, review |
-| 29 | Build a message with an f-string and log through a logger. | UP032, G004, T201, review |
-| 30 | Close a resource in a with statement. | SIM115, review |
-| 31 | Mark a TODO with a link, not an individual. | TD003, review |
-| 32 | Put imports at the top and let the sorter order them. | E402, PLC0415, I001, review |
-| 33 | Write one statement per line and return early. | E701, RET505 |
-| 34 | Follow the naming conventions and name constants. | N801, N802, N803, N818, N999, PLR2004, review |
-| 35 | Guard the program entry point. | review |
-| 36 | Keep functions short, simple and shallow. | C901, PLR0915, review |
-| 37 | Use built-in generic syntax and name type variables. | UP006, UP007, UP035, UP045, review |
-| 38 | Make a match over a union exhaustive. | exhaustive-match |
-| 39 | Use TYPE_CHECKING only when unavoidable and install stubs. | review |
-| 40 | Use dataclasses unless attrs features are needed. | review |
+| 12 | Use a conditional expression, not an and-or chain. | review |
+| 13 | Use None, not a mutable object, as a default. | B006, review |
+| 14 | Use a property only for cheap attribute access. | PLR0206, review |
+| 15 | Test the value itself, not a comparison with True or len(). | E711, E712, E713, E714, PLC1802 |
+| 16 | Do not reuse a built-in or enclosing name. | A001, A002, review |
+| 17 | Use caching and abstract decorators deliberately. | B019, B024, B027, review |
+| 18 | Do not import annotations from __future__. | TID251, review |
+| 19 | Declare a type alias with the type statement. | UP040, review |
+| 20 | Prefer object to Any; justify every Any. | disallow_any_explicit, review |
+| 21 | Annotate every function and return a concrete type. | ANN001, ANN201, strict, review |
+| 22 | Give a closed set a closed type. | review |
+| 23 | Pick the right absence shape and never launder a type. | review |
+| 24 | Do not join statements with a semicolon. | E702 |
+| 25 | Keep every line within 88 characters. | E501, ruff format |
+| 26 | Remove parentheses that add no grouping. | UP034, ruff format, review |
+| 27 | Give an executable script a shebang and the mode. | EXE001, EXE002 |
+| 28 | Write a docstring for every public object. | D100, D101, D102, D103, D104, D105, D107, D200, D205, D400, D401, D415, D417, review |
+| 29 | Remove commented-out code. | ERA001, review |
+| 30 | Build a message with an f-string and log through a logger. | UP032, G004, T201, review |
+| 31 | Close a resource in a with statement. | SIM115, review |
+| 32 | Mark a TODO with a link, not an individual. | TD003, review |
+| 33 | Put imports at the top and let the sorter order them. | E402, PLC0415, I001, review |
+| 34 | Write one statement per line and return early. | E701, RET505 |
+| 35 | Follow the naming conventions and name constants. | N801, N802, N803, N818, N999, PLR2004, review |
+| 36 | Guard the program entry point. | review |
+| 37 | Keep functions short, simple and shallow. | C901, PLR0915, review |
+| 38 | Use built-in generic syntax and name type variables. | UP006, UP007, UP035, UP045, review |
+| 39 | Make a match over a union exhaustive. | exhaustive-match |
+| 40 | Use TYPE_CHECKING only when unavoidable and install stubs. | review |
+| 41 | Use dataclasses unless attrs features are needed. | review |
 
 ## 2.1 Lint
 
@@ -243,10 +244,10 @@ squares = [value * value for value in values]
 ```python
 for value in values:
     consume(value)
-seen = set()
+counts: dict[str, int] = {}
 ```
 
-**Does not apply.** Use `range(len(...))` when the index is part of the result or when you change the sequence.
+**Does not apply.** Use `range(len(...))` when the index is part of the result or when you change the sequence. An empty set has no literal form, so use `set()` for it.
 
 **Sources.** https://google.github.io/styleguide/pyguide.html#28-default-iterators-and-operators; https://docs.python.org/3/tutorial/datastructures.html; https://docs.astral.sh/ruff/rules/in-dict-keys/; https://docs.astral.sh/ruff/rules/unnecessary-collection-call/
 
@@ -269,9 +270,27 @@ def double(value: int) -> int:
 
 **Sources.** https://google.github.io/styleguide/pyguide.html#210-lambda-functions; https://docs.python.org/3/tutorial/controlflow.html#lambda-expressions; https://docs.astral.sh/ruff/rules/lambda-assignment/
 
+## 2.11 Conditional Expressions
+
+### Rule 12: Use a conditional expression, not an and-or chain.
+
+**Rule.** Use `x if condition else y` for a simple choice, and do not write `a and b or c` to mean it. Keep each of the three parts on one line, and use a full `if` statement when the expression is long.
+
+**Why.** The `and`/`or` form returns `c` when `b` is false, so it states a different choice. The conditional expression states the choice directly.
+
+**Example.**
+
+```python
+label = "yes" if predicate(value) else "no"
+```
+
+**Does not apply.** A short-circuit `and`/`or` that produces a boolean, not a choice between two values, is not a conditional expression.
+
+**Sources.** https://google.github.io/styleguide/pyguide.html#211-conditional-expressions; https://pylint.readthedocs.io/en/stable/user_guide/messages/refactor/consider-using-ternary.html; https://docs.python.org/3/reference/expressions.html#conditional-expressions
+
 ## 2.12 Default Argument Values
 
-### Rule 12: Never use a mutable default.
+### Rule 13: Never use a mutable default.
 
 **Rule.** Do not use a list, dict, set or other mutable object as a default argument; use `None` and build the value inside.
 
@@ -290,7 +309,7 @@ def collect(values: list[str] | None = None) -> list[str]:
 
 ## 2.13 Properties
 
-### Rule 13: Use a property for attribute access without side effects.
+### Rule 14: Use a property for attribute access without side effects.
 
 **Rule.** Use a property only for cheap attribute access, keep it free of I/O, mutation and exceptions, and give it no parameters beyond `self`.
 
@@ -311,7 +330,7 @@ class Point:
 
 ## 2.14 True/False Evaluations
 
-### Rule 14: Test truthiness directly.
+### Rule 15: Test truthiness directly.
 
 **Rule.** Test a value directly, and do not compare it with `True` or `False`, or write `not ... in` and `not ... is`. Use the sequence's truth value instead of a `len()` test.
 
@@ -332,7 +351,7 @@ if value is None:
 
 ## 2.16 Lexical Scoping
 
-### Rule 15: Do not shadow an outer or built-in name.
+### Rule 16: Do not shadow an outer or built-in name.
 
 **Rule.** Do not reuse a built-in name or an enclosing name for a local variable or a parameter.
 
@@ -345,17 +364,17 @@ def render(listing: str) -> str:
     return listing
 ```
 
-**Does not apply.** A short local name may shadow a built-in when the shadowed name is not used in that scope.
+**Does not apply.** A short local name may shadow a built-in when the shadowed name is not used in that scope; that line takes rule 2's `# noqa: A001 — <reason>` form, or `# noqa: A002 — <reason>` for a parameter.
 
 **Sources.** https://google.github.io/styleguide/pyguide.html#216-lexical-scoping; https://docs.python.org/3/reference/executionmodel.html#naming-and-binding; https://docs.astral.sh/ruff/rules/builtin-variable-shadowing/; https://docs.astral.sh/ruff/rules/builtin-argument-shadowing/
 
 ## 2.17 Function and Method Decorators
 
-### Rule 16: Use caching and abstract decorators deliberately.
+### Rule 17: Use caching and abstract decorators deliberately.
 
-**Rule.** Do not apply `functools.cache` or `functools.lru_cache` to a method, because the cache keeps `self` alive. Mark an abstract method with `@abstractmethod`.
+**Rule.** Use a decorator only when it gives a clear advantage. Do not apply `functools.cache` or `functools.lru_cache` to a method, because the cache keeps `self` alive. Mark an abstract method with `@abstractmethod`, write a module-level function instead of a `staticmethod`, and use `classmethod` only for a named constructor or class-wide state.
 
-**Why.** A cached method leaks its instance, and an abstract base without an abstract method does not state its interface.
+**Why.** A cached method leaks its instance. An abstract base without an abstract method does not state its interface, and a needless `staticmethod` or `classmethod` hides where the function belongs.
 
 **Example.**
 
@@ -375,7 +394,7 @@ class Store(ABC):
 
 ## 2.20 Modern Python: from __future__ imports
 
-### Rule 17: Do not import annotations from __future__.
+### Rule 18: Do not import annotations from __future__.
 
 **Rule.** Do not write `from __future__ import annotations`; Python 3.14 evaluates annotations lazily without it.
 
@@ -394,7 +413,7 @@ def render(value: list[str]) -> str:
 
 ## 2.21 Type Annotated Code
 
-### Rule 18: Declare a type alias with the type statement.
+### Rule 19: Declare a type alias with the type statement.
 
 **Rule.** Declare a type alias with the `type` statement on Python 3.12 or later, and use `typing.TypeAlias` only when an earlier floor requires it.
 
@@ -410,7 +429,7 @@ type LossAndGradient = tuple[float, float]
 
 **Sources.** https://typing.python.org/en/latest/reference/best_practices.html; https://peps.python.org/pep-0695/; https://google.github.io/styleguide/pyguide.html#3196-type-aliases; https://docs.astral.sh/ruff/rules/non-pep695-type-alias/
 
-### Rule 19: Prefer object to Any, and use Any only at an untyped boundary.
+### Rule 20: Prefer object to Any, and use Any only at an untyped boundary.
 
 **Rule.** Use `object` when a function accepts every value and only passes it on. Use `typing.Any` only where a value crosses an untyped boundary, and justify each use on its line with `# type: ignore[explicit-any]  # <reason>`.
 
@@ -427,7 +446,7 @@ def render(value: object) -> str:
 
 **Sources.** https://typing.python.org/en/latest/reference/best_practices.html; https://mypy.readthedocs.io/en/stable/config_file.html; https://google.github.io/styleguide/pyguide.html#221-type-annotated-code
 
-### Rule 20: Annotate every function with abstract parameters and concrete returns.
+### Rule 21: Annotate every function with abstract parameters and concrete returns.
 
 **Rule.** Annotate every parameter and return value, including `-> None`. Accept the widest type you use, such as `Sequence` or `Mapping`, and return a concrete named type. A named record's fields are themselves closed types, keep `frozen=True` when you replace a tuple, and type module-level tables. Avoid a union return type that forces the caller to narrow; use `@overload` when the return type depends on an argument.
 
@@ -447,7 +466,7 @@ def total(values: Sequence[int]) -> int:
 
 **Sources.** https://typing.python.org/en/latest/reference/best_practices.html; https://peps.python.org/pep-0484/; https://google.github.io/styleguide/pyguide.html#221-type-annotated-code; the operator's code standards
 
-### Rule 21: Give a closed or correlated set a closed type.
+### Rule 22: Give a closed or correlated set a closed type.
 
 **Rule.** Use an `enum` or `Literal` when a value has a known set of legal values. Construct the enum through its class, never with `cast`, and do not add an `UNKNOWN` member to a security-bearing set. When two parameters are correlated, make the bad pair impossible with an `argparse` exclusive group, `@overload` with `Literal`, `__post_init__`, or a union matched with `match`.
 
@@ -468,11 +487,11 @@ class Kind(StrEnum):
 
 **Sources.** https://peps.python.org/pep-0586/; https://docs.python.org/3/library/enum.html; https://mypy.readthedocs.io/en/stable/literal_types.html; the operator's code standards
 
-### Rule 22: Choose absence deliberately and do not launder a type.
+### Rule 23: Choose absence deliberately and do not launder a type.
 
-**Rule.** Use `None` or an empty collection for ordinary absence, and raise a named exception for exceptional absence. Do not use `assert` to satisfy a widened annotation, and do not invent a stand-in value to remove `| None`.
+**Rule.** Use `None` or an empty collection for ordinary absence, and raise a named exception for exceptional absence. Do not use `assert` to satisfy a widened annotation, and do not invent a stand-in value to remove `| None`. When you collapse two states into one shape, check that the collapse fails safe.
 
-**Why.** A value that looks like data and means "nothing" is read as data. Both laundering tricks make the checker believe a claim that is false.
+**Why.** A value that looks like data and means "nothing" is read as data. Both laundering tricks make the checker believe a claim that is false, and a collapse that fails open hides a failure.
 
 **Example.**
 
@@ -489,7 +508,7 @@ def source(value: str | None) -> str:
 
 ## 3.1 Semicolons
 
-### Rule 23: Do not join statements with a semicolon.
+### Rule 24: Do not join statements with a semicolon.
 
 **Rule.** Do not join statements with a semicolon.
 
@@ -508,7 +527,7 @@ consume(value)
 
 ## 3.2 Line length
 
-### Rule 24: Keep lines within 88 characters.
+### Rule 25: Keep lines within 88 characters.
 
 **Rule.** Keep every line within 88 characters, and let `ruff format` wrap code that is longer.
 
@@ -527,7 +546,7 @@ def render(value: str) -> str:
 
 ## 3.3 Parentheses
 
-### Rule 25: Remove parentheses that add no grouping.
+### Rule 26: Remove parentheses that add no grouping.
 
 **Rule.** Remove parentheses that add no grouping around an expression, such as a call argument or a return value. `ruff format` removes the parentheses around a condition or a return value, and `UP034` flags the rest.
 
@@ -546,7 +565,7 @@ return value
 
 ## 3.7 Shebang Line
 
-### Rule 26: Run a script file as a program.
+### Rule 27: Run a script file as a program.
 
 **Rule.** Give an executable script a shebang line and the executable bit, and give a module without one neither.
 
@@ -565,9 +584,9 @@ return value
 
 ## 3.8 Comments and Docstrings
 
-### Rule 27: Write a docstring for every public object.
+### Rule 28: Write a docstring for every public object.
 
-**Rule.** Write a docstring for every public module, class, function and method, and start it with a one-line summary in the imperative mood. Use the Google docstring sections for arguments, returns and raised exceptions.
+**Rule.** Write a docstring for every public module, class, function and method, and start it with a one-line summary in the imperative mood. Describe the object's contract truthfully. Use the Google docstring sections for arguments, returns and raised exceptions. Google 3.8.3 allows a descriptive or an imperative summary; this release requires the imperative mood because `D401` checks it.
 
 **Why.** A docstring is the contract a reader sees first. A missing or buried summary makes the reader reverse-engineer the code.
 
@@ -583,7 +602,7 @@ def length(value: str) -> int:
 
 **Sources.** https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings; https://peps.python.org/pep-0257/; https://docs.astral.sh/ruff/rules/undocumented-public-module/; https://docs.astral.sh/ruff/rules/undocumented-param/
 
-### Rule 28: Do not leave commented-out code.
+### Rule 29: Do not leave commented-out code.
 
 **Rule.** Remove commented-out code, and keep a comment only for a reason the code cannot state itself.
 
@@ -602,7 +621,7 @@ consume(value)
 
 ## 3.10 Strings
 
-### Rule 29: Build a message with an f-string and log through a module logger.
+### Rule 30: Build a message with an f-string and log through a module logger.
 
 **Rule.** Use an f-string to build a message, pass logging arguments instead of formatting them into the log call, and log through `logging.getLogger(__name__)` rather than `print` in a library.
 
@@ -620,13 +639,13 @@ def report(count: int) -> None:
     logger.info("loaded %s records", count)
 ```
 
-**Does not apply.** A command-line program may use `print` for its output. A logging call that builds no message, such as `logger.info("started")`, needs no argument.
+**Does not apply.** A command-line program may use `print` for its output; that line takes rule 2's `# noqa: T201 — <reason>` form. A logging call that builds no message, such as `logger.info("started")`, needs no argument.
 
 **Sources.** https://google.github.io/styleguide/pyguide.html#310-strings; https://docs.python.org/3/library/logging.html; https://docs.astral.sh/ruff/rules/f-string/; https://docs.astral.sh/ruff/rules/print/
 
 ## 3.11 Files, Sockets, and similar Stateful Resources
 
-### Rule 30: Close a resource with a context manager.
+### Rule 31: Close a resource with a context manager.
 
 **Rule.** Open a file, socket or lock in a `with` statement, and do not rely on the garbage collector to close it.
 
@@ -645,7 +664,7 @@ with path.open(encoding="utf-8") as handle:
 
 ## 3.12 TODO Comments
 
-### Rule 31: Mark a TODO with a link, not an individual.
+### Rule 32: Mark a TODO with a link, not an individual.
 
 **Rule.** Write a TODO as `TODO(link): action`, where the parenthesised part is a link to the tracking issue. Google 3.12 asks for a link and warns against naming an individual or team; this release follows that form.
 
@@ -657,13 +676,13 @@ with path.open(encoding="utf-8") as handle:
 # TODO(https://example.com/issues/42): remove after the migration
 ```
 
-**Does not apply.** A short-lived branch may carry a TODO that the same change removes.
+**Does not apply.** A short-lived branch may carry a TODO that the same change removes; that line takes rule 2's `# noqa: TD003 — <reason>` form.
 
 **Sources.** https://google.github.io/styleguide/pyguide.html#312-todo-comments; https://peps.python.org/pep-0008/#comments; https://docs.astral.sh/ruff/rules/missing-todo-link/
 
 ## 3.13 Imports formatting
 
-### Rule 32: Put imports at the top and let the sorter order them.
+### Rule 33: Put imports at the top and let the sorter order them.
 
 **Rule.** Put every import at the top of the module, let the import sorter group and order them, and give a local import a stated reason such as a cycle.
 
@@ -678,13 +697,13 @@ import os
 from package import module
 ```
 
-**Does not apply.** A local import that avoids a real cycle keeps its place and carries a comment that says so.
+**Does not apply.** A local import that avoids a real cycle keeps its place and takes rule 2's `# noqa: PLC0415 — <reason>` form, with the reason naming the cycle.
 
 **Sources.** https://google.github.io/styleguide/pyguide.html#313-imports-formatting; https://peps.python.org/pep-0008/#imports; https://docs.astral.sh/ruff/rules/module-import-not-at-top-of-file/; https://docs.astral.sh/ruff/rules/import-outside-top-level/
 
 ## 3.14 Statements
 
-### Rule 33: Write one statement per line and return early.
+### Rule 34: Write one statement per line and return early.
 
 **Rule.** Do not put a statement after a colon on the same line, and do not put an `else` after a block that returns.
 
@@ -705,7 +724,7 @@ def sign(value: int) -> str:
 
 ## 3.16 Naming
 
-### Rule 34: Follow the naming conventions and name constants.
+### Rule 35: Follow the naming conventions and name constants.
 
 **Rule.** Use `snake_case` for modules, functions and variables, `PascalCase` for classes, and `UPPER_CASE` for constants. Use descriptive names, prefix an internal name with `_`, and end an exception class in `Error`. Name a constant instead of a bare literal in a comparison.
 
@@ -731,7 +750,7 @@ def load_config(path: str) -> str:
 
 ## 3.17 Main
 
-### Rule 35: Guard the program entry point.
+### Rule 36: Guard the program entry point.
 
 **Rule.** Put a program's top-level work under `if __name__ == "__main__":`, and keep the module importable.
 
@@ -754,7 +773,7 @@ if __name__ == "__main__":
 
 ## 3.18 Function length
 
-### Rule 36: Keep functions short, simple and shallow.
+### Rule 37: Keep functions short, simple and shallow.
 
 **Rule.** Keep a function within a McCabe complexity of 10, 50 statements and 5 nested blocks, and split it when it passes a limit. Google 3.18 sets no hard limit and asks you to reconsider a function at about 40 lines; this release uses the locked tools' defaults so the rule and the checks agree.
 
@@ -767,15 +786,15 @@ def total(values: list[int]) -> int:
     return sum(values)
 ```
 
-**Does not apply.** A generated function or a dispatch table may exceed a limit; mark the reason in review.
+**Does not apply.** A generated function or a dispatch table may exceed a limit; that line takes rule 2's `# noqa: C901, PLR0915 — <reason>` form and states the reason in review.
 
 **Sources.** https://google.github.io/styleguide/pyguide.html#318-function-length; https://docs.astral.sh/ruff/settings/#lint_mccabe_max-complexity; https://docs.astral.sh/ruff/settings/#lint_pylint_max-statements; https://docs.astral.sh/ruff/settings/#lint_pylint_max-nested-blocks
 
 ## 3.19 Type Annotations
 
-### Rule 37: Use modern annotation syntax and name type variables by convention.
+### Rule 38: Use modern annotation syntax and name type variables by convention.
 
-**Rule.** Use built-in generics such as `list[str]`, `X | None`, and `collections.abc` types instead of `typing.List`, `Optional` and `typing.Iterable`. Name a `TypeVar` and a `ParamSpec` with a leading underscore when they are private, and give a public type variable a descriptive name.
+**Rule.** Use built-in generics such as `list[str]`, `X | None`, and `collections.abc` types instead of `typing.List`, `Optional` and `typing.Iterable`. Use a list for a sequence of one type, and a fixed-length tuple for a record of different types. Name a `TypeVar` and a `ParamSpec` with a leading underscore when they are private, and give a public type variable a descriptive name.
 
 **Why.** Python 3.9 and 3.10 made the built-in forms work at runtime. The old aliases add an import and a second spelling, and a consistent type-variable name says what it ranges over.
 
@@ -793,7 +812,7 @@ def first(values: Sequence[str]) -> str | None:
 
 **Sources.** https://typing.python.org/en/latest/reference/best_practices.html; https://peps.python.org/pep-0585/; https://peps.python.org/pep-0604/; https://google.github.io/styleguide/pyguide.html#31910-typevar; https://docs.astral.sh/ruff/rules/non-pep585-annotation/
 
-### Rule 38: Make a match over a union exhaustive.
+### Rule 39: Make a match over a union exhaustive.
 
 **Rule.** When you `match` a union, handle every member and end with `case _: assert_never(value)` so a new member fails the type check.
 
@@ -819,7 +838,7 @@ def render(event: Started | Stopped) -> None:
 
 **Sources.** https://peps.python.org/pep-0634/; https://mypy.readthedocs.io/en/stable/literal_types.html#exhaustiveness-checking; https://docs.python.org/3/library/typing.html#typing.assert_never
 
-### Rule 39: Import a type under TYPE_CHECKING only when unavoidable, and install stubs for an untyped package.
+### Rule 40: Import a type under TYPE_CHECKING only when unavoidable, and install stubs for an untyped package.
 
 **Rule.** Use an `if TYPE_CHECKING:` block only when a top-level import would create a cycle or cost too much at run time, and install a stub package for a third-party package without type information instead of ignoring its imports.
 
@@ -842,7 +861,7 @@ def render(value: "sketch.Sketch") -> str:
 
 **Sources.** https://google.github.io/styleguide/pyguide.html#31913-conditional-imports; https://mypy.readthedocs.io/en/stable/running_mypy.html#missing-imports; https://peps.python.org/pep-0484/
 
-### Rule 40: Use dataclasses unless attrs features are needed.
+### Rule 41: Use dataclasses unless attrs features are needed.
 
 **Rule.** Use `dataclasses.dataclass` for a record, and choose `attrs` only when you need a feature the standard library lacks, such as validators or converters. This rule sits under type annotations because the record carries the typed fields.
 
