@@ -10,92 +10,93 @@ rules = [1, 2]
 [[section]]
 source = "google"
 id = "22-imports"
+disposition = "adopted-with-deviation"
+rules = [3]
+reason = "Google 2.2 asks for absolute names only. Ruff's TID252 default allows a single-dot relative import inside the same package and bans a parent-relative import. This release follows TID252 so the rule and the tool agree, and still requires an absolute import everywhere else."
+
+[[section]]
+source = "google"
+id = "23-packages"
 disposition = "adopted"
 rules = [3]
 
 [[section]]
 source = "google"
-id = "23-packages"
-disposition = "declined"
-reason = "The guide's package guidance describes an internal import layout. Rule 3 covers the import form that a general tool can check, and a repository-specific layering rule belongs in that repository."
-
-[[section]]
-source = "google"
 id = "24-exceptions"
 disposition = "adopted"
-rules = [4, 5, 6]
+rules = [4, 5, 6, 7]
 
 [[section]]
 source = "google"
 id = "25-mutable-global-state"
 disposition = "adopted"
-rules = [7]
+rules = [8]
 
 [[section]]
 source = "google"
 id = "26-nestedlocalinner-classes-and-functions"
 disposition = "declined"
-reason = "The nesting advice is advisory. Ruff's too-many-nested-blocks rule is preview-only in the locked release, and rule 33 already bounds function complexity."
+reason = "Google 2.6 asks for restraint with nested functions and inner classes and warns that they cannot be tested directly. That is a design judgment that no tool in this release checks."
 
 [[section]]
 source = "google"
 id = "27-comprehensions--generator-expressions"
 disposition = "adopted"
-rules = [8]
+rules = [9]
 
 [[section]]
 source = "google"
 id = "28-default-iterators-and-operators"
 disposition = "adopted"
-rules = [9]
+rules = [10]
 
 [[section]]
 source = "google"
 id = "29-generators"
 disposition = "declined"
-reason = "The generator advice is advisory. Rule 25 covers the public contract with a docstring, and no tool in this release checks consumption."
+reason = "The generator advice is advisory. No tool in this release checks how a generator is consumed."
 
 [[section]]
 source = "google"
 id = "210-lambda-functions"
 disposition = "adopted"
-rules = [10]
+rules = [11]
 
 [[section]]
 source = "google"
 id = "211-conditional-expressions"
 disposition = "declined"
-reason = "Whether a conditional expression is clearer is a style judgment that no tool in this release checks."
+reason = "The and-or-ternary misuse that older Ruff releases flagged is not checked by the locked Ruff release, and whether a conditional expression is clearer than an if statement is a readability judgment that no tool in this release checks."
 
 [[section]]
 source = "google"
 id = "212-default-argument-values"
 disposition = "adopted"
-rules = [11]
+rules = [12]
 
 [[section]]
 source = "google"
 id = "213-properties"
 disposition = "adopted"
-rules = [12]
+rules = [13]
 
 [[section]]
 source = "google"
 id = "214-truefalse-evaluations"
 disposition = "adopted"
-rules = [13]
+rules = [14]
 
 [[section]]
 source = "google"
 id = "216-lexical-scoping"
 disposition = "adopted"
-rules = [14]
+rules = [15]
 
 [[section]]
 source = "google"
 id = "217-function-and-method-decorators"
-disposition = "declined"
-reason = "The decorator advice concerns API design. No tool in this release checks that a decorator preserves a signature, and rule 16 covers the annotation part."
+disposition = "adopted"
+rules = [16]
 
 [[section]]
 source = "google"
@@ -113,33 +114,33 @@ reason = "The guide asks for restraint with power features, which is a judgment 
 source = "google"
 id = "220-modern-python-from-__future__-imports"
 disposition = "adopted-with-deviation"
-rules = [15]
-reason = "Google encourages __future__ imports. This release bans `from __future__ import annotations` because PEP 649 and PEP 749 make annotations lazy at the Python 3.14 floor."
+rules = [17]
+reason = "Google 2.20 encourages __future__ imports. This release bans `from __future__ import annotations` because PEP 649 and PEP 749 make annotations lazy at the Python 3.14 floor."
 
 [[section]]
 source = "google"
 id = "221-type-annotated-code"
 disposition = "adopted"
-rules = [16, 17, 18, 19, 20, 21]
+rules = [18, 19, 20, 21, 22]
 
 [[section]]
 source = "google"
 id = "31-semicolons"
 disposition = "adopted"
-rules = [30]
+rules = [23]
 
 [[section]]
 source = "google"
 id = "32-line-length"
 disposition = "adopted-with-deviation"
-rules = [22]
-reason = "Google uses 80 columns. This release uses 88, the locked ruff default, so the formatter and the limit agree."
+rules = [24]
+reason = "Google 3.2 uses 80 columns. This release uses 88, the locked ruff default, so the formatter and the limit agree."
 
 [[section]]
 source = "google"
 id = "33-parentheses"
 disposition = "adopted"
-rules = [23]
+rules = [25]
 
 [[section]]
 source = "google"
@@ -160,70 +161,72 @@ disposition = "formatter"
 source = "google"
 id = "37-shebang-line"
 disposition = "adopted"
-rules = [24]
+rules = [26]
 
 [[section]]
 source = "google"
 id = "38-comments-and-docstrings"
-disposition = "adopted"
-rules = [25]
+disposition = "adopted-with-deviation"
+rules = [27, 28]
+reason = "The docstring rules follow Google 3.8.1 to 3.8.4 with the google pydocstyle convention. Comments are limited by plan decision 7 to licence headers, contract docstrings, external links and suppressions, which is stricter than Google 3.8.5's advice."
 
 [[section]]
 source = "google"
 id = "310-strings"
 disposition = "adopted"
-rules = [26]
+rules = [29]
 
 [[section]]
 source = "google"
 id = "311-files-sockets-and-similar-stateful-resources"
 disposition = "adopted"
-rules = [27]
+rules = [30]
 
 [[section]]
 source = "google"
 id = "312-todo-comments"
 disposition = "adopted"
-rules = [28]
+rules = [31]
 
 [[section]]
 source = "google"
 id = "313-imports-formatting"
 disposition = "adopted"
-rules = [29]
+rules = [32]
 
 [[section]]
 source = "google"
 id = "314-statements"
 disposition = "adopted"
-rules = [30]
+rules = [33]
 
 [[section]]
 source = "google"
 id = "315-getters-and-setters"
 disposition = "adopted"
-rules = [12]
+rules = [13]
 
 [[section]]
 source = "google"
 id = "316-naming"
 disposition = "adopted"
-rules = [31]
+rules = [34]
 
 [[section]]
 source = "google"
 id = "317-main"
 disposition = "adopted"
-rules = [32]
+rules = [35]
 
 [[section]]
 source = "google"
 id = "318-function-length"
 disposition = "adopted"
-rules = [33]
+rules = [36]
 
 [[section]]
 source = "google"
 id = "319-type-annotations"
-disposition = "adopted"
-rules = [34, 35, 36]
+disposition = "adopted-with-deviation"
+rules = [18, 37, 38, 39, 40]
+reason = "The rules cover type aliases (rule 18), built-in generics and TypeVar naming (rule 37), exhaustive matches (rule 38), conditional imports and stubs (rule 39), and dataclasses (rule 40). Google 3.19.9's tuple-versus-list choice and 3.19.7's ignore form are left to rule 2's suppression form and review, because no tool in this release checks them."
