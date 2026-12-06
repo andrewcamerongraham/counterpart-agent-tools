@@ -1,0 +1,4 @@
+# ignored
+
+a.md
+plain.md
