@@ -7,6 +7,10 @@
     "tools/credentials": {
       "release-type": "python",
       "package-name": "credentials"
+    },
+    "tools/standards-check": {
+      "release-type": "python",
+      "package-name": "python-standards"
     }
   }
 }

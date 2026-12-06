@@ -1,3 +1,4 @@
 {
-  "tools/credentials": "0.0.0"
+  "tools/credentials": "0.0.0",
+  "tools/standards-check": "0.0.0"
 }

@@ -1,0 +1,229 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[[section]]
+source = "google"
+id = "21-lint"
+disposition = "adopted"
+rules = [1, 2]
+
+[[section]]
+source = "google"
+id = "22-imports"
+disposition = "adopted"
+rules = [3]
+
+[[section]]
+source = "google"
+id = "23-packages"
+disposition = "declined"
+reason = "The guide's package guidance describes an internal import layout. Rule 3 covers the import form that a general tool can check, and a repository-specific layering rule belongs in that repository."
+
+[[section]]
+source = "google"
+id = "24-exceptions"
+disposition = "adopted"
+rules = [4, 5, 6]
+
+[[section]]
+source = "google"
+id = "25-mutable-global-state"
+disposition = "adopted"
+rules = [7]
+
+[[section]]
+source = "google"
+id = "26-nestedlocalinner-classes-and-functions"
+disposition = "declined"
+reason = "The nesting advice is advisory. Ruff's too-many-nested-blocks rule is preview-only in the locked release, and rule 33 already bounds function complexity."
+
+[[section]]
+source = "google"
+id = "27-comprehensions--generator-expressions"
+disposition = "adopted"
+rules = [8]
+
+[[section]]
+source = "google"
+id = "28-default-iterators-and-operators"
+disposition = "adopted"
+rules = [9]
+
+[[section]]
+source = "google"
+id = "29-generators"
+disposition = "declined"
+reason = "The generator advice is advisory. Rule 25 covers the public contract with a docstring, and no tool in this release checks consumption."
+
+[[section]]
+source = "google"
+id = "210-lambda-functions"
+disposition = "adopted"
+rules = [10]
+
+[[section]]
+source = "google"
+id = "211-conditional-expressions"
+disposition = "declined"
+reason = "Whether a conditional expression is clearer is a style judgment that no tool in this release checks."
+
+[[section]]
+source = "google"
+id = "212-default-argument-values"
+disposition = "adopted"
+rules = [11]
+
+[[section]]
+source = "google"
+id = "213-properties"
+disposition = "adopted"
+rules = [12]
+
+[[section]]
+source = "google"
+id = "214-truefalse-evaluations"
+disposition = "adopted"
+rules = [13]
+
+[[section]]
+source = "google"
+id = "216-lexical-scoping"
+disposition = "adopted"
+rules = [14]
+
+[[section]]
+source = "google"
+id = "217-function-and-method-decorators"
+disposition = "declined"
+reason = "The decorator advice concerns API design. No tool in this release checks that a decorator preserves a signature, and rule 16 covers the annotation part."
+
+[[section]]
+source = "google"
+id = "218-threading"
+disposition = "declined"
+reason = "Threading advice depends on the workload and the runtime. No tool in this release can check it."
+
+[[section]]
+source = "google"
+id = "219-power-features"
+disposition = "declined"
+reason = "The guide asks for restraint with power features, which is a judgment that no tool in this release checks."
+
+[[section]]
+source = "google"
+id = "220-modern-python-from-__future__-imports"
+disposition = "adopted-with-deviation"
+rules = [15]
+reason = "Google encourages __future__ imports. This release bans `from __future__ import annotations` because PEP 649 and PEP 749 make annotations lazy at the Python 3.14 floor."
+
+[[section]]
+source = "google"
+id = "221-type-annotated-code"
+disposition = "adopted"
+rules = [16, 17, 18, 19, 20, 21]
+
+[[section]]
+source = "google"
+id = "31-semicolons"
+disposition = "adopted"
+rules = [30]
+
+[[section]]
+source = "google"
+id = "32-line-length"
+disposition = "adopted-with-deviation"
+rules = [22]
+reason = "Google uses 80 columns. This release uses 88, the locked ruff default, so the formatter and the limit agree."
+
+[[section]]
+source = "google"
+id = "33-parentheses"
+disposition = "adopted"
+rules = [23]
+
+[[section]]
+source = "google"
+id = "34-indentation"
+disposition = "formatter"
+
+[[section]]
+source = "google"
+id = "35-blank-lines"
+disposition = "formatter"
+
+[[section]]
+source = "google"
+id = "36-whitespace"
+disposition = "formatter"
+
+[[section]]
+source = "google"
+id = "37-shebang-line"
+disposition = "adopted"
+rules = [24]
+
+[[section]]
+source = "google"
+id = "38-comments-and-docstrings"
+disposition = "adopted"
+rules = [25]
+
+[[section]]
+source = "google"
+id = "310-strings"
+disposition = "adopted"
+rules = [26]
+
+[[section]]
+source = "google"
+id = "311-files-sockets-and-similar-stateful-resources"
+disposition = "adopted"
+rules = [27]
+
+[[section]]
+source = "google"
+id = "312-todo-comments"
+disposition = "adopted"
+rules = [28]
+
+[[section]]
+source = "google"
+id = "313-imports-formatting"
+disposition = "adopted"
+rules = [29]
+
+[[section]]
+source = "google"
+id = "314-statements"
+disposition = "adopted"
+rules = [30]
+
+[[section]]
+source = "google"
+id = "315-getters-and-setters"
+disposition = "adopted"
+rules = [12]
+
+[[section]]
+source = "google"
+id = "316-naming"
+disposition = "adopted"
+rules = [31]
+
+[[section]]
+source = "google"
+id = "317-main"
+disposition = "adopted"
+rules = [32]
+
+[[section]]
+source = "google"
+id = "318-function-length"
+disposition = "adopted"
+rules = [33]
+
+[[section]]
+source = "google"
+id = "319-type-annotations"
+disposition = "adopted"
+rules = [34, 35, 36]
