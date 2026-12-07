@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Real CLI and Git fixtures plus the release data-file validators."""
 
+import configparser
 import json
 import os
 import re
@@ -65,6 +66,11 @@ ADOPTED = frozenset({"adopted", "adopted-with-deviation"})
 REASONED = frozenset({"adopted-with-deviation", "declined"})
 CHECK_NAMES = frozenset({"pins", "shared-files", "local-config", "exceptions-shrink"})
 TEST_PATTERNS = frozenset({"tests/**", "**/tests/**", "**/test_*.py", "**/conftest.py"})
+ALLOWED_MYPY_KEYS = frozenset(
+    {"strict", "disallow_any_explicit", "warn_unused_ignores", "enable_error_code"}
+)
+MYPY_TRUE_KEYS = frozenset({"strict", "disallow_any_explicit", "warn_unused_ignores"})
+REQUIRED_ERROR_CODES = frozenset({"exhaustive-match", "ignore-without-code"})
 
 RULE_HEADING = re.compile(r"^### Rule (\d+): (.+)$")
 SECTION_HEADING = re.compile(r"^## (\d+\.\d+) (.+)$")
@@ -488,3 +494,30 @@ def enforcement_toml(rules: Sequence[dict[str, object]]) -> str:
         lines.append(f"enforcement = [{items}]")
         lines.append("")
     return "\n".join(lines)
+
+
+def mypy_ini_errors(mypy_path: Path) -> list[str]:
+    """Return each [mypy] key that is unknown or does not keep its strong value."""
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read(mypy_path)
+    if "mypy" not in parser:
+        return ["mypy section missing"]
+    section = parser["mypy"]
+    errors: list[str] = []
+    for key in section:
+        if key not in ALLOWED_MYPY_KEYS:
+            errors.append(f"mypy unknown key: {key}")
+            continue
+        if key in MYPY_TRUE_KEYS:
+            try:
+                enabled = parser.getboolean("mypy", key)
+            except ValueError:
+                errors.append(f"mypy key is not boolean: {key}")
+                continue
+            if not enabled:
+                errors.append(f"mypy key is not true: {key}")
+            continue
+        codes = {part.strip() for part in section.get(key, "").split(",")}
+        for code in sorted(REQUIRED_ERROR_CODES - codes):
+            errors.append(f"mypy enable_error_code missing: {code}")
+    return errors
