@@ -135,20 +135,16 @@ def _read_to_eof(
     limit: int | None,
 ) -> tuple[bytes, bool]:
     buffer = bytearray(first)
-    if limit is not None and len(buffer) >= limit:
-        return bytes(buffer[:limit]), True
     while True:
+        if limit is not None and len(buffer) > limit:
+            return bytes(buffer[:limit]), True
         want = 65536
         if limit is not None:
-            want = min(want, limit - len(buffer))
-            if want <= 0:
-                return bytes(buffer), True
+            want = min(want, limit - len(buffer) + 1)
         chunk = _recv(sock, want, deadline, cancelled)
         if not chunk:
             return bytes(buffer), False
         buffer.extend(chunk)
-        if limit is not None and len(buffer) >= limit:
-            return bytes(buffer[:limit]), True
 
 
 def request(
@@ -385,8 +381,6 @@ class ServeTransport:
         cancelled: Callable[[], bool],
         limit: int,
     ) -> tuple[int, bool]:
-        if limit <= 0:
-            return 0, True
         path = f"/api/session/{self._session_id}/message"
         try:
             response = request(
