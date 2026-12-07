@@ -591,6 +591,59 @@ def test_unreadable_database_fetches_nothing(
     assert db.read_bytes() == before
 
 
+def test_corrupt_database_fetches_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from counterpart_ticket_search.cli import main
+
+    db = tmp_path / "corrupt.sqlite"
+    numbers = list(range(1, 21))
+    arguments = [
+        "--db",
+        str(db),
+        "--repo",
+        _REPO,
+        "--served-log",
+        str(tmp_path / "served.jsonl"),
+        "needle",
+    ]
+    listing = _FakeListing(
+        [[_listed(number, "2024-01-01T00:00:00Z") for number in numbers]]
+    )
+    fetch = _FakeFetch(
+        {number: _issue(number, body="needle " * 200) for number in numbers}
+    )
+    assert main(arguments, listing=listing, fetch=fetch) == 0
+    capsys.readouterr()
+    assert sorted(fetch.calls) == numbers
+
+    original = db.read_bytes()
+    page_size = int.from_bytes(original[16:18], "big")
+    if page_size == 1:
+        page_size = 65536
+    assert len(original) > page_size
+    damaged = original[:page_size] + b"\x5a" * (len(original) - page_size)
+    db.write_bytes(damaged)
+
+    with pytest.raises(sqlite3.Error) as raised:
+        with closing(sqlite3.connect(str(db))) as connection:
+            connection.execute("SELECT * FROM passages").fetchall()
+    assert raised.value.sqlite_errorcode & 0xFF == sqlite3.SQLITE_CORRUPT
+
+    second_listing = _FakeListing(
+        [[_listed(number, "2024-01-01T00:00:00Z") for number in numbers]]
+    )
+    second_fetch = _FakeFetch({number: _issue(number) for number in numbers})
+    exit_code = main(arguments, listing=second_listing, fetch=second_fetch)
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert captured.out == ""
+    assert captured.err.startswith("counterpart-ticket-search: ")
+    assert len(captured.err.splitlines()) == 1
+    assert second_fetch.calls == []
+    assert db.read_bytes() == damaged
+
+
 def test_empty_or_tableless_database_refreshes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
