@@ -11,6 +11,14 @@ Store passages in one SQLite file, index them with FTS5 and search them.
 uv tool install "counterpart-search @ git+https://github.com/andrewcamerongraham/counterpart-agent-tools@<search-tag>#subdirectory=tools/search"
 ```
 
+To use the optional `embedding` ranker, add the `embeddings` extra:
+
+```sh
+uv tool install "counterpart-search[embeddings] @ git+https://github.com/andrewcamerongraham/counterpart-agent-tools@<search-tag>#subdirectory=tools/search"
+```
+
+The extra is `fastembed==0.9.1` and `onnxruntime==1.31.0`. `dependencies` stays empty, so the offline suite runs without it. The extra installs only on CPython 3.14 on macOS 14 arm64, manylinux 2.28 x86_64 and aarch64, and Windows amd64 and arm64. It cannot install on Intel macOS, on musl Linux, on older glibc or on Python 3.15.
+
 ## Pin
 
 Pin the tag in the install command. Check the version with:
@@ -55,16 +63,18 @@ One SQLite file, named by the required option `--db PATH` before the command nam
 ```text
 counterpart-search --version
 counterpart-search --db PATH ingest FEED
-counterpart-search --db PATH search QUERY... [--collection C]... [--ranker NAME]... [--limit N]
+counterpart-search [--model-dir PATH] --db PATH search QUERY... [--collection C]... [--ranker NAME]... [--limit N]
 counterpart-search --db PATH get --collection C --id ID [--expect-sha SHA]
 counterpart-search --db PATH check [--root DIR --documents FILE --shards FILE --index DIR]
 counterpart-search render --root DIR --documents FILE --shards FILE --out DIR
 counterpart-search markdown-headings --collection C --root DIR DOCUMENT
+counterpart-search [--model-dir PATH] setup-model
 ```
 
-`python -m counterpart_search` runs the same command. The global option
-`--served-log PATH` comes before the command name and selects the served-event
-log file.
+`python -m counterpart_search` runs the same command. The global options
+`--served-log PATH` and `--model-dir PATH` come before the command name.
+`--served-log` selects the served-event log file. `--model-dir` names the
+prepared model directory itself.
 
 - `--version` prints exactly `counterpart-search <version>` and exits 0.
 - `ingest` applies one feed. `-` reads standard input. On success it prints `{"upserted": <n>, "deleted": <m>}` and exits 0.
@@ -73,10 +83,11 @@ log file.
 - `check` verifies the database. With the four freshness options it also checks `INDEX.md`.
 - `render` writes `INDEX.md` and needs no `--db`.
 - `markdown-headings` prints one snapshot feed and needs no `--db`.
+- `setup-model` fetches the pinned embedding model files. It needs no `--db` and does not run the FTS5 start-up check.
 
-Every command except `--version`, `markdown-headings` and `render` first checks
-that the `sqlite3` module supports FTS5, by creating a temporary FTS5 table in an
-in-memory database. When that fails, the command writes exactly
+Every command except `--version`, `markdown-headings`, `render` and `setup-model`
+first checks that the `sqlite3` module supports FTS5, by creating a temporary
+FTS5 table in an in-memory database. When that fails, the command writes exactly
 `counterpart-search: SQLite lacks FTS5` to standard error, writes nothing to
 standard output, does not open `--db`, and exits 1.
 
@@ -84,7 +95,7 @@ standard output, does not open `--db`, and exits 1.
 
 The built-in ranker `keyword` gives each candidate the score `-bm25()`, so a larger score is better. When `--ranker` is absent, the requested rankers are `keyword` alone. `keyword` always runs; it orders the hits by its score, larger first, then by collection and id, and the core keeps the first `--limit` hits.
 
-A ranker is a Python object with a `name` and a `score` method. The method takes the query and the candidate passages and returns a score for each id. The core keeps a registry of rankers by name, which holds `keyword` only in this ticket; a later ticket adds the embedding ranker to it. A ranker may raise `RankerUnavailable`, which carries a notice string.
+A ranker is a Python object with a `name` and a `score` method. The method takes the query and the candidate passages and returns a score for each id. The core keeps a registry of rankers by name. It always holds `keyword` and `embedding`; the package registers `embedding` when it is imported, whether or not the `embeddings` extra is installed. Without the extra or a prepared model, a request for `--ranker embedding` gives INCOMPLETE with the notice `embedding_unavailable`. A ranker may raise `RankerUnavailable`, which carries a notice string.
 
 COMPLETE means every requested ranker ran on every candidate. A requested name that is not in the registry adds the notice `unknown_ranker: <name>`. A ranker that raises `RankerUnavailable` adds its notice. A ranker that returns no score for some candidate adds the notice `<name>: incomplete scores`. Any notice makes the status INCOMPLETE.
 
@@ -95,6 +106,83 @@ The output is one JSON object on standard output:
 ```
 
 `scores` maps each ranker name to that ranker's score, for each ranker that scored the hit. `snippet` is the FTS5 `snippet()` of the `text` column with `[` and `]` around matches, `...` as the ellipsis and at most 16 tokens. The command exits 0 for COMPLETE and 2 for INCOMPLETE. No match is COMPLETE with an empty `hits` list.
+
+## Embedding ranker
+
+The optional `embedding` ranker adds a cosine score between the query and each
+candidate passage. The model is `BAAI/bge-small-en-v1.5` at revision
+`5c38ec7c405ec4b44b94cc5a9bb96e735b38267a`. It reads at most 512 tokens of a
+passage.
+
+Run `setup-model` once before the first search:
+
+```sh
+counterpart-search setup-model
+counterpart-search --db PATH search QUERY --ranker embedding
+```
+
+`setup-model` prepares the model directory. It does not need the extra. It
+fetches these five files from
+`https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/`
+and checks each SHA-256 after the fetch:
+
+- `model_optimized.onnx` from `onnx/model.onnx`.
+- `tokenizer.json`.
+- `tokenizer_config.json`.
+- `special_tokens_map.json`.
+- `config.json`.
+
+Without `--model-dir`, the directory is
+`counterpart-search/models/bge-small-en-v1.5-5c38ec7c405ec4b44b94cc5a9bb96e735b38267a`
+in the platform cache directory: `$XDG_CACHE_HOME`, or `~/.cache` when it is
+unset or empty, on Linux and other POSIX systems; `~/Library/Caches` on macOS;
+`%LOCALAPPDATA%`, or `~/AppData/Local` when it is unset, on Windows.
+`--model-dir PATH` names the prepared directory itself. The command resolves the
+directory each time it runs, and printed paths use the resolved path.
+
+`setup-model` removes an existing model directory only when it holds no entry
+other than the five stored names. When the directory already holds all five files
+with their pinned digests, it fetches nothing. Otherwise it fetches into a
+temporary directory beside the model directory. When a model directory exists, it
+renames the old directory aside, renames the new directory in, then removes the
+old one. When a rename fails, it restores the old directory. On success it prints
+the resolved directory path and exits 0.
+
+The refusals are:
+
+- A fetched file with a different digest writes exactly
+  `counterpart-search: model file differs: <stored name>` to standard error and
+  exits 1.
+- A fetch or rename failure writes one line that starts with
+  `counterpart-search: model download failed: ` and exits 1.
+- A model directory that holds another entry writes exactly
+  `counterpart-search: model directory holds other files: <resolved path>` and
+  exits 1.
+
+After a refusal the model directory and its files are as they were, and no
+temporary directory remains beside it.
+
+`setup-model` fetches with one function, `model_fetch.fetch`, that uses only the
+standard library. It opens only `https://` URLs, refuses a redirect that leaves
+HTTPS, passes `timeout=60` and streams the response to the file in chunks. No
+secret is used.
+
+Search never downloads anything. For each search that requests `embedding`, the
+ranker checks that the model directory holds the five files with their pinned
+digests, so each search hashes the model files again. It then loads the local
+model without a hub call, embeds the query, embeds each candidate as its `title`,
+a blank line and its `text`, and gives each candidate the cosine of the two
+vectors. The ranker adds `scores.embedding` and does not change the hit order:
+`keyword` still orders the hits.
+
+When the model directory is missing or differs, the extra is absent, or an
+embedding is empty, a different length, not finite or all zero, the ranker is
+unavailable. The core adds exactly the notice `embedding_unavailable`, the status
+is INCOMPLETE and the command exits 2. The ranker also writes one line that starts
+with `counterpart-search: embedding_unavailable: ` and gives the reason to
+standard error, with no traceback. The keyword hits are still printed and carry
+`scores.keyword` only. The ranker never downloads, never calls `fetch` and never
+opens a network connection.
 
 ## Get
 
