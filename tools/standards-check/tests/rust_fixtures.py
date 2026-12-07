@@ -15,66 +15,78 @@ API_GUIDELINES: tuple[tuple[str, str], ...] = (
     ("naming-1", "Casing conforms to RFC 430"),
     ("naming-2", "Ad-hoc conversions follow `as_`, `to_`, `into_` conventions"),
     ("naming-3", "Getter names follow Rust convention"),
-    ("naming-4", "Methods on collections that produce collections follow guidelines"),
-    ("naming-5", "Iterators ease the implementation of foreign traits"),
-    ("naming-6", "Type safety dictates how to implement `Copy`"),
-    ("naming-7", "Feature gates are additive, and not the default"),
+    (
+        "naming-4",
+        "Methods on collections that produce iterators follow `iter`, `iter_mut`, `into_iter`",
+    ),
+    ("naming-5", "Iterator type names match the methods that produce them"),
+    ("naming-6", "Feature names are free of placeholder words"),
+    ("naming-7", "Names use a consistent word order"),
     ("interoperability-1", "Types eagerly implement common traits"),
     (
         "interoperability-2",
         "Conversions use the standard traits `From`, `AsRef`, `AsMut`",
     ),
     ("interoperability-3", "Collections implement `FromIterator` and `Extend`"),
-    ("interoperability-4", "Data structures implement `Serialize` and `Deserialize`"),
+    (
+        "interoperability-4",
+        "Data structures implement Serde's `Serialize`, `Deserialize`",
+    ),
     ("interoperability-5", "Types are `Send` and `Sync` where possible"),
     ("interoperability-6", "Error types are meaningful and well-behaved"),
     (
         "interoperability-7",
         "Binary number types provide `Hex`, `Octal`, `Binary` formatting",
     ),
-    ("interoperability-8", "Generic reader/writer types use `Read`/`Write`"),
+    (
+        "interoperability-8",
+        "Generic reader/writer functions take `R: Read` and `W: Write` by value",
+    ),
     ("macros-1", "Input syntax is evocative of the output"),
     ("macros-2", "Macros compose well with attributes"),
     ("macros-3", "Item macros work anywhere that items are allowed"),
     ("macros-4", "Item macros support visibility specifiers"),
     ("macros-5", "Type fragments are flexible"),
-    ("documentation-1", "Crate documentation includes detailed information"),
-    ("documentation-2", "Crate documentation has a landing page"),
-    ("documentation-3", "Examples are provided"),
+    ("documentation-1", "Crate level docs are thorough and include examples"),
+    ("documentation-2", "All items have a rustdoc example"),
+    ("documentation-3", "Examples use `?`, not `try!`, not `unwrap`"),
     (
         "documentation-4",
         "Function docs include error, panic, and safety considerations",
     ),
-    ("documentation-5", "Error conditions are documented"),
-    ("documentation-6", "Panic conditions are documented"),
-    ("documentation-7", "Documentation uses intra-doc links"),
-    ("documentation-8", "Implementation details are hidden"),
-    ("predictability-1", "Smart pointers implement `Deref` and `AsRef`"),
-    ("predictability-2", "Constructors are static, inherent methods"),
-    ("predictability-3", "Default is implemented when there is a sensible default"),
-    ("predictability-4", "Types are not surprising"),
-    ("predictability-5", "Methods take `self` by value only when they consume it"),
-    ("predictability-6", "Trait implementations are not surprising"),
-    ("predictability-7", "Methods do not have surprising side effects"),
-    ("flexibility-1", "Functions expose the minimum of their implementation"),
-    ("flexibility-2", "Callers control the choice of input and output types"),
-    ("flexibility-3", "Functions do not commit to a specific error type"),
-    ("flexibility-4", "Types are generic over their inputs"),
-    ("type-safety-1", "Newtypes provide type safety"),
-    ("type-safety-2", "Use `Option` and `Result` for absence and failure"),
-    ("type-safety-3", "Avoid lossy conversions"),
-    ("type-safety-4", "Validate inputs at the boundary"),
-    ("dependability-1", "Functions do not panic in normal operation"),
-    ("dependability-2", "Functions document their failure modes"),
-    ("dependability-3", "Results are not ignored"),
-    ("debuggability-1", "Public types implement `Debug`"),
-    ("debuggability-2", "Errors are printable and inspectable"),
-    ("future-proofing-1", "Types are extensible without breaking callers"),
-    ("future-proofing-2", "Enums are extensible without breaking callers"),
-    ("future-proofing-3", "Types are not exhaustively matchable"),
-    ("future-proofing-4", "The minimum supported Rust version is declared"),
-    ("necessities-1", "Unsafe code is justified"),
-    ("necessities-2", "Public items are documented"),
+    ("documentation-5", "Prose contains hyperlinks to relevant things"),
+    ("documentation-6", "Cargo.toml includes all common metadata"),
+    ("documentation-7", "Release notes document all significant changes"),
+    ("documentation-8", "Rustdoc does not show unhelpful implementation details"),
+    ("predictability-1", "Smart pointers do not add inherent methods"),
+    ("predictability-2", "Conversions live on the most specific type involved"),
+    ("predictability-3", "Functions with a clear receiver are methods"),
+    ("predictability-4", "Functions do not take out-parameters"),
+    ("predictability-5", "Operator overloads are unsurprising"),
+    ("predictability-6", "Only smart pointers implement `Deref` and `DerefMut`"),
+    ("predictability-7", "Constructors are static, inherent methods"),
+    ("flexibility-1", "Functions expose intermediate results to avoid duplicate work"),
+    ("flexibility-2", "Caller decides where to copy and place data"),
+    (
+        "flexibility-3",
+        "Functions minimize assumptions about parameters by using generics",
+    ),
+    ("flexibility-4", "Traits are object-safe if they may be useful as a trait object"),
+    ("type-safety-1", "Newtypes provide static distinctions"),
+    ("type-safety-2", "Arguments convey meaning through types, not `bool` or `Option`"),
+    ("type-safety-3", "Types for a set of flags are `bitflags`, not enums"),
+    ("type-safety-4", "Builders enable construction of complex values"),
+    ("dependability-1", "Functions validate their arguments"),
+    ("dependability-2", "Destructors never fail"),
+    ("dependability-3", "Destructors that may block have alternatives"),
+    ("debuggability-1", "All public types implement `Debug`"),
+    ("debuggability-2", "`Debug` representation is never empty"),
+    ("future-proofing-1", "Sealed traits protect against downstream implementations"),
+    ("future-proofing-2", "Structs have private fields"),
+    ("future-proofing-3", "Newtypes encapsulate implementation details"),
+    ("future-proofing-4", "Data structures do not duplicate derived trait bounds"),
+    ("necessities-1", "Public dependencies of a stable crate are stable"),
+    ("necessities-2", "Crate and its dependencies have a permissive license"),
 )
 
 CLIPPY_GROUPS: tuple[str, ...] = (
@@ -365,8 +377,7 @@ def render_workspace_lints(document: dict[str, object]) -> str:
                 level = as_text(entry.get("level"))
                 priority = entry.get("priority")
                 lines.append(
-                    f'{name} = {{ level = {json.dumps(level)}, '
-                    f"priority = {priority} }}"
+                    f"{name} = {{ level = {json.dumps(level)}, priority = {priority} }}"
                 )
         lines.append("")
     return "\n".join(lines)
@@ -379,7 +390,7 @@ def write_root_cargo(root: Path, table_text: str | None = None) -> None:
         root,
         "Cargo.toml",
         body.rstrip()
-        + "\n\n[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n"
+        + '\n\n[package]\nname = "fixture"\nversion = "0.1.0"\n'
         + 'edition = "2021"\n\n[lints]\nworkspace = true\n',
     )
 
@@ -426,9 +437,7 @@ def make_rust_document(rules: Sequence[dict[str, object]]) -> str:
     ]
     for rule in rules:
         items = [
-            item
-            for item in as_list(rule.get("enforcement"))
-            if isinstance(item, str)
+            item for item in as_list(rule.get("enforcement")) if isinstance(item, str)
         ]
         tokens = ", ".join(rust_tokens(items))
         lines.append(
@@ -491,9 +500,7 @@ def validate_rust_enforcement(
                 errors.append(f"home order regressed at rule {expected}: {home}")
             previous = index
         items = [
-            item
-            for item in as_list(rule.get("enforcement"))
-            if isinstance(item, str)
+            item for item in as_list(rule.get("enforcement")) if isinstance(item, str)
         ]
         if not items:
             errors.append(f"enforcement required for rule {expected}")
@@ -620,10 +627,10 @@ def validate_rust_coverage(
         if as_text(section.get("source")) == "clippy"
     }
     for group in clippy_groups:
-        section = by_group.get(group)
-        if section is None:
+        group_section = by_group.get(group)
+        if group_section is None:
             continue
-        disposition = as_text(section.get("disposition"))
+        disposition = as_text(group_section.get("disposition"))
         level = level_of(workspace_clippy.get(group))
         if group == "restriction":
             if disposition != "declined":
@@ -699,9 +706,7 @@ def validate_rust_config(
     return errors
 
 
-def validate_rust_document(
-    text: str, rules: Sequence[dict[str, object]]
-) -> list[str]:
+def validate_rust_document(text: str, rules: Sequence[dict[str, object]]) -> list[str]:
     """Return every Rust standards-document defect."""
     errors: list[str] = []
     lines = text.splitlines()
@@ -785,8 +790,7 @@ def validate_rust_document(
         )
         if example >= 0 and doesnot > example:
             fence = any(
-                line.strip().startswith("```rust")
-                for line in section[example:doesnot]
+                line.strip().startswith("```rust") for line in section[example:doesnot]
             )
             if not fence:
                 errors.append(f"missing rust fence for rule {number}")
@@ -832,9 +836,7 @@ def validate_rust_document(
             break
         number, tokens = quick[index]
         items = [
-            item
-            for item in as_list(rule.get("enforcement"))
-            if isinstance(item, str)
+            item for item in as_list(rule.get("enforcement")) if isinstance(item, str)
         ]
         if tokens != set(rust_tokens(items)):
             errors.append(f"tokens differ for rule {number}: {tokens}")

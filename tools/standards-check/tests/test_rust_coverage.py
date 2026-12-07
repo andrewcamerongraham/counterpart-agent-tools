@@ -3,7 +3,6 @@
 """The Rust coverage table covers every required item exactly once."""
 
 import tomllib
-from pathlib import Path
 
 import rust_fixtures as rf
 from standards_helpers import package_root, read_toml, tables
@@ -23,9 +22,11 @@ def test_rust_coverage_table_is_complete() -> None:
 
     sections = tables(read_toml(coverage_path), "section")
     rules = tables(read_toml(enforcement_path), "rule")
-    numbers = {
-        rule["number"] for rule in rules if isinstance(rule.get("number"), int)
-    }
+    numbers: set[int] = set()
+    for rule in rules:
+        number = rule.get("number")
+        if isinstance(number, int):
+            numbers.add(number)
     workspace = read_toml(workspace_path)
     lints = workspace["workspace"]
     assert isinstance(lints, dict)
@@ -110,13 +111,14 @@ def test_rust_coverage_table_is_complete() -> None:
     find(mutated, "api-guidelines", "naming-1")["rules"] = [999]
     assert any("unknown rule number: 999" in error for error in check(mutated))
 
-    mutated = [
-        section
-        for section in fresh()
-        if not (
-            isinstance(section.get("rules"), list) and 60 in section["rules"]
-        )
-    ]
+    def uses_rule(section: dict[str, object], number: int) -> bool:
+        rules_value = section.get("rules")
+        return isinstance(rules_value, list) and number in rules_value
+
+    mutated = []
+    for section in fresh():
+        if not uses_rule(section, 60):
+            mutated.append(section)
     assert any("rule in no table: 60" in error for error in check(mutated))
 
     mutated = fresh()
@@ -168,8 +170,7 @@ def test_rust_coverage_table_is_complete() -> None:
     section.pop("rules", None)
     section["reason"] = "A controlled decline."
     assert any(
-        "pedantic is enabled but not adopted" in error
-        for error in check(mutated)
+        "pedantic is enabled but not adopted" in error for error in check(mutated)
     )
 
     mutated = fresh()
