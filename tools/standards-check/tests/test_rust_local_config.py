@@ -11,53 +11,51 @@ from standards_helpers import prepare, repository, run, write
 
 
 @pytest.mark.parametrize(
-    ("path", "content"),
+    ("path", "content", "outcome"),
     [
-        ("a/clippy.toml", "# local\n"),
-        ("a/.clippy.toml", "# local\n"),
-        ("a/rustfmt.toml", "# local\n"),
-        ("a/.rustfmt.toml", "# local\n"),
+        ("a/clippy.toml", "# local\n", "fail"),
+        ("a/.clippy.toml", "# local\n", "fail"),
+        ("a/rustfmt.toml", "# local\n", "fail"),
+        ("a/.rustfmt.toml", "# local\n", "fail"),
         (
             ".cargo/config.toml",
             '[build]\nrustflags = ["-A", "warnings"]\n',
+            "fail",
         ),
         (
             "a/.cargo/config",
             '[target.x86_64-unknown-linux-gnu]\nrustflags = ["-A", "warnings"]\n',
+            "fail",
         ),
         (
             ".cargo/config.toml",
             '[build]\nrustdocflags = ["-A", "rustdoc::all"]\n',
+            "fail",
         ),
+        (".cargo/config.toml", "[net]\noffline = true\n", "pass"),
+        ("a/rustfmt.toml", "# local\n", "pass-ignored"),
     ],
 )
 def test_rust_nested_config_unlisted_fails(
-    tmp_path: Path, path: str, content: str
+    tmp_path: Path, path: str, content: str, outcome: str
 ) -> None:
     """Report each unlisted Rust config and accept a reasoned exception."""
     release = prepare_rust(tmp_path)
     result = run(tmp_path, "check")
     assert result.returncode == 0, result.stderr
 
+    if outcome == "pass-ignored":
+        write(tmp_path, ".gitignore", "a/rustfmt.toml\n")
     write(tmp_path, path, content)
     result = run(tmp_path, "check")
-    assert result.returncode == 1
-    assert result.stderr.splitlines() == [
-        f"standards-check: local lint or type config not in exceptions: {path}"
-    ]
+    if outcome == "fail":
+        assert result.returncode == 1
+        assert result.stderr.splitlines() == [
+            f"standards-check: local lint or type config not in exceptions: {path}"
+        ]
 
-    rust_pins(tmp_path, release, ["rust"], [(path, "A reasoned local difference.")])
-    result = run(tmp_path, "check")
-    assert result.returncode == 0, result.stderr
-
-
-def test_rust_ignored_and_unrelated_configs_pass(tmp_path: Path) -> None:
-    """Ignore a config that Git ignores and a config that sets no Rust flags."""
-    prepare_rust(tmp_path)
-    write(tmp_path, ".cargo/config.toml", "[net]\noffline = true\n")
-    write(tmp_path, ".gitignore", "a/rustfmt.toml\n")
-    write(tmp_path, "a/rustfmt.toml", "# local\n")
-    result = run(tmp_path, "check")
+        rust_pins(tmp_path, release, ["rust"], [(path, "A reasoned local difference.")])
+        result = run(tmp_path, "check")
     assert result.returncode == 0, result.stderr
 
 
