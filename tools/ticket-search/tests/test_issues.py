@@ -644,6 +644,75 @@ def test_corrupt_database_fetches_nothing(
     assert db.read_bytes() == damaged
 
 
+def test_undecodable_stored_issue_refetches(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from counterpart_ticket_search.cli import main
+
+    db = tmp_path / "undecodable.sqlite"
+    served_log = tmp_path / "served.jsonl"
+    arguments = [
+        "--db",
+        str(db),
+        "--repo",
+        _REPO,
+        "--served-log",
+        str(served_log),
+        "needle",
+    ]
+    first_listing = _FakeListing(
+        [
+            [
+                _listed(1, "2024-01-01T00:00:00Z"),
+                _listed(2, "2024-01-01T00:00:00Z"),
+            ]
+        ]
+    )
+    first_fetch = _FakeFetch({1: _issue(1, body="first"), 2: _issue(2, body="second")})
+    assert main(arguments, listing=first_listing, fetch=first_fetch) == 0
+    assert db.exists()
+    capsys.readouterr()
+    assert sorted(first_fetch.calls) == [1, 2]
+
+    with closing(sqlite3.connect(str(db))) as connection:
+        connection.execute(
+            "UPDATE passages SET title = CAST(x'ff' AS TEXT) "
+            "WHERE collection = ? AND id = ?",
+            (_COLLECTION, "1"),
+        )
+        connection.commit()
+
+    with pytest.raises(sqlite3.Error) as raised:
+        with closing(sqlite3.connect(str(db))) as connection:
+            connection.execute(
+                "SELECT title FROM passages WHERE collection = ? AND id = ?",
+                (_COLLECTION, "1"),
+            ).fetchone()
+    assert not hasattr(raised.value, "sqlite_errorcode")
+
+    second_listing = _FakeListing(
+        [
+            [
+                _listed(1, "2024-01-01T00:00:00Z"),
+                _listed(2, "2024-01-01T00:00:00Z"),
+            ]
+        ]
+    )
+    second_fetch = _FakeFetch(
+        {
+            1: _issue(1, body="first", title="Issue one fetched again"),
+            2: _issue(2, body="second"),
+        }
+    )
+    assert main(arguments, listing=second_listing, fetch=second_fetch) == 0
+    capsys.readouterr()
+    assert sorted(second_fetch.calls) == [1, 2]
+
+    found = _core_get(db, _COLLECTION, "1", tmp_path / "get.jsonl")
+    assert found.returncode == 0
+    assert _json_object(found)["title"] == "Issue one fetched again"
+
+
 def test_empty_or_tableless_database_refreshes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
