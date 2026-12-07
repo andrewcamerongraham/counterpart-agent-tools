@@ -1,0 +1,362 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[[rule]]
+number = 1
+title = "Casing conforms to RFC 430."
+home = "naming-1"
+enforcement = ["clippy non_camel_case_types", "clippy non_snake_case", "clippy non_upper_case_globals", "clippy upper_case_acronyms", "review: No tool decides whether an acronym reads as a word."]
+
+[[rule]]
+number = 2
+title = "Name conversions and getters by their Rust conventions."
+home = "naming-2"
+enforcement = ["clippy wrong_self_convention", "clippy must_use_candidate", "review: No tool knows whether a getter is cheap or whether a conversion consumes its input."]
+
+[[rule]]
+number = 3
+title = "Methods that build collections and iterators follow the collection conventions."
+home = "naming-4"
+enforcement = ["review: No tool decides whether a produced collection or iterator follows the collection conventions."]
+
+[[rule]]
+number = 4
+title = "Implement `Copy` only for types that are safe to copy."
+home = "naming-6"
+enforcement = ["clippy expl_impl_clone_on_copy", "review: No tool decides whether copying a value is cheap and free of observable state."]
+
+[[rule]]
+number = 5
+title = "Make feature gates additive and off by default."
+home = "naming-7"
+enforcement = ["review: No tool proves that a feature gate only adds capability and is off by default."]
+
+[[rule]]
+number = 6
+title = "Public types eagerly implement the common traits."
+home = "interoperability-1"
+enforcement = ["rustc missing_debug_implementations", "review: No tool proves that every common trait is correct for the type."]
+
+[[rule]]
+number = 7
+title = "Use the standard conversion and collection traits."
+home = "interoperability-2"
+enforcement = ["clippy from_over_into", "review: No tool proves that a conversion is total or that a collection is complete."]
+
+[[rule]]
+number = 8
+title = "Implement serde traits when serialization is part of the API."
+home = "interoperability-4"
+enforcement = ["review: No tool decides whether serialization belongs to the public API."]
+
+[[rule]]
+number = 9
+title = "Make public types `Send` and `Sync` where possible."
+home = "interoperability-5"
+enforcement = ["review: No tool proves that a type is safe to share across threads."]
+
+[[rule]]
+number = 10
+title = "Define a public error type with `Display`, `Error`, and `source`."
+home = "interoperability-6"
+enforcement = ["clippy result_large_err", "review: No tool proves that an error type carries its cause and explains the failure."]
+
+[[rule]]
+number = 11
+title = "Use the standard formatting and I/O traits for numbers and streams."
+home = "interoperability-7"
+enforcement = ["review: No tool proves that a binary number type implements every standard formatting trait."]
+
+[[rule]]
+number = 12
+title = "Follow the macro conventions for syntax, attributes, placement, visibility, and fragments."
+home = "macros-1"
+enforcement = ["review: No tool proves that a macro follows every macro convention."]
+
+[[rule]]
+number = 13
+title = "Document the crate and give it a landing page."
+home = "documentation-1"
+enforcement = ["rustc missing_docs", "rustdoc missing_crate_level_docs", "review: No tool judges whether crate documentation is complete and accurate."]
+
+[[rule]]
+number = 14
+title = "Provide examples for public items."
+home = "documentation-3"
+enforcement = ["review: No tool proves that every public item has a useful example."]
+
+[[rule]]
+number = 15
+title = "Document errors, panics, and safety contracts."
+home = "documentation-4"
+enforcement = ["clippy missing_errors_doc", "clippy missing_panics_doc", "clippy missing_safety_doc", "review: No tool proves that documented conditions are the true ones."]
+
+[[rule]]
+number = 16
+title = "Use intra-doc links."
+home = "documentation-7"
+enforcement = ["rustdoc broken_intra_doc_links", "review: No tool judges whether a link points to the most useful item."]
+
+[[rule]]
+number = 17
+title = "Keep release notes and hide implementation details."
+home = "documentation-8"
+enforcement = ["review: No tool decides what belongs in release notes or what must stay hidden."]
+
+[[rule]]
+number = 18
+title = "Smart pointers implement `Deref` and `AsRef`."
+home = "predictability-1"
+enforcement = ["review: No tool proves that a smart pointer implements the expected deref and reference traits."]
+
+[[rule]]
+number = 19
+title = "Use static inherent constructors and implement `Default` when sensible."
+home = "predictability-2"
+enforcement = ["clippy new_without_default", "review: No tool decides whether a constructor is inherent or whether a default value is sensible."]
+
+[[rule]]
+number = 20
+title = "Make types and trait implementations behave as users expect."
+home = "predictability-4"
+enforcement = ["review: No tool decides whether a type or trait implementation surprises its user."]
+
+[[rule]]
+number = 21
+title = "Expose the minimum and let callers choose types."
+home = "flexibility-1"
+enforcement = ["review: No tool proves that a signature exposes the minimum of its implementation."]
+
+[[rule]]
+number = 22
+title = "Use newtypes to make values distinct."
+home = "type-safety-1"
+enforcement = ["review: No tool decides whether two values of the same primitive need distinct types."]
+
+[[rule]]
+number = 23
+title = "Use `Option` and `Result` for absence and failure."
+home = "type-safety-2"
+enforcement = ["review: No tool chooses between absence, failure, and a sentinel value."]
+
+[[rule]]
+number = 24
+title = "Avoid lossy `as` casts."
+home = "type-safety-3"
+enforcement = ["clippy cast_possible_truncation", "clippy cast_sign_loss", "clippy cast_possible_wrap", "review: No tool proves that a conversion preserves every value."]
+
+[[rule]]
+number = 25
+title = "Reject invalid values at construction."
+home = "type-safety-4"
+enforcement = ["review: No tool proves that every construction path rejects an invalid value."]
+
+[[rule]]
+number = 26
+title = "Do not panic in non-test code."
+home = "dependability-1"
+enforcement = ["clippy unwrap_used", "clippy expect_used", "clippy panic", "clippy indexing_slicing", "clippy-config allow-unwrap-in-tests", "clippy-config allow-expect-in-tests", "review: No tool proves that every recoverable failure is reported instead of panicking."]
+
+[[rule]]
+number = 27
+title = "Use results and `#[must_use]` instead of ignoring them."
+home = "dependability-2"
+enforcement = ["rustc unused_must_use", "clippy must_use_candidate", "review: No tool proves that a result carries the attribute it needs."]
+
+[[rule]]
+number = 28
+title = "Validate at the boundary and keep failures visible."
+home = "dependability-3"
+enforcement = ["review: No tool proves that every boundary validates its input and reports failure."]
+
+[[rule]]
+number = 29
+title = "Implement `Debug` for public types."
+home = "debuggability-1"
+enforcement = ["rustc missing_debug_implementations", "review: No tool proves that a `Debug` output is useful."]
+
+[[rule]]
+number = 30
+title = "Make errors printable and inspectable."
+home = "debuggability-2"
+enforcement = ["review: No tool proves that an error explains itself to a reader."]
+
+[[rule]]
+number = 31
+title = "Keep a public type or enum extensible without breaking callers."
+home = "future-proofing-1"
+enforcement = ["review: No tool decides which public types and traits may grow."]
+
+[[rule]]
+number = 32
+title = "Make a growable public type non-exhaustive."
+home = "future-proofing-3"
+enforcement = ["review: No tool proves that a public type will never gain a variant or a field."]
+
+[[rule]]
+number = 33
+title = "Declare the edition and minimum supported Rust version."
+home = "future-proofing-4"
+enforcement = ["rustfmt edition", "review: No tool proves that the declared minimum supported Rust version compiles the crate."]
+
+[[rule]]
+number = 34
+title = "Justify every `unsafe` block and lint suppression with an `#[expect]` reason."
+home = "necessities-1"
+enforcement = ["rustc unsafe_code", "clippy allow_attributes", "clippy allow_attributes_without_reason", "review: No tool judges whether a suppression reason is true."]
+
+[[rule]]
+number = 35
+title = "Document every public item."
+home = "necessities-2"
+enforcement = ["rustc missing_docs", "review: No tool judges whether a public item's documentation states its contract."]
+
+[[rule]]
+number = 36
+title = "Resolve every correctness lint before merging."
+home = "correctness"
+enforcement = ["clippy eq_op", "review: No tool proves that a construct is correct in every case."]
+
+[[rule]]
+number = 37
+title = "Review every suspicious lint finding."
+home = "suspicious"
+enforcement = ["clippy mut_mut", "review: No tool decides whether a suspicious construct is intended."]
+
+[[rule]]
+number = 38
+title = "Format Rust source with rustfmt."
+home = "style"
+enforcement = ["formatter", "rustfmt max_width", "rustfmt newline_style", "rustfmt reorder_imports", "review: No tool decides where a line should break or how a statement should be shaped."]
+
+[[rule]]
+number = 39
+title = "Keep functions short and simple."
+home = "complexity"
+enforcement = ["clippy-config too-many-lines-threshold", "review: No tool proves that a function is easy to read or that its condition parts are named."]
+
+[[rule]]
+number = 40
+title = "Borrow inputs instead of cloning them."
+home = "perf"
+enforcement = ["clippy needless_pass_by_value", "clippy ptr_arg", "review: No tool proves that an ownership choice is necessary."]
+
+[[rule]]
+number = 41
+title = "Expose only the API the crate promises."
+home = "pedantic"
+enforcement = ["review: No tool decides which items belong in the public API."]
+
+[[rule]]
+number = 42
+title = "Inherit the workspace lint table in every crate."
+home = "pedantic"
+enforcement = ["standards-check pins", "standards-check shared-files", "standards-check workspace-lints", "review: No tool proves that a crate's own lint configuration matches the shared table."]
+
+[[rule]]
+number = 43
+title = "Do not glob-import names."
+home = "pedantic"
+enforcement = ["clippy wildcard_imports", "review: No tool proves that every imported name is used deliberately."]
+
+[[rule]]
+number = 44
+title = "Do not mutate module-level state."
+home = "pedantic"
+enforcement = ["rustc static_mut_refs", "review: No tool proves that a shared static is never mutated concurrently."]
+
+[[rule]]
+number = 45
+title = "Use iterator adapters and the container's own operations."
+home = "pedantic"
+enforcement = ["review: No tool proves that an iterator chain is clearer than the loop it replaces."]
+
+[[rule]]
+number = 46
+title = "Cache a computed value with `OnceLock` or `OnceCell`."
+home = "pedantic"
+enforcement = ["review: No tool proves that a computed value is fixed for the process or the thread."]
+
+[[rule]]
+number = 47
+title = "Test truthiness directly."
+home = "pedantic"
+enforcement = ["clippy bool_comparison", "clippy len_zero", "review: No tool proves that a truth test is the one the reader expects."]
+
+[[rule]]
+number = 48
+title = "Prefer generics and trait bounds to `dyn Any`."
+home = "pedantic"
+enforcement = ["review: No tool proves that a trait bound cannot replace `dyn Any`."]
+
+[[rule]]
+number = 49
+title = "Use an enum for a closed set."
+home = "pedantic"
+enforcement = ["review: No tool proves that a set of values is closed."]
+
+[[rule]]
+number = 50
+title = "Bundle related options in a struct or builder."
+home = "pedantic"
+enforcement = ["review: No tool identifies related options or proves that a struct names them."]
+
+[[rule]]
+number = 51
+title = "Do not leave commented-out code."
+home = "pedantic"
+enforcement = ["review: No tool decides whether a comment is a deliberate note or disabled code."]
+
+[[rule]]
+number = 52
+title = "Format arguments inline and log through a facade."
+home = "pedantic"
+enforcement = ["clippy uninlined_format_args", "review: No tool proves that a message belongs in a log rather than in the program output."]
+
+[[rule]]
+number = 53
+title = "Release resources with `Drop` or an explicit close."
+home = "pedantic"
+enforcement = ["review: No tool proves that a resource is released on every path."]
+
+[[rule]]
+number = 54
+title = "Mark a TODO with a GitHub issue URL."
+home = "pedantic"
+enforcement = ["review: No tool proves that a TODO still has an owner and a live link."]
+
+[[rule]]
+number = 55
+title = "Name type parameters by convention."
+home = "pedantic"
+enforcement = ["review: No tool checks that a type parameter name describes its kind."]
+
+[[rule]]
+number = 56
+title = "Match exhaustively without a wildcard that hides a variant."
+home = "pedantic"
+enforcement = ["review: No tool proves that a wildcard arm will not hide a new variant."]
+
+[[rule]]
+number = 57
+title = "Derive the standard traits before reaching for a crate."
+home = "pedantic"
+enforcement = ["review: No tool proves that a third-party derive crate is necessary."]
+
+[[rule]]
+number = 58
+title = "Declare fields in the type definition."
+home = "pedantic"
+enforcement = ["review: No tool checks that every field is declared before a method assigns it."]
+
+[[rule]]
+number = 59
+title = "Avoid runtime patching and other power features."
+home = "pedantic"
+enforcement = ["review: No tool proves that a runtime patch is necessary or that its upstream reference is live."]
+
+[[rule]]
+number = 60
+title = "Use trait bounds instead of type names."
+home = "pedantic"
+enforcement = ["review: No tool proves that a type test can be replaced by a trait bound."]
