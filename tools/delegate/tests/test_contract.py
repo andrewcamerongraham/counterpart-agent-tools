@@ -26,6 +26,9 @@ from typing import IO, cast
 
 import pytest
 
+from counterpart_delegate.core import run as run_turn
+from counterpart_delegate.domain import RunRequest, RunStatus
+
 RUN_KEYS = {
     "adapter",
     "requested_model",
@@ -1307,3 +1310,153 @@ time.sleep(60)
         assert _wait_not_alive(pids)
     finally:
         _kill_pids(_read_pids(pids_path))
+
+
+def _contains(value: object, needle: str) -> bool:
+    if isinstance(value, str):
+        return needle in value
+    if isinstance(value, dict):
+        return any(
+            _contains(item, needle)
+            for item in cast("dict[str, object]", value).values()
+        )
+    if isinstance(value, list):
+        return any(_contains(item, needle) for item in cast("list[object]", value))
+    return False
+
+
+def _claude_request(
+    tmp_path: Path,
+    prompt: Path,
+    bin_dir: Path,
+    environment: Mapping[str, str],
+) -> RunRequest:
+    return RunRequest(
+        adapter="claude",
+        mode=None,
+        prompt=b"",
+        prompt_path=prompt,
+        cwd=tmp_path,
+        out_dir=tmp_path / "out",
+        timeout_seconds=5,
+        max_output_bytes=1024 * 1024,
+        requested_model=None,
+        requested_effort=None,
+        depth=0,
+        environment=environment,
+    )
+
+
+def test_escaped_secret_redacted(tmp_path: Path) -> None:
+    secret = 'quote"back\\slash\ttab'
+    prompt = _prompt(tmp_path, "escaped secret prompt")
+    bin_dir = tmp_path / "bin"
+    _write_fake(
+        bin_dir,
+        "claude",
+        """import json, os, sys
+value = os.environ["ANTHROPIC_API_KEY"]
+sys.stdout.write(json.dumps({"type": "system", "subtype": "init", "model": value}) + "\\n")
+sys.stdout.flush()
+sys.stderr.write(value + "\\n")
+sys.stderr.flush()
+sys.stdout.write(json.dumps({"type": "result", "result": "done"}) + "\\n")
+sys.stdout.flush()
+""",
+    )
+    request = _claude_request(
+        tmp_path,
+        prompt,
+        bin_dir,
+        {
+            "PATH": str(bin_dir),
+            "HOME": str(tmp_path),
+            "ANTHROPIC_API_KEY": secret,
+        },
+    )
+    record = run_turn(request)
+    assert record.status == RunStatus.ok
+    escaped = json.dumps(secret)[1:-1]
+    record_text = _text(tmp_path / "out" / "run.json")
+    assert record_text.find(secret) == -1
+    assert record_text.find(escaped) == -1
+    parsed_record = cast("dict[str, object]", _read_json(tmp_path / "out" / "run.json"))
+    assert parsed_record["served_model"] == "<redacted>"
+    assert not _contains(parsed_record, secret)
+    events_text = _text(tmp_path / "out" / "events.jsonl")
+    assert "<redacted>" in events_text
+    for line in events_text.splitlines():
+        assert line.find(secret) == -1
+        assert line.find(escaped) == -1
+        assert not _contains(json.loads(line), secret)
+    assert secret not in _text(tmp_path / "out" / "stderr.log")
+
+
+def test_claude_environment_from_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "process-key")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/process-dir")
+    config_dir = tmp_path / "claude-config"
+    config_dir.mkdir()
+    prompt = _prompt(tmp_path, "environment prompt")
+    record_path = tmp_path / "child-environment.json"
+    bin_dir = tmp_path / "bin"
+    _write_fake(
+        bin_dir,
+        "claude",
+        f"""import json, os, sys
+with open({str(record_path)!r}, "w", encoding="utf-8") as handle:
+    json.dump(dict(os.environ), handle)
+sys.stdout.write(json.dumps({{"type": "result", "result": "done"}}) + "\\n")
+sys.stdout.flush()
+""",
+    )
+    request = _claude_request(
+        tmp_path,
+        prompt,
+        bin_dir,
+        {
+            "PATH": str(bin_dir),
+            "HOME": str(tmp_path),
+            "ANTHROPIC_API_KEY": "request-key",
+            "CLAUDE_CONFIG_DIR": str(config_dir),
+        },
+    )
+    first = run_turn(request)
+    assert first.status == RunStatus.ok
+    first_child = cast("dict[str, object]", _read_json(record_path))
+    assert first_child["ANTHROPIC_API_KEY"] == "request-key"
+    assert first_child["CLAUDE_CONFIG_DIR"] == str(config_dir)
+
+    second_record_path = tmp_path / "second-environment.json"
+    second_bin = tmp_path / "second-bin"
+    _write_fake(
+        second_bin,
+        "claude",
+        f"""import json, os, sys
+with open({str(second_record_path)!r}, "w", encoding="utf-8") as handle:
+    json.dump(dict(os.environ), handle)
+sys.stdout.write(json.dumps({{"type": "result", "result": "done"}}) + "\\n")
+sys.stdout.flush()
+""",
+    )
+    second = RunRequest(
+        adapter="claude",
+        mode=None,
+        prompt=b"",
+        prompt_path=prompt,
+        cwd=tmp_path,
+        out_dir=tmp_path / "second-out",
+        timeout_seconds=5,
+        max_output_bytes=1024 * 1024,
+        requested_model=None,
+        requested_effort=None,
+        depth=0,
+        environment={"PATH": str(second_bin), "HOME": str(tmp_path)},
+    )
+    second_run = run_turn(second)
+    assert second_run.status == RunStatus.ok
+    second_child = cast("dict[str, object]", _read_json(second_record_path))
+    assert "ANTHROPIC_API_KEY" not in second_child
+    assert "CLAUDE_CONFIG_DIR" not in second_child

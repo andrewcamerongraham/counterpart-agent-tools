@@ -37,6 +37,7 @@ class HttpResponse:
     status: int
     headers: Mapping[str, str]
     body: bytes
+    truncated: bool = False
 
 
 def _remaining(deadline: Deadline) -> float:
@@ -59,7 +60,7 @@ def _connect(
     remaining = _remaining(deadline)
     if remaining <= 0:
         raise TimeoutError
-    return socket.create_connection((host, port), timeout=min(remaining, 0.2))
+    return socket.create_connection((host, port), timeout=remaining)
 
 
 def _send_all(
@@ -131,12 +132,18 @@ def _read_to_eof(
     first: bytes,
     deadline: Deadline,
     cancelled: Callable[[], bool],
-) -> bytes:
+    limit: int | None,
+) -> tuple[bytes, bool]:
     buffer = bytearray(first)
     while True:
-        chunk = _recv(sock, 65536, deadline, cancelled)
+        if limit is not None and len(buffer) > limit:
+            return bytes(buffer[:limit]), True
+        want = 65536
+        if limit is not None:
+            want = min(want, limit - len(buffer) + 1)
+        chunk = _recv(sock, want, deadline, cancelled)
         if not chunk:
-            return bytes(buffer)
+            return bytes(buffer), False
         buffer.extend(chunk)
 
 
@@ -149,6 +156,7 @@ def request(
     deadline: Deadline,
     cancelled: Callable[[], bool],
     body: bytes | None = None,
+    limit: int | None = None,
 ) -> HttpResponse:
     """Send one bounded HTTP request and read its response."""
     sock = _connect(host, port, deadline, cancelled)
@@ -167,18 +175,39 @@ def request(
         _send_all(sock, head + (body or b""), deadline, cancelled)
         status, headers, rest = _read_headers(sock, deadline, cancelled)
         length_text = headers.get("content-length")
+        truncated = False
         if length_text is not None:
             length = int(length_text)
             received = bytearray(rest)
-            while len(received) < length:
-                chunk = _recv(sock, length - len(received), deadline, cancelled)
+            if limit is not None and len(received) > limit:
+                truncated = True
+                del received[limit:]
+            while not truncated and len(received) < length:
+                want = length - len(received)
+                if limit is not None:
+                    space = limit - len(received)
+                    if space <= 0:
+                        truncated = True
+                        break
+                    want = min(want, space)
+                chunk = _recv(sock, want, deadline, cancelled)
                 if not chunk:
                     break
                 received.extend(chunk)
-            response_body = bytes(received[:length])
+                if limit is not None and len(received) > limit:
+                    truncated = True
+                    del received[limit:]
+            response_body = bytes(received) if truncated else bytes(received[:length])
         else:
-            response_body = _read_to_eof(sock, rest, deadline, cancelled)
-        return HttpResponse(status=status, headers=headers, body=response_body)
+            response_body, truncated = _read_to_eof(
+                sock, rest, deadline, cancelled, limit
+            )
+        return HttpResponse(
+            status=status,
+            headers=headers,
+            body=response_body,
+            truncated=truncated,
+        )
     finally:
         sock.close()
 
@@ -200,19 +229,22 @@ class ServeTransport:
     def open(self, deadline: Deadline, cancelled: Callable[[], bool]) -> None:
         """Open GET /api/event and read its response headers."""
         sock = _connect(self._host, self._port, deadline, cancelled)
-        lines = [
-            "GET /api/event HTTP/1.1",
-            f"Host: {self._host}:{self._port}",
-            f"Authorization: {_basic(self._password)}",
-            "Connection: keep-alive",
-            "Accept: text/event-stream",
-        ]
-        head = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
-        _send_all(sock, head, deadline, cancelled)
-        status, _headers, rest = _read_headers(sock, deadline, cancelled)
-        if status != 200:
+        try:
+            lines = [
+                "GET /api/event HTTP/1.1",
+                f"Host: {self._host}:{self._port}",
+                f"Authorization: {_basic(self._password)}",
+                "Connection: keep-alive",
+                "Accept: text/event-stream",
+            ]
+            head = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
+            _send_all(sock, head, deadline, cancelled)
+            status, _headers, rest = _read_headers(sock, deadline, cancelled)
+            if status != 200:
+                raise OSError(f"event stream returned status {status}")
+        except BaseException:
             sock.close()
-            raise OSError(f"event stream returned status {status}")
+            raise
         self._socket = sock
         self._buffer.extend(rest)
         self._uncounted += len(rest)
@@ -277,7 +309,9 @@ class ServeTransport:
             return TransportRead(
                 events=(), bytes_read=received, truncated=True, done=False
             )
-        events, terminal, extra = self._parse(deadline, cancelled)
+        events, terminal, extra, fetch_truncated = self._parse(
+            deadline, cancelled, max_bytes - received
+        )
         received += extra
         if terminal:
             self._terminal = True
@@ -285,7 +319,7 @@ class ServeTransport:
         return TransportRead(
             events=tuple(events),
             bytes_read=received,
-            truncated=received > max_bytes,
+            truncated=received > max_bytes or fetch_truncated,
             done=terminal,
             ended=self._closed and not terminal,
         )
@@ -297,8 +331,11 @@ class ServeTransport:
             self._socket = None
 
     def _parse(
-        self, deadline: Deadline, cancelled: Callable[[], bool]
-    ) -> tuple[list[RawEvent], bool, int]:
+        self,
+        deadline: Deadline,
+        cancelled: Callable[[], bool],
+        remaining: int,
+    ) -> tuple[list[RawEvent], bool, int, bool]:
         events: list[RawEvent] = []
         extra = 0
         while True:
@@ -331,16 +368,19 @@ class ServeTransport:
                 RawEvent(source=EventSource.event_stream, line=None, data=payload)
             )
             if payload.get("type") in _TERMINAL:
-                extra = self._fetch_message(events, deadline, cancelled)
-                return events, True, extra
-        return events, False, extra
+                extra, fetch_truncated = self._fetch_message(
+                    events, deadline, cancelled, remaining
+                )
+                return events, True, extra, fetch_truncated
+        return events, False, extra, False
 
     def _fetch_message(
         self,
         events: list[RawEvent],
         deadline: Deadline,
         cancelled: Callable[[], bool],
-    ) -> int:
+        limit: int,
+    ) -> tuple[int, bool]:
         path = f"/api/session/{self._session_id}/message"
         try:
             response = request(
@@ -351,19 +391,20 @@ class ServeTransport:
                 self._password,
                 deadline,
                 cancelled,
+                limit=limit,
             )
         except InterruptedError:
             raise
         except OSError:
             if _remaining(deadline) <= 0:
                 raise TimeoutError from None
-            return 0
+            return 0, False
         if response.status != 200:
-            return len(response.body)
+            return len(response.body), response.truncated
         try:
             decoded: object = json.loads(response.body.decode("utf-8"))
         except UnicodeDecodeError, json.JSONDecodeError:
-            return len(response.body)
+            return len(response.body), response.truncated
         if isinstance(decoded, dict):
             events.append(
                 RawEvent(
@@ -372,4 +413,4 @@ class ServeTransport:
                     data=cast("dict[str, object]", decoded),
                 )
             )
-        return len(response.body)
+        return len(response.body), response.truncated
