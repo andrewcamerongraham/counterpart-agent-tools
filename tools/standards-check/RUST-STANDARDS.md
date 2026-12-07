@@ -127,7 +127,7 @@ impl Config {
 **Example.**
 
 ```rust
-impl Inventory {
+impl Catalog {
     pub fn iter(&self) -> impl Iterator<Item = &Item> { self.items.iter() }
     pub fn into_iter(self) -> impl Iterator<Item = Item> { self.items.into_iter() }
 }
@@ -388,7 +388,7 @@ pub fn load() {}
 
 **Does not apply.** This rule does not apply to a private item whose documentation no reader sees.
 
-**Sources.** https://rust-lang.github.io/api-guidelines/documentation.html; https://doc.rust-lang.org/rustdoc/write-documentation/linking-to-items-within-documentation.html
+**Sources.** https://rust-lang.github.io/api-guidelines/documentation.html; https://doc.rust-lang.org/rustdoc/write-documentation/linking-to-items-by-name.html
 
 ### Rule 17: List the common metadata and toolchain versions in `Cargo.toml`.
 
@@ -932,7 +932,7 @@ fn answer() -> i32 {
 
 **Does not apply.** This rule does not apply to a code block that a macro expands and rustfmt cannot format.
 
-**Sources.** https://doc.rust-lang.org/rustfmt/; https://github.com/rust-lang/rustfmt/blob/master/Configurations.md
+**Sources.** https://rust-lang.github.io/rustfmt/; https://github.com/rust-lang/rustfmt/blob/master/Configurations.md
 
 ### Rule 45: Keep functions short and simple.
 

@@ -219,7 +219,7 @@ def workspace_lints_errors(root: Path, exceptions: frozenset[str]) -> list[str]:
     )
     try:
         root_data = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
-    except (FileNotFoundError, tomllib.TOMLDecodeError):
+    except FileNotFoundError, tomllib.TOMLDecodeError:
         root_data = None
     shipped_workspace: object = shipped.get("workspace")
     expected: object = (
