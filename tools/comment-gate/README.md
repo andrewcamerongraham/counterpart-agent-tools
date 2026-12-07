@@ -68,10 +68,11 @@ paths and `--base`.
   notice.
 - In Rust, a `///` doc comment directly before an item, or before that item's
   attributes, when the item's visibility is exactly `pub`.
-- In Python, `# type: ignore[<codes>] — <reason>` or
+- In Python, `# type: ignore[<codes>]  # <reason>` or
   `# noqa: <codes> — <reason>`. `<codes>` is one or more comma-separated codes.
-  The separator is a space, an em dash (U+2014) and a space. `<reason>` is not
-  blank. A bare form without that reason fails.
+  The type-ignore separator is two spaces, `#` and one space; a type-ignore with
+  an em dash fails. The noqa separator is a space, an em dash (U+2014) and a
+  space. `<reason>` is not blank. A bare form without that reason fails.
 - In any of the four languages, a comment whose text contains a GitHub issue URL
   (`https://github.com/<owner>/<repo>/issues/<number>`) or an RFC URL
   (`https://www.rfc-editor.org/rfc/rfc<number>` or
