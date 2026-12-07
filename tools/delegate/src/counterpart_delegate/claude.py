@@ -3,7 +3,6 @@
 """The Claude adapter for the delegate core."""
 
 import json
-import os
 import signal
 from collections.abc import Callable, Mapping
 from typing import cast
@@ -28,7 +27,6 @@ __all__ = ["ClaudeAdapter"]
 
 _PRINT = LaunchMode.claude_print
 _STREAM = LaunchMode.claude_stream_json
-_ALLOWLIST = ("ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR")
 
 
 class ClaudeAdapter:
@@ -112,17 +110,12 @@ class ClaudeAdapter:
     def build_environment(
         self, base: Mapping[str, str], state: object | None
     ) -> dict[str, str]:
-        """Add the Claude allowlist names to the core allowlist."""
-        environment = dict(base)
-        for name in _ALLOWLIST:
-            value = os.environ.get(name)
-            if value is not None:
-                environment[name] = value
-        return environment
+        """Return the core allowlist unchanged."""
+        return dict(base)
 
     def environment_names(self) -> tuple[str, ...]:
         """Return the allowlisted names the core copies from the request."""
-        return ("ANTHROPIC_API_KEY",)
+        return ("ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR")
 
     def start_run(self, request: RunRequest) -> object | None:
         """Return None: the Claude modes keep no per-run adapter state."""
