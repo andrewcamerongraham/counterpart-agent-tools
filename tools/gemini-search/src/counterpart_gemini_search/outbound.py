@@ -256,6 +256,8 @@ def _connection(
     port: int | None,
     timeout: float,
 ) -> http.client.HTTPConnection:
+    if ":" in host:
+        host = f"[{host}]"
     if scheme == "https":
         return http.client.HTTPSConnection(host, port, timeout=timeout)
     return http.client.HTTPConnection(host, port, timeout=timeout)
@@ -492,15 +494,21 @@ def _page_url_allowed(
             except OSError:
                 return True
             address = ipaddress.IPv4Address(packed)
-        return not (
-            address.is_loopback
-            or address.is_private
-            or address.is_link_local
-            or address.is_unspecified
-        )
+        return _address_allowed(address)
     if scheme == "http" and allowed is not None:
         return host == allowed[0] and port == allowed[1]
     return False
+
+
+def _address_allowed(
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> bool:
+    """Return whether an IP literal is global and not special-purpose."""
+    if not address.is_global or address.is_multicast or address.is_reserved:
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.is_site_local:
+        return False
+    return True
 
 
 def _fetch_once(
