@@ -12,9 +12,11 @@ the claims. See the declaring site's test-double record.
 
 import importlib.metadata
 import json
+import sqlite3
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
+from contextlib import closing
 from pathlib import Path
 from typing import cast
 
@@ -86,6 +88,12 @@ def _ingest_other(db: Path, collection: str, record: dict[str, object]) -> None:
     _write_feed(feed, [_header("snapshot", collection, "other-scope"), record])
     result = _core("--db", str(db), "ingest", str(feed))
     assert result.returncode == 0, result.stderr
+
+
+def _create_unrelated_table(path: Path) -> None:
+    with closing(sqlite3.connect(str(path))) as connection:
+        connection.execute("CREATE TABLE unrelated (x INTEGER)")
+        connection.commit()
 
 
 def _core_get(
@@ -542,6 +550,87 @@ def test_refresh_fetches_only_new_or_changed(
     )
     capsys.readouterr()
     assert again_fetch.calls == [2]
+
+
+def test_unreadable_database_fetches_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from counterpart_ticket_search.cli import main
+
+    db = tmp_path / "damaged.sqlite"
+    db.write_bytes(b"not a database\n")
+    before = db.read_bytes()
+    listing = _FakeListing(
+        [
+            [
+                _listed(1, "2024-01-01T00:00:00Z"),
+                _listed(2, "2024-01-01T00:00:00Z"),
+            ]
+        ]
+    )
+    fetch = _FakeFetch({1: _issue(1), 2: _issue(2)})
+    exit_code = main(
+        [
+            "--db",
+            str(db),
+            "--repo",
+            _REPO,
+            "--served-log",
+            str(tmp_path / "served.jsonl"),
+            "needle",
+        ],
+        listing=listing,
+        fetch=fetch,
+    )
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert captured.out == ""
+    assert captured.err.startswith("counterpart-ticket-search: ")
+    assert len(captured.err.splitlines()) == 1
+    assert fetch.calls == []
+    assert db.read_bytes() == before
+
+
+def test_empty_or_tableless_database_refreshes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from counterpart_ticket_search.cli import main
+
+    empty_db = tmp_path / "empty.sqlite"
+    empty_db.touch()
+    unrelated_db = tmp_path / "unrelated.sqlite"
+    _create_unrelated_table(unrelated_db)
+    for db in (empty_db, unrelated_db):
+        listing = _FakeListing(
+            [
+                [
+                    _listed(1, "2024-01-01T00:00:00Z"),
+                    _listed(2, "2024-01-01T00:00:00Z"),
+                ]
+            ]
+        )
+        fetch = _FakeFetch(
+            {1: _issue(1, body="needle one"), 2: _issue(2, body="needle two")}
+        )
+        exit_code = main(
+            [
+                "--db",
+                str(db),
+                "--repo",
+                _REPO,
+                "--served-log",
+                str(tmp_path / f"{db.stem}-served.jsonl"),
+                "needle",
+            ],
+            listing=listing,
+            fetch=fetch,
+        )
+        capsys.readouterr()
+        assert exit_code == 0
+        assert fetch.calls == [1, 2]
+        found = _core_get(db, _COLLECTION, "1", tmp_path / f"{db.stem}-get.jsonl")
+        assert found.returncode == 0
+        assert _json_object(found)["id"] == "1"
 
 
 def test_wrapper_matches_core_search(
