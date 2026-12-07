@@ -558,6 +558,126 @@ def test_page_fetch_refuses_local_host_forms(
         assert len(calls) == 1
 
 
+def test_page_fetch_ipv6_and_non_global_hosts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Connect to an IPv6 literal and refuse every non-global address.
+
+    Accepted test-double: a recorder replaces ``socket.create_connection``,
+    records its address and raises ``OSError`` so the real fetch path runs
+    without network access. See the declaring site's test-double record.
+    """
+    from counterpart_gemini_search.outbound import DEFAULT_ENDPOINT, fetch_page
+
+    calls: list[tuple[str, int]] = []
+
+    def record(
+        address: tuple[str, int],
+        *args: object,
+        **kwargs: object,
+    ) -> socket.socket:
+        calls.append(address)
+        raise OSError("network access is disabled in this test")
+
+    monkeypatch.setattr(socket, "create_connection", record)
+
+    fetch_page(
+        "https://[2606:4700:4700::1111]/",
+        endpoint=DEFAULT_ENDPOINT,
+        timeout=1.0,
+    )
+    assert calls == [("2606:4700:4700::1111", 443)]
+
+    calls.clear()
+    fetch_page(
+        "https://[2606:4700:4700::1111]:8443/",
+        endpoint=DEFAULT_ENDPOINT,
+        timeout=1.0,
+    )
+    assert calls == [("2606:4700:4700::1111", 8443)]
+
+    refused = [
+        "https://100.64.0.1/",
+        "https://100.64.0.2/",
+        "https://100.127.255.254/",
+        "https://100.64.1/",
+        "https://[::ffff:100.64.0.1]:443/",
+        "https://224.0.0.1/",
+        "https://239.255.255.250/",
+        "https://[ff02::1]/",
+        "https://[ff0e::1]:443/",
+        "https://[fec0::1]/",
+        "https://[::127.0.0.1]:443/",
+        "https://[64:ff9b::a00:1]/",
+        "https://[64:ff9b::808:808]:443/",
+    ]
+    for url in refused:
+        calls.clear()
+        assert fetch_page(url, endpoint=DEFAULT_ENDPOINT, timeout=1.0) is None
+        assert calls == []
+
+    for url in ("https://93.184.215.14/", "https://example.com/"):
+        calls.clear()
+        fetch_page(url, endpoint=DEFAULT_ENDPOINT, timeout=1.0)
+        assert len(calls) == 1
+
+
+def test_ipv6_connection_default_ports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Connect each shared caller to an IPv6 literal on its default port.
+
+    Accepted test-double: a recorder replaces ``socket.create_connection``,
+    records its address and raises ``OSError`` so the real fetch, redirect and
+    search paths run without network access. See the declaring site's
+    test-double record.
+    """
+    from counterpart_credentials import Credential
+    from counterpart_gemini_search.domain import SearchFailure
+    from counterpart_gemini_search.outbound import (
+        fetch_page,
+        resolve_redirect,
+        search,
+    )
+
+    calls: list[tuple[str, int]] = []
+
+    def record(
+        address: tuple[str, int],
+        *args: object,
+        **kwargs: object,
+    ) -> socket.socket:
+        calls.append(address)
+        raise OSError("network access is disabled in this test")
+
+    monkeypatch.setattr(socket, "create_connection", record)
+
+    fetch_page("http://[::1]/", endpoint="http://[::1]", timeout=1.0)
+    assert calls == [("::1", 80)]
+
+    calls.clear()
+    assert (
+        resolve_redirect(
+            "https://[2001:db8::1]/r",
+            redirect_host="2001:db8::1",
+            timeout=1.0,
+        )
+        == "https://[2001:db8::1]/r"
+    )
+    assert calls == [("2001:db8::1", 443)]
+
+    calls.clear()
+    with pytest.raises(SearchFailure):
+        search(
+            "What is the latest release?",
+            model="gemini-3.8-flash",
+            key=Credential("fake-key"),
+            endpoint="http://[::1]",
+            timeout=1.0,
+        )
+    assert calls == [("::1", 80)]
+
+
 def test_version(tmp_path: Path) -> None:
     try:
         version = importlib.metadata.version("counterpart-gemini-search")

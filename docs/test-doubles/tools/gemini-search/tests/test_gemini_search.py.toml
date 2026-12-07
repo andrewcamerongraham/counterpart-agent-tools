@@ -21,7 +21,7 @@ real = "The real redirect resolution sends one HEAD request and reads its status
 reason = "Offline proof needs no Google redirect service; the real Google redirector is outside the claim"
 
 [[substitution]]
-replaced = "socket.create_connection for an https page fetch"
+replaced = "socket.create_connection for an https or http page fetch, a redirect HEAD request and a search request"
 by = "A pytest monkeypatch recorder that records each address and raises OSError"
-real = "The real fetch_page, _page_url_allowed, _fetch_once and HTTPConnection construction run; the recorder stops each connection attempt before any address lookup"
+real = "The real fetch_page, _page_url_allowed, _fetch_once, resolve_redirect, _send and HTTPConnection construction run; the recorder stops each connection attempt before any address lookup"
 reason = "Offline proof needs no network; the recorder shows whether each host reaches a connection attempt or is refused first"
