@@ -347,6 +347,8 @@ def validate_enforcement(
                     errors.append(f"blank review reason for rule {expected}")
                 if position != len(items) - 1:
                     errors.append(f"review item is not last for rule {expected}")
+    if not any("ruff PIE796" in items_of(rule) for rule in rules):
+        errors.append("required enforcement item missing: ruff PIE796")
     return errors
 
 

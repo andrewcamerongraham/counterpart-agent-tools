@@ -5,6 +5,7 @@
 import configparser
 import json
 import re
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -183,6 +184,17 @@ def test_enforcement_mapping_matches_shipped_config(tmp_path: Path) -> None:
 
     rules = tables(read_toml(enforcement_path), "rule")
     assert validate_enforcement(rules) == []
+
+    without_enum_check = tables(
+        tomllib.loads(
+            '[[rule]]\nnumber = 1\ntitle = "Closed values"\n'
+            'home = "221-type-annotated-code"\nenforcement = ["ruff E501"]\n'
+        ),
+        "rule",
+    )
+    assert validate_enforcement(without_enum_check) == [
+        "required enforcement item missing: ruff PIE796"
+    ]
 
     documented = documented_codes(tmp_path)
     enabled = enabled_codes(ruff_path, tmp_path)
