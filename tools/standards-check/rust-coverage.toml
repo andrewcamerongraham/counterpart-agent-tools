@@ -1,0 +1,716 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[[section]]
+source = "api-guidelines"
+id = "naming-1"
+title = "Casing conforms to RFC 430"
+disposition = "adopted"
+rules = [1]
+
+[[section]]
+source = "api-guidelines"
+id = "naming-2"
+title = "Ad-hoc conversions follow `as_`, `to_`, `into_` conventions"
+disposition = "adopted"
+rules = [2]
+
+[[section]]
+source = "api-guidelines"
+id = "naming-3"
+title = "Getter names follow Rust convention"
+disposition = "adopted"
+rules = [2]
+
+[[section]]
+source = "api-guidelines"
+id = "naming-4"
+title = "Methods on collections that produce collections follow guidelines"
+disposition = "adopted"
+rules = [3]
+
+[[section]]
+source = "api-guidelines"
+id = "naming-5"
+title = "Iterators ease the implementation of foreign traits"
+disposition = "adopted"
+rules = [3]
+
+[[section]]
+source = "api-guidelines"
+id = "naming-6"
+title = "Type safety dictates how to implement `Copy`"
+disposition = "adopted"
+rules = [4]
+
+[[section]]
+source = "api-guidelines"
+id = "naming-7"
+title = "Feature gates are additive, and not the default"
+disposition = "adopted"
+rules = [5]
+
+[[section]]
+source = "api-guidelines"
+id = "interoperability-1"
+title = "Types eagerly implement common traits"
+disposition = "adopted"
+rules = [6]
+
+[[section]]
+source = "api-guidelines"
+id = "interoperability-2"
+title = "Conversions use the standard traits `From`, `AsRef`, `AsMut`"
+disposition = "adopted"
+rules = [7]
+
+[[section]]
+source = "api-guidelines"
+id = "interoperability-3"
+title = "Collections implement `FromIterator` and `Extend`"
+disposition = "adopted"
+rules = [7]
+
+[[section]]
+source = "api-guidelines"
+id = "interoperability-4"
+title = "Data structures implement `Serialize` and `Deserialize`"
+disposition = "adopted"
+rules = [8]
+
+[[section]]
+source = "api-guidelines"
+id = "interoperability-5"
+title = "Types are `Send` and `Sync` where possible"
+disposition = "adopted"
+rules = [9]
+
+[[section]]
+source = "api-guidelines"
+id = "interoperability-6"
+title = "Error types are meaningful and well-behaved"
+disposition = "adopted"
+rules = [10]
+
+[[section]]
+source = "api-guidelines"
+id = "interoperability-7"
+title = "Binary number types provide `Hex`, `Octal`, `Binary` formatting"
+disposition = "adopted"
+rules = [11]
+
+[[section]]
+source = "api-guidelines"
+id = "interoperability-8"
+title = "Generic reader/writer types use `Read`/`Write`"
+disposition = "adopted"
+rules = [11]
+
+[[section]]
+source = "api-guidelines"
+id = "macros-1"
+title = "Input syntax is evocative of the output"
+disposition = "adopted"
+rules = [12]
+
+[[section]]
+source = "api-guidelines"
+id = "macros-2"
+title = "Macros compose well with attributes"
+disposition = "adopted"
+rules = [12]
+
+[[section]]
+source = "api-guidelines"
+id = "macros-3"
+title = "Item macros work anywhere that items are allowed"
+disposition = "adopted"
+rules = [12]
+
+[[section]]
+source = "api-guidelines"
+id = "macros-4"
+title = "Item macros support visibility specifiers"
+disposition = "adopted"
+rules = [12]
+
+[[section]]
+source = "api-guidelines"
+id = "macros-5"
+title = "Type fragments are flexible"
+disposition = "adopted"
+rules = [12]
+
+[[section]]
+source = "api-guidelines"
+id = "documentation-1"
+title = "Crate documentation includes detailed information"
+disposition = "adopted"
+rules = [13]
+
+[[section]]
+source = "api-guidelines"
+id = "documentation-2"
+title = "Crate documentation has a landing page"
+disposition = "adopted"
+rules = [13]
+
+[[section]]
+source = "api-guidelines"
+id = "documentation-3"
+title = "Examples are provided"
+disposition = "adopted"
+rules = [14]
+
+[[section]]
+source = "api-guidelines"
+id = "documentation-4"
+title = "Function docs include error, panic, and safety considerations"
+disposition = "adopted"
+rules = [15]
+
+[[section]]
+source = "api-guidelines"
+id = "documentation-5"
+title = "Error conditions are documented"
+disposition = "adopted"
+rules = [15]
+
+[[section]]
+source = "api-guidelines"
+id = "documentation-6"
+title = "Panic conditions are documented"
+disposition = "adopted"
+rules = [15]
+
+[[section]]
+source = "api-guidelines"
+id = "documentation-7"
+title = "Documentation uses intra-doc links"
+disposition = "adopted"
+rules = [16]
+
+[[section]]
+source = "api-guidelines"
+id = "documentation-8"
+title = "Implementation details are hidden"
+disposition = "adopted"
+rules = [17]
+
+[[section]]
+source = "api-guidelines"
+id = "predictability-1"
+title = "Smart pointers implement `Deref` and `AsRef`"
+disposition = "adopted"
+rules = [18]
+
+[[section]]
+source = "api-guidelines"
+id = "predictability-2"
+title = "Constructors are static, inherent methods"
+disposition = "adopted"
+rules = [19]
+
+[[section]]
+source = "api-guidelines"
+id = "predictability-3"
+title = "Default is implemented when there is a sensible default"
+disposition = "adopted"
+rules = [19]
+
+[[section]]
+source = "api-guidelines"
+id = "predictability-4"
+title = "Types are not surprising"
+disposition = "adopted"
+rules = [20]
+
+[[section]]
+source = "api-guidelines"
+id = "predictability-5"
+title = "Methods take `self` by value only when they consume it"
+disposition = "adopted"
+rules = [20]
+
+[[section]]
+source = "api-guidelines"
+id = "predictability-6"
+title = "Trait implementations are not surprising"
+disposition = "adopted"
+rules = [20]
+
+[[section]]
+source = "api-guidelines"
+id = "predictability-7"
+title = "Methods do not have surprising side effects"
+disposition = "adopted"
+rules = [20]
+
+[[section]]
+source = "api-guidelines"
+id = "flexibility-1"
+title = "Functions expose the minimum of their implementation"
+disposition = "adopted"
+rules = [21]
+
+[[section]]
+source = "api-guidelines"
+id = "flexibility-2"
+title = "Callers control the choice of input and output types"
+disposition = "adopted"
+rules = [21]
+
+[[section]]
+source = "api-guidelines"
+id = "flexibility-3"
+title = "Functions do not commit to a specific error type"
+disposition = "adopted"
+rules = [21]
+
+[[section]]
+source = "api-guidelines"
+id = "flexibility-4"
+title = "Types are generic over their inputs"
+disposition = "adopted"
+rules = [21]
+
+[[section]]
+source = "api-guidelines"
+id = "type-safety-1"
+title = "Newtypes provide type safety"
+disposition = "adopted"
+rules = [22]
+
+[[section]]
+source = "api-guidelines"
+id = "type-safety-2"
+title = "Use `Option` and `Result` for absence and failure"
+disposition = "adopted"
+rules = [23]
+
+[[section]]
+source = "api-guidelines"
+id = "type-safety-3"
+title = "Avoid lossy conversions"
+disposition = "adopted"
+rules = [24]
+
+[[section]]
+source = "api-guidelines"
+id = "type-safety-4"
+title = "Validate inputs at the boundary"
+disposition = "adopted"
+rules = [25]
+
+[[section]]
+source = "api-guidelines"
+id = "dependability-1"
+title = "Functions do not panic in normal operation"
+disposition = "adopted"
+rules = [26]
+
+[[section]]
+source = "api-guidelines"
+id = "dependability-2"
+title = "Functions document their failure modes"
+disposition = "adopted"
+rules = [27]
+
+[[section]]
+source = "api-guidelines"
+id = "dependability-3"
+title = "Results are not ignored"
+disposition = "adopted"
+rules = [28]
+
+[[section]]
+source = "api-guidelines"
+id = "debuggability-1"
+title = "Public types implement `Debug`"
+disposition = "adopted"
+rules = [29]
+
+[[section]]
+source = "api-guidelines"
+id = "debuggability-2"
+title = "Errors are printable and inspectable"
+disposition = "adopted"
+rules = [30]
+
+[[section]]
+source = "api-guidelines"
+id = "future-proofing-1"
+title = "Types are extensible without breaking callers"
+disposition = "adopted"
+rules = [31]
+
+[[section]]
+source = "api-guidelines"
+id = "future-proofing-2"
+title = "Enums are extensible without breaking callers"
+disposition = "adopted"
+rules = [31]
+
+[[section]]
+source = "api-guidelines"
+id = "future-proofing-3"
+title = "Types are not exhaustively matchable"
+disposition = "adopted"
+rules = [32]
+
+[[section]]
+source = "api-guidelines"
+id = "future-proofing-4"
+title = "The minimum supported Rust version is declared"
+disposition = "adopted"
+rules = [33]
+
+[[section]]
+source = "api-guidelines"
+id = "necessities-1"
+title = "Unsafe code is justified"
+disposition = "adopted"
+rules = [34]
+
+[[section]]
+source = "api-guidelines"
+id = "necessities-2"
+title = "Public items are documented"
+disposition = "adopted"
+rules = [35]
+
+[[section]]
+source = "clippy"
+id = "correctness"
+disposition = "adopted"
+rules = [36]
+
+[[section]]
+source = "clippy"
+id = "suspicious"
+disposition = "adopted"
+rules = [37]
+
+[[section]]
+source = "clippy"
+id = "style"
+disposition = "adopted"
+rules = [38]
+
+[[section]]
+source = "clippy"
+id = "complexity"
+disposition = "adopted"
+rules = [39]
+
+[[section]]
+source = "clippy"
+id = "perf"
+disposition = "adopted"
+rules = [40]
+
+[[section]]
+source = "clippy"
+id = "pedantic"
+disposition = "adopted"
+rules = [41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60]
+
+[[section]]
+source = "clippy"
+id = "nursery"
+disposition = "declined"
+reason = "The nursery group is unstable and changes between releases, so the release does not enable it."
+
+[[section]]
+source = "clippy"
+id = "cargo"
+disposition = "declined"
+reason = "The cargo group reports manifest style that a workspace table cannot make uniform for every crate."
+
+[[section]]
+source = "clippy"
+id = "restriction"
+disposition = "declined"
+reason = "The clippy documentation advises against enabling the restriction group as a whole; single restriction lints are enabled instead."
+
+[[section]]
+source = "python"
+id = "Pin one standards release and its enforcement mapping."
+disposition = "adopted"
+rules = [42]
+
+[[section]]
+source = "python"
+id = "Suppress one diagnostic with a reason, never a correctness or safety finding."
+disposition = "adopted"
+rules = [34, 36]
+
+[[section]]
+source = "python"
+id = "Use absolute imports and no wildcards."
+disposition = "adopted"
+rules = [43]
+
+[[section]]
+source = "python"
+id = "Raise a specific exception and chain its cause."
+disposition = "adopted"
+rules = [10]
+
+[[section]]
+source = "python"
+id = "Catch only what you can handle."
+disposition = "adopted"
+rules = [10, 27]
+
+[[section]]
+source = "python"
+id = "Validate values at the boundary and keep failures visible."
+disposition = "adopted"
+rules = [25, 28]
+
+[[section]]
+source = "python"
+id = "Keep the try body to the operation that can fail."
+disposition = "declined"
+reason = "Rust has no try block; the question mark operator marks each fallible call by itself."
+
+[[section]]
+source = "python"
+id = "Do not mutate module-level state."
+disposition = "adopted"
+rules = [44]
+
+[[section]]
+source = "python"
+id = "Use a comprehension for a simple transform."
+disposition = "adopted"
+rules = [45]
+
+[[section]]
+source = "python"
+id = "Use the container's own operations and literal syntax."
+disposition = "adopted"
+rules = [45]
+
+[[section]]
+source = "python"
+id = "Use def for a named function."
+disposition = "declined"
+reason = "A closure bound with let is idiomatic Rust and keeps its capture, so a rule against it has no problem to prevent."
+
+[[section]]
+source = "python"
+id = "Use a conditional expression, not an and-or chain."
+disposition = "declined"
+reason = "Rust && and || accept only bool, so the and-or idiom cannot exist and if is already an expression."
+
+[[section]]
+source = "python"
+id = "Never use a mutable default."
+disposition = "declined"
+reason = "Rust has no default argument values, so a mutable default cannot occur."
+
+[[section]]
+source = "python"
+id = "Use a property for attribute access without side effects."
+disposition = "adopted"
+rules = [2, 46]
+
+[[section]]
+source = "python"
+id = "Declare instance attributes before other methods assign them."
+disposition = "adopted"
+rules = [58]
+
+[[section]]
+source = "python"
+id = "Test truthiness directly."
+disposition = "adopted"
+rules = [47]
+
+[[section]]
+source = "python"
+id = "Do not shadow an outer or built-in name."
+disposition = "declined"
+reason = "Shadowing with let is idiomatic Rust and each binding is type checked; clippy keeps its shadowing lints in restriction."
+
+[[section]]
+source = "python"
+id = "Use caching and abstract decorators deliberately."
+disposition = "declined"
+reason = "Rust has no decorators; derived traits are covered by the dataclasses rule."
+
+[[section]]
+source = "python"
+id = "Avoid power features and justify unavoidable patches."
+disposition = "adopted"
+rules = [59]
+
+[[section]]
+source = "python"
+id = "Do not import annotations from __future__."
+disposition = "declined"
+reason = "Rust has no future import; the edition is covered by the edition and minimum version rule."
+
+[[section]]
+source = "python"
+id = "Declare a type alias with the type statement."
+disposition = "declined"
+reason = "Rust has one type-alias syntax, so a rule to prefer it has no alternative to reject."
+
+[[section]]
+source = "python"
+id = "Prefer object to Any, and use Any only at an untyped boundary."
+disposition = "adopted"
+rules = [48]
+
+[[section]]
+source = "python"
+id = "Annotate every function with abstract parameters and concrete returns."
+disposition = "adopted"
+rules = [21, 40]
+
+[[section]]
+source = "python"
+id = "Choose absence deliberately and do not launder a type."
+disposition = "adopted"
+rules = [23, 24]
+
+[[section]]
+source = "python"
+id = "Use isinstance rather than type names or direct type comparisons."
+disposition = "adopted"
+rules = [60]
+
+[[section]]
+source = "python"
+id = "Annotate a narrowing predicate with TypeIs."
+disposition = "declined"
+reason = "The Rust compiler never narrows a value after a bool test; a case extraction returns Option or Result, or the caller uses a pattern."
+
+[[section]]
+source = "python"
+id = "Give a closed or correlated set a closed type."
+disposition = "adopted"
+rules = [22, 49]
+
+[[section]]
+source = "python"
+id = "Bundle related options in a typed record."
+disposition = "adopted"
+rules = [50]
+
+[[section]]
+source = "python"
+id = "Do not join statements with a semicolon."
+disposition = "adopted"
+rules = [38]
+
+[[section]]
+source = "python"
+id = "Keep lines within 88 characters."
+disposition = "adopted"
+rules = [38]
+
+[[section]]
+source = "python"
+id = "Remove parentheses that add no grouping."
+disposition = "adopted"
+rules = [38]
+
+[[section]]
+source = "python"
+id = "Run a script file as a program."
+disposition = "declined"
+reason = "A Rust program is a compiled binary, not a script file with a mode."
+
+[[section]]
+source = "python"
+id = "Write a docstring for every public object."
+disposition = "adopted"
+rules = [13, 15, 35]
+
+[[section]]
+source = "python"
+id = "Do not leave commented-out code."
+disposition = "adopted"
+rules = [51]
+
+[[section]]
+source = "python"
+id = "Build a message with an f-string and log through a module logger."
+disposition = "adopted"
+rules = [52]
+
+[[section]]
+source = "python"
+id = "Close a resource with a context manager."
+disposition = "adopted"
+rules = [53]
+
+[[section]]
+source = "python"
+id = "Mark a TODO with a link, not an individual."
+disposition = "adopted"
+rules = [54]
+
+[[section]]
+source = "python"
+id = "Put imports at the top and let the sorter order them."
+disposition = "adopted"
+rules = [38]
+
+[[section]]
+source = "python"
+id = "Write one statement per line and return early."
+disposition = "adopted"
+rules = [38, 39]
+
+[[section]]
+source = "python"
+id = "Follow the naming conventions and name constants."
+disposition = "adopted"
+rules = [1, 2]
+
+[[section]]
+source = "python"
+id = "Guard the program entry point."
+disposition = "declined"
+reason = "Only a binary has fn main, and a use declaration runs no code."
+
+[[section]]
+source = "python"
+id = "Keep functions short, simple and shallow."
+disposition = "adopted"
+rules = [39]
+
+[[section]]
+source = "python"
+id = "Use modern annotation syntax and name type variables by convention."
+disposition = "adopted"
+rules = [55]
+
+[[section]]
+source = "python"
+id = "Import a type under TYPE_CHECKING only when unavoidable, and install stubs for an untyped package."
+disposition = "declined"
+reason = "Rust has no TYPE_CHECKING guard and no stub files."
+
+[[section]]
+source = "python"
+id = "Make a match over a union exhaustive."
+disposition = "adopted"
+rules = [56]
+
+[[section]]
+source = "python"
+id = "Use dataclasses unless attrs features are needed, and give mutable fields a factory."
+disposition = "adopted"
+rules = [57]
+
+[[section]]
+source = "python"
+id = "Reject invalid input when constructing an object."
+disposition = "adopted"
+rules = [25]
