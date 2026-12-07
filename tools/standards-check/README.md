@@ -107,6 +107,10 @@ The file has one `[[section]]` table for each covered section. Each table has:
 
 Each of the 38 Google anchor ids has exactly one table.
 
+### `RUST-STANDARDS.md`
+
+The file starts with the SPDX header lines and a `# Rust standards` title. It has a `## Quick reference` table with the columns `Rule`, `In one line` and `Enforced by`, then one section for each of the 11 API Guidelines chapters in order, then `## Lint groups`. Each rule is a `### Rule <N>: <title>` heading followed by `**Rule.**`, `**Why.**`, `**Example.**` with a ```` ```rust ```` fence, `**Does not apply.**` and `**Sources.**`. The sources are `https://` URLs separated by `; `.
+
 ### `rust-enforcement.toml`
 
 The file has one `[[rule]]` table for each Rust rule, in rule order. Each table has `number`, `title`, `home` and a nonempty `enforcement` array. `home` is an API Guidelines item id or a clippy group. An item has one of these forms:
