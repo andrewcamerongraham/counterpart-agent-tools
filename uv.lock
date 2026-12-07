@@ -9,8 +9,31 @@ resolution-markers = [
 [manifest]
 members = [
     "counterpart-agent-tools",
+    "counterpart-comment-gate",
     "counterpart-credentials",
     "counterpart-standards-check",
+]
+
+[[package]]
+name = "ast-grep-py"
+version = "0.51.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d1/9c/4f488e38f990efc777371914c8a723dd43f6caa3c696e7ec0cdce55d885e/ast_grep_py-0.51.3.tar.gz", hash = "sha256:3cb69eaef05739cff7e220a4c630cb2872ef201fc8413bce702f3be670e827e9", size = 171401, upload-time = "2026-11-16T04:15:00.324Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/40/17/da2a5f80a33e0e7533d7a3598bf065b022f89cb0797a98928f41c2e7e8bf/ast_grep_py-0.51.3-cp314-cp314-macosx_10_12_x86_64.whl", hash = "sha256:337e5b6295be7e5410f807fdca4b1a2a584c7e1c4f41da3572ed9f784ff27dae", size = 5668302, upload-time = "2026-11-16T04:14:38.769Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/4b/40a20f9d0482d4cfa36b75a28e630ee93497e531f79cfac564da302df4d9/ast_grep_py-0.51.3-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:caa20c2e195f44dbac314f19a9c30afa51365195b2923e12d16c7a5764b3f964", size = 5833656, upload-time = "2026-11-16T04:14:40.154Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/d7/ff54384e88db3141697d8e92bba402610feac8dc74a071290a47ce43894c/ast_grep_py-0.51.3-cp314-cp314-manylinux_2_28_aarch64.whl", hash = "sha256:97be76ff662889194e664172b93cd988d016daa7d8911a3b9104f557e4308fb3", size = 5655407, upload-time = "2026-11-16T04:14:41.671Z" },
+    { url = "https://files.pythonhosted.org/packages/9d/10/83699fb788bf7373a7e8a350bfbafdafe5fe7650310981c8714fbc87734a/ast_grep_py-0.51.3-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:d037607eb25387ff3a5aa78836ac0a0a108ec5689acc2f38ebff009ba16a76c4", size = 5773032, upload-time = "2026-11-16T04:14:43.16Z" },
+    { url = "https://files.pythonhosted.org/packages/96/f3/14c2f70ab9e49510abf3e05642db3d2887e5273d2b84674880c04cbe7469/ast_grep_py-0.51.3-cp314-cp314-win32.whl", hash = "sha256:79f39d0e56f7e54b851e0d08ab3a5e77c4d915cacb1e6de2f9c85a9f7240dc4d", size = 5385667, upload-time = "2026-11-16T04:14:45.084Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/9e/c43e068a7572bcc0c1e1a413e35a74c6d5fdc85d45872bab262bad49ff3e/ast_grep_py-0.51.3-cp314-cp314-win_amd64.whl", hash = "sha256:da349ece68019bb9ae469707f9f035367a4aa436563c9ddae2b1520db9384e90", size = 5539411, upload-time = "2026-11-16T04:14:46.68Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/85/2b56b00d9a4764eb582dd1857808fe34a5349287ec55f67b9825e633056d/ast_grep_py-0.51.3-cp315-cp315-macosx_10_12_x86_64.whl", hash = "sha256:6cd57f4306f2cfe4b0cbb7f3d20c82cbd286b27d8d8611d5b6bb8ef225d4a0db", size = 5668546, upload-time = "2026-11-16T04:14:48.439Z" },
+    { url = "https://files.pythonhosted.org/packages/72/51/c94e60e30fe998d483be137d9f03e2b3ad4ea8e80124bd9e17eee7fdbee3/ast_grep_py-0.51.3-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:3f75b48f21ee538238e17a26e82f2f1e7aed016fa1c2c3a0f870c9a43d12decd", size = 5833991, upload-time = "2026-11-16T04:14:49.951Z" },
+    { url = "https://files.pythonhosted.org/packages/b9/24/839d284081d61fdbfb712e25d7b0fcc41e1d82336dff6d484b266a8aea23/ast_grep_py-0.51.3-cp315-cp315-manylinux_2_28_aarch64.whl", hash = "sha256:f2db58e6fc10f5952fea5d8f3227cef0dcc56e7ce6098a7dff6982e6c9cc5669", size = 5655639, upload-time = "2026-11-16T04:14:51.434Z" },
+    { url = "https://files.pythonhosted.org/packages/9f/5e/a6a5de8cf4d007b164ca0d9caa799e149253e08526586d6947fc6078eec4/ast_grep_py-0.51.3-cp315-cp315-manylinux_2_28_x86_64.whl", hash = "sha256:49b3e251cb2779d46e043ba30d65a4c8f5646b4eed905fdc161431ac1cd8bcce", size = 5773267, upload-time = "2026-11-16T04:14:52.935Z" },
+    { url = "https://files.pythonhosted.org/packages/00/05/08d86daf97a6738e07ed5bfa0f6fd97a9b50cc43a87ffff72a48cb3852ee/ast_grep_py-0.51.3-cp315-cp315-win32.whl", hash = "sha256:b0010caf1cfb43423a5147804173f4aa2ab2a4a889fa18fe52c249673dc2ef6c", size = 5385724, upload-time = "2026-11-16T04:14:54.284Z" },
+    { url = "https://files.pythonhosted.org/packages/bd/21/f97d46bd9019e138632808f8534fedef1159c2d0af5ce35b03c1f852592e/ast_grep_py-0.51.3-cp315-cp315-win_amd64.whl", hash = "sha256:1a68d633d902e49f8f683756a97cbf20355542a01482868a9724d604593d8382", size = 5543909, upload-time = "2026-11-16T04:14:55.81Z" },
+    { url = "https://files.pythonhosted.org/packages/29/dc/7ec7fa53a05ee8c85a7864f0c6a6e9d83df7733360b5d58ad48961b601c4/ast_grep_py-0.51.3-cp315-cp315t-macosx_10_12_x86_64.whl", hash = "sha256:423e8257a78aadaf22df02cc77c4db731a00018e7aa43e7ba4968f851078ad99", size = 5671512, upload-time = "2026-11-16T04:14:57.288Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/a5/295b95680386a7a963373ac93ce63914bb4ce069ffcce915b654f49172b7/ast_grep_py-0.51.3-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:6076da762679a0783cda315b028d542bcec27fc9189e6016ccb117a242073593", size = 5835029, upload-time = "2026-11-16T04:14:58.947Z" },
 ]
 
 [[package]]
@@ -102,6 +125,7 @@ source = { virtual = "." }
 
 [package.dev-dependencies]
 dev = [
+    { name = "counterpart-comment-gate" },
     { name = "counterpart-credentials" },
     { name = "counterpart-standards-check" },
     { name = "mypy" },
@@ -114,6 +138,7 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "counterpart-comment-gate", editable = "tools/comment-gate" },
     { name = "counterpart-credentials", editable = "tools/credentials" },
     { name = "counterpart-standards-check", editable = "tools/standards-check" },
     { name = "mypy", specifier = ">=2.4.1" },
@@ -121,6 +146,17 @@ dev = [
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.17.6" },
 ]
+
+[[package]]
+name = "counterpart-comment-gate"
+version = "0.0.0"
+source = { editable = "tools/comment-gate" }
+dependencies = [
+    { name = "ast-grep-py" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "ast-grep-py", specifier = "==0.51.3" }]
 
 [[package]]
 name = "counterpart-credentials"
