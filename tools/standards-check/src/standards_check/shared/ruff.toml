@@ -1,0 +1,103 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+target-version = "py314"
+line-length = 88
+
+[lint]
+select = [
+    "ANN",
+    "PGH003",
+    "PGH004",
+    "TID",
+    "F",
+    "A001",
+    "A002",
+    "ANN001",
+    "ANN201",
+    "B006",
+    "B019",
+    "B024",
+    "B027",
+    "B904",
+    "BLE001",
+    "C408",
+    "C901",
+    "D100",
+    "D101",
+    "D102",
+    "D103",
+    "D104",
+    "D105",
+    "D107",
+    "D200",
+    "D205",
+    "D400",
+    "D401",
+    "D415",
+    "D417",
+    "E402",
+    "E501",
+    "E701",
+    "E702",
+    "E711",
+    "E712",
+    "E713",
+    "E714",
+    "E721",
+    "E722",
+    "E731",
+    "ERA001",
+    "EXE001",
+    "EXE002",
+    "F403",
+    "G004",
+    "I001",
+    "N801",
+    "N802",
+    "N803",
+    "N818",
+    "N999",
+    "PERF401",
+    "PIE796",
+    "PLC0206",
+    "PLC0415",
+    "PLC1802",
+    "PLR0206",
+    "PLR0915",
+    "PLR2004",
+    "PLW0603",
+    "RET505",
+    "RUF008",
+    "RUF012",
+    "RUF100",
+    "S101",
+    "SIM115",
+    "SIM118",
+    "T201",
+    "TD003",
+    "TID251",
+    "TID252",
+    "TRY002",
+    "TRY300",
+    "UP006",
+    "UP007",
+    "UP032",
+    "UP034",
+    "UP035",
+    "UP040",
+    "UP045",
+]
+ignore = ["ANN401"]
+
+[lint.per-file-ignores]
+"tests/**" = ["S101"]
+"**/tests/**" = ["S101"]
+"**/test_*.py" = ["S101"]
+"**/conftest.py" = ["S101"]
+
+[lint.pydocstyle]
+convention = "google"
+
+[lint.flake8-tidy-imports.banned-api]
+"__future__.annotations".msg = "Do not use `from __future__ import annotations`; Python 3.14 evaluates annotations lazily."
