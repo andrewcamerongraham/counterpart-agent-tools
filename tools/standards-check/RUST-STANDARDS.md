@@ -25,7 +25,7 @@ These are the shared Rust standards for the operator's repositories. A repositor
 | 14 | Document errors, panics, and safety contracts. | missing_errors_doc, missing_panics_doc, missing_safety_doc, review |
 | 15 | Justify every `unsafe` block with an `#[expect]` reason. | allow_attributes, allow_attributes_without_reason, review, unsafe_code |
 | 16 | Use intra-doc links, hyperlinks, and US English spelling. | broken_intra_doc_links, review |
-| 17 | List the common metadata and toolchain versions in `Cargo.toml`. | edition, review |
+| 17 | List the common metadata and toolchain versions in `Cargo.toml`. | cargo_common_metadata, review |
 | 18 | Keep release notes and hide implementation details. | review |
 | 19 | Only smart pointers implement `Deref` and `DerefMut`, and add no inherent methods. | review |
 | 20 | Put a conversion on the most specific type involved. | review |
@@ -52,7 +52,7 @@ These are the shared Rust standards for the operator's repositories. A repositor
 | 41 | Keep the crate and its dependencies under a permissive license. | review |
 | 42 | Resolve every correctness lint before merging. | eq_op, review |
 | 43 | Review every suspicious lint finding. | mut_mut, review |
-| 44 | Format Rust source with rustfmt. | max_width, newline_style, reorder_imports, review, rustfmt |
+| 44 | Format Rust source with rustfmt and remove redundant parentheses. | max_width, newline_style, reorder_imports, review, rustfmt, unused_parens |
 | 45 | Keep functions short and simple. | review, too-many-lines-threshold |
 | 46 | Borrow inputs instead of cloning them. | needless_pass_by_value, ptr_arg, review |
 | 47 | Use results and `#[must_use]` instead of ignoring them. | must_use_candidate, review, unused_must_use |
@@ -76,7 +76,7 @@ These are the shared Rust standards for the operator's repositories. A repositor
 | 65 | Derive the standard traits before reaching for a crate. | review |
 | 66 | Declare fields in the type definition. | review |
 | 67 | Avoid runtime patching and other power features. | review |
-| 68 | Do not panic in non-test code. | allow-expect-in-tests, allow-unwrap-in-tests, expect_used, indexing_slicing, panic, review, unwrap_used |
+| 68 | Do not panic in non-test code. | allow-expect-in-tests, allow-indexing-slicing-in-tests, allow-panic-in-tests, allow-unwrap-in-tests, expect_used, indexing_slicing, panic, review, todo, unimplemented, unwrap_used |
 
 ## Naming
 
@@ -399,8 +399,8 @@ pub fn load() {}
 **Example.**
 
 ```rust
-const EDITION: &str = env!("CARGO_PKG_EDITION");
-const RUST_VERSION: &str = env!("CARGO_PKG_RUST_VERSION");
+const NAME: &str = env!("CARGO_PKG_NAME");
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 ```
 
 **Does not apply.** This rule does not apply to a crate that a workspace manifest describes in full.
@@ -896,7 +896,7 @@ fn compare(left: i32, right: i32) -> bool {
 }
 ```
 
-**Does not apply.** This rule does not apply to generated code that the crate does not hand-write.
+**Does not apply.** This rule applies to generated code too: change the generator, and never suppress a correctness finding.
 
 **Sources.** https://doc.rust-lang.org/clippy/lints.html; https://rust-lang.github.io/api-guidelines/checklist.html
 
@@ -909,24 +909,26 @@ fn compare(left: i32, right: i32) -> bool {
 **Example.**
 
 ```rust
-let total = left.checked_add(right);
+fn bump(value: &mut &mut i32) {
+    **value += 1;
+}
 ```
 
 **Does not apply.** This rule does not apply to a construct whose intent the crate records with a reason.
 
 **Sources.** https://doc.rust-lang.org/clippy/lints.html; https://rust-lang.github.io/api-guidelines/checklist.html
 
-### Rule 44: Format Rust source with rustfmt.
+### Rule 44: Format Rust source with rustfmt and remove redundant parentheses.
 
-**Rule.** Let rustfmt own layout, line width, line endings, and import order.
+**Rule.** Let rustfmt own layout, line width, line endings, and import order, and remove parentheses that add no grouping.
 
-**Why.** One formatter removes layout debate and keeps a diff about behavior.
+**Why.** One formatter removes layout debate and keeps a diff about behavior, and a redundant pair of parentheses hides the expression's structure.
 
 **Example.**
 
 ```rust
-fn answer() -> i32 {
-    42
+fn total(left: i32, right: i32) -> i32 {
+    left + right
 }
 ```
 
@@ -1001,7 +1003,9 @@ pub fn parse(text: &str) -> Result<i32, ParseError> {
 **Example.**
 
 ```rust
-let value: u32 = u8::try_from(raw)?;
+fn narrow(raw: u32) -> Result<u8, std::num::TryFromIntError> {
+    u8::try_from(raw)
+}
 ```
 
 **Does not apply.** This rule does not apply to a widening `as` cast that cannot lose a value, such as `u8 as u32`.
@@ -1034,9 +1038,15 @@ pub fn run() { helper() }
 **Example.**
 
 ```rust
-fn inherited_lints_are_on() -> bool {
-    true
-}
+const ROOT_MANIFEST: &str = r#"
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+"#;
+
+const CRATE_MANIFEST: &str = r#"
+[lints]
+workspace = true
+"#;
 ```
 
 **Does not apply.** This rule does not apply to a crate that the workspace manifest does not include.
@@ -1337,8 +1347,12 @@ pub struct Config {
 **Example.**
 
 ```rust
-fn apply(value: &mut Value) {
-    *value = Value::default();
+trait Handler {
+    fn handle(&self, value: i32) -> i32;
+}
+
+fn dispatch(handler: &dyn Handler, value: i32) -> i32 {
+    handler.handle(value)
 }
 ```
 
@@ -1348,7 +1362,7 @@ fn apply(value: &mut Value) {
 
 ### Rule 68: Do not panic in non-test code.
 
-**Rule.** Report a recoverable failure with `Result` instead of `unwrap`, `expect`, `panic!`, `todo!`, or an unchecked index. Test code is excluded by `allow-unwrap-in-tests` and `allow-expect-in-tests`.
+**Rule.** Report a recoverable failure with `Result` instead of `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, or an unchecked index. Test code is excluded for `unwrap`, `expect`, `panic!` and indexing by `allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests` and `allow-indexing-slicing-in-tests`; `todo!` and `unimplemented!` stay reported everywhere.
 
 **Why.** A library that reports failure instead of aborting lets the caller decide what to do.
 
@@ -1360,6 +1374,6 @@ fn index(items: &[u8], position: usize) -> Option<u8> {
 }
 ```
 
-**Does not apply.** This rule does not apply to test code, which may panic, or to a documented invariant that a panic enforces.
+**Does not apply.** This rule does not apply to `unwrap`, `expect`, `panic!` or indexing in test code, which the four test keys exclude, or to a documented invariant that a panic enforces.
 
 **Sources.** https://doc.rust-lang.org/clippy/lints.html; https://rust-lang.github.io/api-guidelines/dependability.html

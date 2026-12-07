@@ -101,7 +101,7 @@ enforcement = ["rustdoc broken_intra_doc_links", "review: No tool judges whether
 number = 17
 title = "List the common metadata and toolchain versions in `Cargo.toml`."
 home = "documentation-6"
-enforcement = ["rustfmt edition", "review: No tool proves that the declared minimum supported Rust version compiles the crate."]
+enforcement = ["clippy cargo_common_metadata", "review: No tool proves that the declared edition and minimum supported Rust version compile the crate."]
 
 [[rule]]
 number = 18
@@ -261,9 +261,9 @@ enforcement = ["clippy mut_mut", "review: No tool decides whether a suspicious c
 
 [[rule]]
 number = 44
-title = "Format Rust source with rustfmt."
+title = "Format Rust source with rustfmt and remove redundant parentheses."
 home = "style"
-enforcement = ["formatter", "rustfmt max_width", "rustfmt newline_style", "rustfmt reorder_imports", "review: No tool decides where a line should break or how a statement should be shaped."]
+enforcement = ["formatter", "rustfmt max_width", "rustfmt newline_style", "rustfmt reorder_imports", "rustc unused_parens", "review: No tool decides where a line should break or how a statement should be shaped."]
 
 [[rule]]
 number = 45
@@ -407,4 +407,4 @@ enforcement = ["review: No tool proves that a runtime patch is necessary or that
 number = 68
 title = "Do not panic in non-test code."
 home = "restriction"
-enforcement = ["clippy unwrap_used", "clippy expect_used", "clippy panic", "clippy indexing_slicing", "clippy-config allow-unwrap-in-tests", "clippy-config allow-expect-in-tests", "review: No tool proves that every recoverable failure is reported instead of panicking."]
+enforcement = ["clippy unwrap_used", "clippy expect_used", "clippy panic", "clippy indexing_slicing", "clippy todo", "clippy unimplemented", "clippy-config allow-unwrap-in-tests", "clippy-config allow-expect-in-tests", "clippy-config allow-panic-in-tests", "clippy-config allow-indexing-slicing-in-tests", "review: No tool proves that every recoverable failure is reported instead of panicking."]
