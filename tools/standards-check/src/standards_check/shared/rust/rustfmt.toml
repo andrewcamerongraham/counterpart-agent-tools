@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+edition = "2021"
+max_width = 88
+newline_style = "Unix"
+reorder_imports = true
+reorder_modules = true
+tab_spaces = 4
+hard_tabs = false
