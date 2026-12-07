@@ -121,26 +121,26 @@ reason = "Google 2.20 encourages __future__ imports. This release bans `from __f
 source = "google"
 id = "221-type-annotated-code"
 disposition = "adopted"
-rules = [19, 20, 21, 22, 23]
+rules = [19, 20, 21, 22, 23, 24, 25]
 
 [[section]]
 source = "google"
 id = "31-semicolons"
 disposition = "adopted"
-rules = [24]
+rules = [26]
 
 [[section]]
 source = "google"
 id = "32-line-length"
 disposition = "adopted-with-deviation"
-rules = [25]
+rules = [27]
 reason = "Google 3.2 uses 80 columns. This release uses 88, the locked ruff default, so the formatter and the limit agree."
 
 [[section]]
 source = "google"
 id = "33-parentheses"
 disposition = "adopted"
-rules = [26]
+rules = [28]
 
 [[section]]
 source = "google"
@@ -161,44 +161,44 @@ disposition = "formatter"
 source = "google"
 id = "37-shebang-line"
 disposition = "adopted"
-rules = [27]
+rules = [29]
 
 [[section]]
 source = "google"
 id = "38-comments-and-docstrings"
 disposition = "adopted-with-deviation"
-rules = [28, 29]
+rules = [30, 31]
 reason = "The docstring rules follow Google 3.8.1 to 3.8.4 with the google pydocstyle convention. Google 3.8.3 allows a descriptive or an imperative summary; this release requires the imperative mood because `D401` checks it. Comments are limited by plan decision 7 to licence headers, contract docstrings, external links and suppressions, which is stricter than Google 3.8.5's advice."
 
 [[section]]
 source = "google"
 id = "310-strings"
 disposition = "adopted"
-rules = [30]
+rules = [32]
 
 [[section]]
 source = "google"
 id = "311-files-sockets-and-similar-stateful-resources"
 disposition = "adopted"
-rules = [31]
+rules = [33]
 
 [[section]]
 source = "google"
 id = "312-todo-comments"
 disposition = "adopted"
-rules = [32]
+rules = [34]
 
 [[section]]
 source = "google"
 id = "313-imports-formatting"
 disposition = "adopted"
-rules = [33]
+rules = [35]
 
 [[section]]
 source = "google"
 id = "314-statements"
 disposition = "adopted"
-rules = [34]
+rules = [36]
 
 [[section]]
 source = "google"
@@ -210,23 +210,23 @@ rules = [14]
 source = "google"
 id = "316-naming"
 disposition = "adopted"
-rules = [35]
+rules = [37]
 
 [[section]]
 source = "google"
 id = "317-main"
 disposition = "adopted"
-rules = [36]
+rules = [38]
 
 [[section]]
 source = "google"
 id = "318-function-length"
 disposition = "adopted"
-rules = [37]
+rules = [39]
 
 [[section]]
 source = "google"
 id = "319-type-annotations"
 disposition = "adopted-with-deviation"
-rules = [19, 21, 38, 39, 40, 41]
-reason = "The rules cover type aliases (rule 19), concrete return types through `mypy strict` (rule 21), built-in generics, list-versus-tuple annotations and TypeVar naming (rule 38), exhaustive matches (rule 39), conditional imports and stubs (rule 40), and dataclasses (rule 41). Google 3.19.15's generics are covered by rule 21 through `mypy strict`'s `disallow_any_generics`. Google 3.19.9's list and tuple annotations are covered by rule 38. Google 3.19.7 allows a bare `# type: ignore`; rule 2 requires codes and a fixed reason form."
+rules = [19, 21, 40, 41, 42, 43, 44]
+reason = "The rules cover type aliases (rule 19), concrete return types through `mypy strict` (rule 21), built-in generics, list-versus-tuple annotations and TypeVar naming (rule 40), conditional imports and stubs (rule 41), exhaustive matches (rule 42), dataclasses (rule 43), and valid construction (rule 44). Google 3.19.15's generics are covered by rule 21 through `mypy strict`'s `disallow_any_generics`. Google 3.19.9's list and tuple annotations are covered by rule 40. Google 3.19.7 allows a bare `# type: ignore`; rule 2 requires codes and a fixed reason form."
