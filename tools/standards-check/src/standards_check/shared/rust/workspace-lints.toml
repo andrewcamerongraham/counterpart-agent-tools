@@ -8,6 +8,9 @@ missing_debug_implementations = "warn"
 unsafe_code = "warn"
 unused_must_use = "warn"
 static_mut_refs = "warn"
+non_camel_case_types = "warn"
+non_snake_case = "warn"
+non_upper_case_globals = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -19,9 +22,6 @@ perf = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 eq_op = "warn"
 mut_mut = "warn"
-non_camel_case_types = "warn"
-non_snake_case = "warn"
-non_upper_case_globals = "warn"
 upper_case_acronyms = "warn"
 wrong_self_convention = "warn"
 from_over_into = "warn"

@@ -313,12 +313,12 @@ def check(root: Path, base: str | None) -> list[str]:
                 )
     if "rust" in config.languages:
         for name, content in shared_files("rust").items():
-            actual: bytes | None
+            rust_actual: bytes | None
             try:
-                actual = (root / name).read_bytes()
+                rust_actual = (root / name).read_bytes()
             except FileNotFoundError:
-                actual = None
-            if actual != content:
+                rust_actual = None
+            if rust_actual != content:
                 errors.append(
                     f"standards-check: shared file differs from release: {name}"
                 )
