@@ -752,7 +752,14 @@ def _write_initial_input(
 
 def _redact(text: str, secrets: Sequence[str]) -> str:
     for secret in secrets:
-        text = text.replace(secret, "<redacted>")
+        forms = {secret}
+        forms.add(json.dumps(secret)[1:-1])
+        forms.add(json.dumps(secret, ensure_ascii=False)[1:-1])
+        forms.discard("")
+        pattern = "|".join(
+            re.escape(form) for form in sorted(forms, key=len, reverse=True)
+        )
+        text = re.sub(pattern, "<redacted>", text)
     return text
 
 
