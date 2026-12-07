@@ -71,7 +71,7 @@ The default is `["python"]`. Each value is `python` or `rust`, the array is none
 5. Each crate has a top-level `[lints]` table with `workspace = true`. It is not a key inside `[package]`.
 6. Call the reusable workflow with `rust: true`. The consumer selects the toolchain with `rust-toolchain.toml`, and that file lists the `clippy` and `rustfmt` components.
 
-The shipped table and rules need Rust 1.81. Cargo reads `[lints]` from 1.74, and `#[expect]` with `reason` is stable from 1.81. Raise the minimum when a named lint or setting needs a later version.
+The shipped table and rules need Rust 1.85. Cargo reads `[lints]` from 1.74, `#[expect]` with `reason` is stable from 1.81, `allow-panic-in-tests` exists from 1.80, and `allow-indexing-slicing-in-tests` exists from 1.85. Raise the minimum when a named lint or setting needs a later version.
 
 The shipped `workspace-lints.toml` keeps enforcement on. Each group entry is an inline table with a negative `priority`, and each individual lint has priority 0. Cargo ignores key order in a `[lints]` table, so a group and a lint at the same priority have no defined order, and an `allow` override of one lint can be lost. The clippy `restriction` group is not enabled as a whole. The `missing_docs_in_private_items` and `undocumented_unsafe_blocks` lints are not enabled. The shipped files have no `allow` entry. A consuming repository that adds one writes one line in its README of the form `` - `<lint>`: <reason> ``, with a nonblank reason.
 
