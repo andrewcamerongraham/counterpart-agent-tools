@@ -131,6 +131,35 @@ def _fetch_handler(
     return handle
 
 
+_EVENT_FRAME = (
+    b'data: {"type": "session.execution.succeeded", "sessionID": "session-1"}\n\n'
+)
+
+
+def _cap_handler(
+    message_response: bytes, close_after: bool
+) -> Callable[[socket.socket, threading.Event], None]:
+    def handle(connection: socket.socket, closed: threading.Event) -> None:
+        path = _request_path(_read_request(connection))
+        if path == "/api/event":
+            connection.sendall(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n"
+                + _EVENT_FRAME
+            )
+            closed.wait()
+            return
+        if path == "/api/session/session-1/message":
+            connection.sendall(message_response)
+            if close_after:
+                connection.close()
+            else:
+                closed.wait()
+            return
+        connection.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+
+    return handle
+
+
 def _hold_handler(connection: socket.socket, closed: threading.Event) -> None:
     closed.wait()
 
@@ -177,6 +206,45 @@ def test_message_fetch_bounded() -> None:
         finally:
             transport.close()
             server.close()
+
+
+def test_message_fetch_at_cap_is_not_truncated() -> None:
+    body_length = 4096
+    message = (
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n"
+        + b"y" * body_length
+    )
+    server = _LoopbackServer(_cap_handler(message, close_after=True))
+    transport = ServeTransport(server.host, server.port, "password", "session-1")
+    deadline = _deadline(5.0)
+    try:
+        transport.open(deadline, _never)
+        result = transport.read(deadline, len(_EVENT_FRAME) + body_length, _never)
+        assert result.truncated is False
+        assert result.done is True
+        assert result.bytes_read == len(_EVENT_FRAME) + body_length
+    finally:
+        transport.close()
+        server.close()
+
+
+def test_message_fetch_after_exact_cap_is_not_truncated() -> None:
+    message = (
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+        b"Content-Length: 0\r\n\r\n"
+    )
+    server = _LoopbackServer(_cap_handler(message, close_after=False))
+    transport = ServeTransport(server.host, server.port, "password", "session-1")
+    deadline = _deadline(5.0)
+    try:
+        transport.open(deadline, _never)
+        result = transport.read(deadline, len(_EVENT_FRAME), _never)
+        assert result.truncated is False
+        assert result.done is True
+        assert result.bytes_read == len(_EVENT_FRAME)
+    finally:
+        transport.close()
+        server.close()
 
 
 def test_open_closes_socket_on_raise(monkeypatch: pytest.MonkeyPatch) -> None:
