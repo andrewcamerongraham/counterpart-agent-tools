@@ -61,7 +61,10 @@ lies outside every grounding support is not checked.
 
 The page fetch refuses `http` URLs, except when `GEMINI_ENDPOINT` is a loopback
 `http` URL, where it accepts exactly that host and port. It refuses `https` URLs
-whose host is `localhost` or an IP literal in a loopback, private, link-local or
-unspecified range. Host names that resolve by DNS to internal addresses are
-outside this check. Run the eval in an environment where that DNS limit is
-acceptable.
+whose host is `localhost`, or an IP literal (including a numeric form that
+`socket.inet_aton` accepts) unless the address is global and is not multicast,
+reserved, or, for IPv6, site-local. That rule refuses the shared address space
+`100.64.0.0/10`, multicast, the deprecated site-local range `fec0::/10`, and the
+NAT64 range `64:ff9b::/96`, even when the embedded IPv4 address is public. Host
+names that resolve by DNS to internal addresses are outside this check. Run the
+eval in an environment where that DNS limit is acceptable.
