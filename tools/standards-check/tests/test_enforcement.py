@@ -9,6 +9,7 @@ import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
+import standards_helpers
 from standards_helpers import (
     CHECK_NAMES,
     TEST_PATTERNS,
@@ -296,3 +297,66 @@ def test_enforcement_mapping_matches_shipped_config(tmp_path: Path) -> None:
     assert any(
         "home order regressed" in error for error in validate_enforcement(out_of_order)
     )
+
+
+def test_mypy_ini_allow_list(tmp_path: Path) -> None:
+    """Accept the shipped mypy allow list and refuse each weakened copy."""
+    mypy_ini_errors = getattr(standards_helpers, "mypy_ini_errors", None)
+    assert callable(mypy_ini_errors)
+    mypy_path = package_root() / "src/standards_check/shared/mypy.ini"
+    assert mypy_ini_errors(mypy_path) == []
+
+    shipped = mypy_path.read_text(encoding="utf-8")
+    extended = tmp_path / "extended.ini"
+    extended.write_text(
+        "\n".join(
+            f"{line},truthy-bool" if line.startswith("enable_error_code") else line
+            for line in shipped.splitlines()
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert mypy_ini_errors(extended) == []
+
+    for key in (
+        "implicit_reexport",
+        "allow_untyped_globals",
+        "allow_redefinition",
+        "implicit_optional",
+        "allow_untyped_defs",
+    ):
+        copy = tmp_path / f"added-{key}.ini"
+        copy.write_text(f"{shipped}{key} = True\n", encoding="utf-8")
+        errors = mypy_ini_errors(copy)
+        assert any(key in error for error in errors), errors
+
+    for key in ("strict", "disallow_any_explicit", "warn_unused_ignores"):
+        copy = tmp_path / f"disabled-{key}.ini"
+        copy.write_text(
+            "\n".join(
+                f"{key} = no" if line.startswith(f"{key} =") else line
+                for line in shipped.splitlines()
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        errors = mypy_ini_errors(copy)
+        assert any(key in error for error in errors), errors
+
+    for code in ("exhaustive-match", "ignore-without-code"):
+        copy = tmp_path / f"dropped-{code}.ini"
+        remaining = ", ".join(
+            item for item in ("exhaustive-match", "ignore-without-code") if item != code
+        )
+        copy.write_text(
+            "\n".join(
+                f"enable_error_code = {remaining}"
+                if line.startswith("enable_error_code")
+                else line
+                for line in shipped.splitlines()
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        errors = mypy_ini_errors(copy)
+        assert any("enable_error_code" in error for error in errors), errors
