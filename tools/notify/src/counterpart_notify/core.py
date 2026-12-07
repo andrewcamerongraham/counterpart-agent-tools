@@ -90,7 +90,7 @@ def run(arguments: RunArguments) -> Outcome:
     if not _claim_record(sent_dir, digest, checked.window, now):
         return Outcome("duplicate suppressed", 0)
     outcome = transport.send(request, arguments.timeout)
-    if outcome.exit_code == 1:
+    if outcome.exit_code == 1 or outcome.line.startswith("nothing sent:"):
         _remove_record(sent_dir, digest)
     return outcome
 
@@ -305,7 +305,7 @@ def _acquire_lock(lock: Path) -> bool:
 
 
 def _remove_record(sent_dir: Path, digest: str) -> None:
-    """Remove the record after a definite failure, so the message can be sent again."""
+    """Remove the record after any outcome that did not send the message."""
     try:
         (sent_dir / f"{digest}.json").unlink()
     except FileNotFoundError:
