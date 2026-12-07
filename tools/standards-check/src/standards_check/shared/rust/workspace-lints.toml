@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[workspace.lints.rust]
+warnings = { level = "warn", priority = -1 }
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unsafe_code = "warn"
+unused_must_use = "warn"
+static_mut_refs = "warn"
+non_camel_case_types = "warn"
+non_snake_case = "warn"
+non_upper_case_globals = "warn"
+unused_parens = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+complexity = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+eq_op = "deny"
+mut_mut = "warn"
+upper_case_acronyms = "warn"
+wrong_self_convention = "warn"
+from_over_into = "warn"
+new_without_default = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+missing_safety_doc = "warn"
+result_large_err = "warn"
+expl_impl_clone_on_copy = "warn"
+cast_possible_truncation = "warn"
+cast_sign_loss = "warn"
+cast_possible_wrap = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+indexing_slicing = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+needless_pass_by_value = "warn"
+ptr_arg = "warn"
+must_use_candidate = "warn"
+wildcard_imports = "warn"
+bool_comparison = "warn"
+len_zero = "warn"
+uninlined_format_args = "warn"
+todo = "warn"
+unimplemented = "warn"
+cargo_common_metadata = "warn"
+
+[workspace.lints.rustdoc]
+all = { level = "warn", priority = -1 }
+broken_intra_doc_links = "warn"
+missing_crate_level_docs = "warn"
