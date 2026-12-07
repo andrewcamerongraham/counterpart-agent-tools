@@ -5,7 +5,7 @@
 import tomllib
 
 import rust_fixtures as rf
-from standards_helpers import package_root, read_toml, tables
+from standards_helpers import package_root, read_toml, tables, title_of
 
 
 def test_rust_coverage_table_is_complete() -> None:
@@ -13,13 +13,18 @@ def test_rust_coverage_table_is_complete() -> None:
     root = package_root()
     coverage_path = root / "rust-coverage.toml"
     enforcement_path = root / "rust-enforcement.toml"
+    python_enforcement_path = root / "enforcement.toml"
     workspace_path = (
         root / "src" / "standards_check" / "shared" / "rust" / "workspace-lints.toml"
     )
     assert coverage_path.is_file()
     assert enforcement_path.is_file()
+    assert python_enforcement_path.is_file()
     assert workspace_path.is_file()
 
+    python_titles = tuple(
+        title_of(rule) for rule in tables(read_toml(python_enforcement_path), "rule")
+    )
     sections = tables(read_toml(coverage_path), "section")
     rules = tables(read_toml(enforcement_path), "rule")
     numbers: set[int] = set()
@@ -40,7 +45,7 @@ def test_rust_coverage_table_is_complete() -> None:
             sections,
             rf.API_GUIDELINES,
             rf.CLIPPY_GROUPS,
-            rf.PYTHON_TITLES,
+            python_titles,
             rf.DECLINED_PYTHON,
             numbers,
             shipped_clippy,
@@ -58,7 +63,7 @@ def test_rust_coverage_table_is_complete() -> None:
             tables(parsed, "section"),
             rf.API_GUIDELINES,
             rf.CLIPPY_GROUPS,
-            rf.PYTHON_TITLES,
+            python_titles,
             rf.DECLINED_PYTHON,
             numbers,
             workspace_clippy,
@@ -145,7 +150,7 @@ def test_rust_coverage_table_is_complete() -> None:
     )
 
     mutated = fresh()
-    find(mutated, "python", rf.PYTHON_TITLES[0])["id"] = "Not a delivered title"
+    find(mutated, "python", python_titles[0])["id"] = "Not a delivered title"
     assert any(
         "unknown python id: 'Not a delivered title'" in error
         for error in check(mutated)
