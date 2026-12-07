@@ -154,11 +154,10 @@ def _stored(
                 stored[number] = record
         return stored
     except sqlite3.Error as error:
-        if (
-            error.sqlite_errorcode == sqlite3.SQLITE_NOTADB
-            or error.sqlite_errorcode & 0xFF == sqlite3.SQLITE_CORRUPT
-        ):
-            raise
+        code = getattr(error, "sqlite_errorcode", None)
+        if isinstance(code, int):
+            if code == sqlite3.SQLITE_NOTADB or code & 0xFF == sqlite3.SQLITE_CORRUPT:
+                raise
         return {}
     finally:
         connection.close()
