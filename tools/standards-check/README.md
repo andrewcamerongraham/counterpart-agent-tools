@@ -1,9 +1,9 @@
 <!-- SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors -->
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 
-# Python standards
+# Python and Rust standards
 
-This package is the release-owned form of the shared Python standards. It ships a readable standards document, a public coverage table, a machine mapping from rules to checks, the synced Ruff, mypy and pre-commit configuration, a standard-library checker and a reusable CI workflow.
+This package is the release-owned form of the shared Python and Rust standards. It ships a readable standards document, a public coverage table, a machine mapping from rules to checks, the synced Ruff, mypy, pre-commit, Clippy and rustfmt configuration, a standard-library checker and a reusable CI workflow.
 
 The checker has no runtime dependency and no network access.
 
@@ -43,15 +43,37 @@ reason = "The legacy package keeps its own type settings until the migration lan
 
 Each exception has a nonempty `path` (repository-relative, `/`-separated) and a nonempty `reason`. An entry without both fails with `standards-check: exception needs a path and a reason: <n>`, where `<n>` is the entry's 1-based position.
 
+The pin file may also select the languages to check:
+
+```toml
+release = "1.0.0"
+languages = ["python", "rust"]
+```
+
+The default is `["python"]`. Each value is `python` or `rust`, the array is nonempty, and no value repeats. Any other value fails with `standards-check: languages must be a nonempty list of python and rust`. The Python checks run only when the list contains `python`, and the Rust checks run only when it contains `rust`. The `pins` and `exceptions-shrink` checks always run.
+
 ## Update
 
 1. Change `release` in `python-standards.toml`.
 2. Change the prose pin in `AGENTS.md`.
 3. Change the workflow `release:` line.
-4. Run `standards-check sync`.
+4. Run `standards-check sync --language python --language rust` for a repository that uses both languages, or `standards-check sync` for Python only.
 5. Run `standards-check check --base <base revision>`.
 
-`sync` replaces the three shared files at the root, byte for byte. It changes no other file.
+`sync` replaces the selected shared files at the root, byte for byte. It changes no other file. The Python shared files are `ruff.toml`, `mypy.ini` and `.pre-commit-config.yaml`. The Rust shared files are `clippy.toml` and `rustfmt.toml`.
+
+## Rust adoption
+
+1. Set `languages = ["rust"]` or `languages = ["python", "rust"]` in `python-standards.toml`.
+2. Run `standards-check sync --language rust`.
+3. Copy the shipped `workspace.lints` table into the root `Cargo.toml`.
+4. A single-crate repository adds a `[workspace]` table to its root manifest.
+5. Each crate has a top-level `[lints]` table with `workspace = true`. It is not a key inside `[package]`.
+6. Call the reusable workflow with `rust: true`. The consumer selects the toolchain with `rust-toolchain.toml`, and that file lists the `clippy` and `rustfmt` components.
+
+The shipped table and rules need Rust 1.81. Cargo reads `[lints]` from 1.74, and `#[expect]` with `reason` is stable from 1.81. Raise the minimum when a named lint or setting needs a later version.
+
+The shipped `workspace-lints.toml` keeps enforcement on. Each group entry is an inline table with a negative `priority`, and each individual lint has priority 0. Cargo ignores key order in a `[lints]` table, so a group and a lint at the same priority have no defined order, and an `allow` override of one lint can be lost. The clippy `restriction` group is not enabled as a whole. The `missing_docs_in_private_items` and `undocumented_unsafe_blocks` lints are not enabled. The shipped files have no `allow` entry. A consuming repository that adds one writes one line in its README of the form `` - `<lint>`: <reason> ``, with a nonblank reason.
 
 ## Data files
 
@@ -85,6 +107,30 @@ The file has one `[[section]]` table for each covered section. Each table has:
 
 Each of the 38 Google anchor ids has exactly one table.
 
+### `rust-enforcement.toml`
+
+The file has one `[[rule]]` table for each Rust rule, in rule order. Each table has `number`, `title`, `home` and a nonempty `enforcement` array. `home` is an API Guidelines item id or a clippy group. An item has one of these forms:
+
+- `clippy <lint>`, `rustc <lint>` or `rustdoc <lint>`: a direct key of the matching `workspace.lints` subtable with level `warn` or `deny`.
+- `clippy-config <key>`: a top-level key of `clippy.toml`.
+- `rustfmt <key>`: a top-level key of `rustfmt.toml`.
+- `formatter`: `cargo fmt` owns the rule.
+- `standards-check <check>`: one of `pins`, `shared-files`, `local-config`, `exceptions-shrink` and `workspace-lints`.
+- `review: <reason>`: only review checks the rule. This item is last.
+
+### `rust-coverage.toml`
+
+The file has one `[[section]]` table for each covered item. Each table has:
+
+- `source`: `api-guidelines`, `clippy` or `python`.
+- `id`: an API Guidelines item id, a clippy group, or the exact `title` of a Python rule.
+- `title`: for `api-guidelines` only, the item's text.
+- `disposition`: `adopted`, `adopted-with-deviation` or `declined`.
+- `rules`: Rust rule numbers. Required for `adopted` and `adopted-with-deviation`, absent for `declined`.
+- `reason`: a nonblank string. Required for `adopted-with-deviation` and `declined`.
+
+Each of the 54 API Guidelines item ids, each of the 9 clippy groups and each Python rule title has exactly one table.
+
 ## Local differences
 
 `check` rejects a local lint or type config outside the exceptions list. A local config is any file, at any depth, other than the three root shared files, that is:
@@ -95,6 +141,12 @@ Each of the 38 Google anchor ids has exactly one table.
 - a `setup.cfg` with a `[mypy]` or `[mypy-*]` section.
 
 Ruff uses the nearest config file, so an unlisted nested file silently overrides the strict root. Mypy uses one config for each run, so a nested mypy file takes effect only when the run starts in that directory or passes `mypy --config-file <path>`. The exceptions list must still name it, because it is a local difference.
+
+For Rust, `check` rejects a local `clippy.toml`, `.clippy.toml`, `rustfmt.toml` or `.rustfmt.toml` at any depth other than the two root Rust shared files. It also rejects a `.cargo/config.toml` or `.cargo/config` that sets `build.rustflags`, `build.rustdocflags`, `target.<name>.rustflags` or `target.<name>.rustdocflags`. Clippy and rustfmt read the nearest such file, so an unlisted nested file overrides the shared root. Rust flags and rustdoc flags can turn lints off for a whole build.
+
+## Workspace lints
+
+`check` reads the root `Cargo.toml` and compares its `workspace.lints` table with the shipped `workspace-lints.toml`. The comparison ignores key order and whitespace. Each `Cargo.toml` with a `[package]` table, at any depth, must have a top-level `lints` value exactly equal to `{workspace = true}`, unless its path is in the exceptions list. Cargo applies `[workspace.lints]` only to a crate that sets `lints.workspace = true`, so a crate without it silently loses every shared lint.
 
 With `--base`, the exceptions list may only shrink while the release pin is unchanged. A removed entry passes. A missing base pin file counts as a pin change.
 
@@ -107,6 +159,9 @@ With `--base`, the exceptions list may only shrink while the release pin is unch
 - `standards-check: installed release <installed> != pinned <pinned>`: the installed checker is not the pinned release.
 - `standards-check: shared file differs from release: <name>`: a shared file is missing or edited.
 - `standards-check: local lint or type config not in exceptions: <path>`: a local config is not listed.
+- `standards-check: languages must be a nonempty list of python and rust`: the `languages` key is empty, has an unknown value, or repeats a value.
+- `standards-check: workspace lints differ from release: Cargo.toml`: the root manifest is missing or its `workspace.lints` table differs from the shipped table.
+- `standards-check: crate does not inherit workspace lints: <path>`: a crate with a `[package]` table does not set a top-level `[lints] workspace = true`.
 - `standards-check: exceptions grew without a pin change: <path>`: the exceptions list added a path while the release pin stayed the same.
 - `standards-check: exception needs a path and a reason: <n>`: an exceptions entry is incomplete.
 - `standards-check: release must be a nonempty string`: the pin file has an invalid `release`.
@@ -116,4 +171,4 @@ With `--base`, the exceptions list may only shrink while the release pin is unch
 
 ## Reusable workflow
 
-`.github/workflows/python-standards.yml` is the reusable workflow. It checks out the caller with full history, installs the pinned checker, and runs `standards-check check --base`, `ruff check`, `ruff format --check` and `mypy` with the caller's locked tools. It has `permissions: contents: read`.
+`.github/workflows/python-standards.yml` is the reusable workflow. It checks out the caller with full history, installs the pinned checker, and runs `standards-check check --base`. It has `permissions: contents: read`. It has two optional boolean inputs: `python`, default `true`, and `rust`, default `false`. The Python steps (`uv sync --locked`, `ruff check`, `ruff format --check` and `mypy`) run only when `python` is true. When `rust` is true, it runs `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings` with the toolchain that the consumer selects.
