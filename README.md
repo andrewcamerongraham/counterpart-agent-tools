@@ -1,7 +1,66 @@
-A collection of vendor-agnostic tools and skills
+<!-- SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+
+# counterpart-agent-tools
+
+A collection of vendor-agnostic tools and skills.
 
 Each tool is a small, typed command-line program with a thin [Agent Skills](https://agentskills.io/specification) `SKILL.md` that tells a coding agent when to call it. The tools work with any agent vendor.
 
 **Status:** early. Every unit is built from a ticket in this repository's issue tracker; nothing is released yet.
 
-Licensed under the [Mozilla Public License 2.0](LICENSE).
+## Development
+
+The repository uses a uv workspace. Python requires 3.14 or later. Pytest collects both `tools` and root `tests`.
+
+```sh
+uv sync --locked
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy .
+uv run mypy .github/scripts/release_check.py
+uv run pytest
+```
+
+The test suite is offline. It needs no network and no secrets.
+
+Install the local hooks after the locked setup:
+
+```sh
+uv run pre-commit install
+uv run pre-commit run --all-files
+```
+
+The hooks run the same whole-tree lint, format and type commands as CI.
+CI and pre-commit also check the release script with a separate type command because mypy's `.` discovery skips dot-directories.
+
+## Components and releases
+
+Workspace members live under `tools/*`. The repository starts with no release components, so release-please is inactive:
+
+- `release-please-config.json` has an empty `packages` object.
+- `.release-please-manifest.json` is empty.
+- No release pull request is proposed.
+
+Register a component when its package exists:
+
+1. Add `tools/<component>/pyproject.toml`.
+2. Add `tools/<component>` and its package name to `release-please-config.json`.
+3. Add `"tools/<component>": "0.0.0"` to `.release-please-manifest.json`.
+4. Add the path to the workspace members in the root `pyproject.toml`.
+
+Release-please uses manifest mode, separate pull requests and tags `<component>-v<semver>`. It does not use linked-version groups. See [CONTRIBUTING.md](CONTRIBUTING.md) for the registration, release-proposal repair, smoke-status and branch-protection procedures.
+
+The directional release check is:
+
+```sh
+uv run python .github/scripts/release_check.py --base BASE --head HEAD
+```
+
+It exits 0 for admission, 1 for a missing required dependant bump, and 2 for invalid or missing input. CI runs it on every pull request with the pull request base SHA and actual head SHA.
+
+## Security and licensing
+
+Read secrets with the environment-first pattern in [SECURITY.md](SECURITY.md). Never commit a secret.
+
+Licensed under the [Mozilla Public License 2.0](LICENSE). SPDX headers and the root `REUSE.toml` inventory cover the tracked files.
