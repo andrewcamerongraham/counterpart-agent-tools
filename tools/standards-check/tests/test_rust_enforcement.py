@@ -117,9 +117,7 @@ def test_rust_enforcement_mapping_matches_shipped_config(tmp_path: Path) -> None
 
     assert any(
         "unknown clippy lint for rule 1: unwrap_used" in error
-        for error in check(
-            base_rules, {"workspace": {"lints": {"clippy": {}}}}
-        )
+        for error in check(base_rules, {"workspace": {"lints": {"clippy": {}}}})
     )
 
     assert any(
@@ -168,9 +166,7 @@ def test_rust_enforcement_mapping_matches_shipped_config(tmp_path: Path) -> None
 
     mapping = [dict(rule) for rule in base_rules]
     mapping[0]["home"] = "naming-8"
-    assert any(
-        "unknown home: 'naming-8'" in error for error in check(mapping)
-    )
+    assert any("unknown home: 'naming-8'" in error for error in check(mapping))
 
     mapping = [
         {
@@ -187,8 +183,7 @@ def test_rust_enforcement_mapping_matches_shipped_config(tmp_path: Path) -> None
         },
     ]
     assert any(
-        "home order regressed at rule 2: naming-1" in error
-        for error in check(mapping)
+        "home order regressed at rule 2: naming-1" in error for error in check(mapping)
     )
 
 
@@ -218,9 +213,7 @@ def test_shipped_rust_config_keeps_enforcement_on(tmp_path: Path) -> None:
         for error in check(
             {
                 "workspace": {
-                    "lints": {
-                        "rust": {"warnings": {"level": "forbid", "priority": -1}}
-                    }
+                    "lints": {"rust": {"warnings": {"level": "forbid", "priority": -1}}}
                 }
             }
         )
@@ -243,11 +236,7 @@ def test_shipped_rust_config_keeps_enforcement_on(tmp_path: Path) -> None:
     assert any(
         "undocumented_unsafe_blocks is enabled" in error
         for error in check(
-            {
-                "workspace": {
-                    "lints": {"rust": {"undocumented_unsafe_blocks": "warn"}}
-                }
-            }
+            {"workspace": {"lints": {"rust": {"undocumented_unsafe_blocks": "warn"}}}}
         )
     )
 
@@ -270,9 +259,7 @@ def test_shipped_rust_config_keeps_enforcement_on(tmp_path: Path) -> None:
         for error in check(
             {
                 "workspace": {
-                    "lints": {
-                        "clippy": {"pedantic": "warn", "unwrap_used": "allow"}
-                    }
+                    "lints": {"clippy": {"pedantic": "warn", "unwrap_used": "allow"}}
                 }
             },
             "",
@@ -285,9 +272,7 @@ def test_shipped_rust_config_keeps_enforcement_on(tmp_path: Path) -> None:
             {
                 "workspace": {
                     "lints": {
-                        "clippy": {
-                            "unwrap_used": {"level": "warn", "priority": -1}
-                        }
+                        "clippy": {"unwrap_used": {"level": "warn", "priority": -1}}
                     }
                 }
             }
