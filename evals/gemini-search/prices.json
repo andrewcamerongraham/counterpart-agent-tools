@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-06",
+  "source": "https://ai.google.dev/gemini-api/docs/pricing",
+  "search_query_usd": 0.014,
+  "models": {
+    "gemini-3.8-flash": {
+      "input_usd_per_million": 0.75,
+      "output_usd_per_million": 3.75
+    },
+    "gemini-4-carbon": {
+      "input_usd_per_million": 4.00,
+      "output_usd_per_million": 20.00
+    }
+  }
+}
