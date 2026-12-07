@@ -11,6 +11,7 @@ static_mut_refs = "warn"
 non_camel_case_types = "warn"
 non_snake_case = "warn"
 non_upper_case_globals = "warn"
+unused_parens = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -20,7 +21,7 @@ style = { level = "warn", priority = -1 }
 complexity = { level = "warn", priority = -1 }
 perf = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
-eq_op = "warn"
+eq_op = "deny"
 mut_mut = "warn"
 upper_case_acronyms = "warn"
 wrong_self_convention = "warn"
@@ -47,6 +48,9 @@ wildcard_imports = "warn"
 bool_comparison = "warn"
 len_zero = "warn"
 uninlined_format_args = "warn"
+todo = "warn"
+unimplemented = "warn"
+cargo_common_metadata = "warn"
 
 [workspace.lints.rustdoc]
 all = { level = "warn", priority = -1 }
