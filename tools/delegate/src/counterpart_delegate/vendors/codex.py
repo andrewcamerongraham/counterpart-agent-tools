@@ -120,6 +120,7 @@ class CodexState:
     accounted: Usage = field(default_factory=Usage)
     held: dict[str, tuple[JsonObject, str]] = field(default_factory=dict)
     reasons: dict[str, str] = field(default_factory=dict)
+    replayed: tuple[tuple[str, str], ...] = ()
     carried: str = ""
     carried_error: str = ""
     carried_written: tuple[str, ...] = ()
@@ -180,8 +181,15 @@ def deliver(state: CodexState, said: str, tag: str) -> Step:
 
     Messages go one at a time and in order: until the thread is open, while
     another message is on its way, while earlier messages wait, or while an
-    ended turn waits for Codex's replies to its steers, it waits.
+    ended turn waits for Codex's replies to its steers, it waits. Refusal
+    reasons saved before a restart go first, so they reach Codex in a turn
+    the run already counts as busy.
     """
+    if state.replayed:
+        step: Step = replace(state, replayed=()), [], []
+        for reason, reason_tag in (*state.replayed, (said, tag)):
+            step = _then(step, deliver(step[0], reason, reason_tag))
+        return step
     if (
         not state.thread
         or state.starting
@@ -386,10 +394,14 @@ def saved_reasons(checkpoints: JsonObject) -> dict[str, str]:
 
 
 def restore(state: CodexState, checkpoints: JsonObject) -> CodexState:
-    """Queue the refusal reasons a restarted session must still send."""
+    """Keep the refusal reasons a restarted session must still send.
+
+    They wait for the caller's next message rather than start a turn of their
+    own, which the run would not count as busy.
+    """
     reasons = saved_reasons(checkpoints)
-    waiting = tuple((said, tag) for tag, said in reasons.items())
-    return replace(state, reasons=reasons, waiting=waiting)
+    replayed = tuple((said, tag) for tag, said in reasons.items())
+    return replace(state, reasons=reasons, replayed=replayed)
 
 
 def _saving(state: CodexState) -> Checkpoint:
