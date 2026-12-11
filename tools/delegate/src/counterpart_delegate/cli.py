@@ -75,6 +75,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--label", action="append", default=[])
     s.add_argument("--approvals", choices=APPROVALS)
     s.add_argument("--approval-timeout", type=float)
+    s.add_argument("--idle-notice", type=float)
     s.add_argument("--wait", action="store_true")
     s.add_argument("--no-notify", action="store_true")
 
@@ -133,6 +134,7 @@ def _start(args: argparse.Namespace, root: Path, who: str) -> int:
         preset=args.preset,
         approvals=args.approvals,
         approval_timeout=args.approval_timeout,
+        idle_notice=args.idle_notice,
         labels=labels,
         notify=not args.no_notify,
     )

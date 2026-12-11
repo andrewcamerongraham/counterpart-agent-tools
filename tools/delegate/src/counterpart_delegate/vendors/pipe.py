@@ -19,7 +19,7 @@ from typing import Protocol
 
 from counterpart_delegate import proctree
 from counterpart_delegate.jsonv import Json, JsonObject
-from counterpart_delegate.vendors.port import Exited, Signal, Written
+from counterpart_delegate.vendors.port import Exited, Progress, Signal, Written
 
 EXIT_POLL = 0.02
 EXIT_GRACE = 2.0
@@ -176,7 +176,10 @@ type Take = Callable[[JsonObject | Written], list[Signal]]
 class Pump:
     """Turn what one transport receives into signals, ending with Exited.
 
-    `take` translates one output message or write report into signals.
+    `take` translates one output message or write report into signals. An
+    output message that gives no signal other than Written also gives
+    Progress after them, so the supervisor sees every message the vendor
+    sends without changing the order of what the message means.
     """
 
     def __init__(self, transport: Transport, take: Take) -> None:
@@ -252,5 +255,9 @@ class Pump:
     def _take(self, received: JsonObject | EndOfOutput | Written) -> None:
         if isinstance(received, EndOfOutput):
             self._output_closed = True
-        else:
-            self._ready.extend(self._take_one(received))
+            return
+        signals = self._take_one(received)
+        vendor_said = not isinstance(received, Written)
+        if vendor_said and all(isinstance(g, Written) for g in signals):
+            signals = [*signals, Progress()]
+        self._ready.extend(signals)

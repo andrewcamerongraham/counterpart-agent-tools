@@ -61,7 +61,7 @@ resumes the vendor session; a turn the crash cut off is not resumed.
 | `cursor.<caller>` | The last event sequence a caller has consumed. The caller name is `$DG_CALLER`, default `caller`. A parent run reads its child's events from its own inbox, not through a cursor. |
 | `answers/<qid>.txt` | A caller's answer to a question or approval. |
 | `bg/<job>.pid`, `bg/<job>.out`, `bg/<job>.done`, `bg/<job>.lock` | The process group of a background job, its leader's start time and its command, removed once the group is empty; the job's whole output; its exit code and command until its message is in the inbox; and the lock under which these are read, used or removed. The end of the run ends each group still listed. |
-| `vendor.jsonl`, `vendor.stderr` | The vendor's own output, kept for diagnosis. Its write time also drives the `stalled` notice. |
+| `vendor.jsonl`, `vendor.stderr` | The vendor's own output, kept for diagnosis. |
 | `supervisor.log` | The supervisor's own output. |
 | `state.lock`, `heal.lock` | Locks: one serialises state updates, one stops two callers healing a run at the same time. |
 | `forward.cursor`, `forward.lock` | A child run's last event sequence forwarded to its parent's inbox, and the lock that lets one forward run at a time. |
@@ -217,7 +217,11 @@ interpreter (`sys.executable`). It never relies on the caller's PATH or `python3
 - `retention_days` (default 30).
 - `idle_notice_seconds` (default 300; 0 = off; also per preset and `start --idle-notice`):
   the silence that raises `stalled`. This replaces the old Delegate's idle timeout. Delegate
-  does not kill on silence; the caller (or the `cpart agent` wrapper) decides.
+  does not kill on silence; the caller (or the `cpart agent` wrapper) decides. A silent
+  period starts when a turn starts or the vendor last sent any message on its session
+  (the report that a caller's message was written does not count), and
+  it is not counted while the helper is idle or waits for the caller's answer. Each
+  period gives at most one `stalled` event; output starts a new period.
 
 ## Vendor versions
 
