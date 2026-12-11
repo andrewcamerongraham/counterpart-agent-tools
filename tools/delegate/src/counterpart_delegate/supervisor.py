@@ -24,13 +24,14 @@ from counterpart_delegate.settings import (
     config_path,
     load_settings,
 )
-from counterpart_delegate.vendors import codex
+from counterpart_delegate.vendors import codex, opencode
 from counterpart_delegate.vendors.claude import (
     ClaudeLaunch,
     ClaudeSession,
     version_warning,
 )
 from counterpart_delegate.vendors.codex import CodexLaunch, CodexSession
+from counterpart_delegate.vendors.opencode import OpenCodeLaunch, OpenCodeSession
 from counterpart_delegate.vendors.pipe import VendorStartError
 from counterpart_delegate.vendors.port import (
     Allow,
@@ -148,8 +149,24 @@ def open_session(
                 accounted=run.state().usage_total,
             )
             return CodexSession(codex_launch), version, warning
+        case "opencode":
+            program = executable(settings, "opencode")
+            version, warning = opencode.version_warning(program)
+            opencode_launch = OpenCodeLaunch(
+                executable=program,
+                folder=run.folder,
+                cwd=cwd,
+                env=child_environment(run, settings, "opencode"),
+                model=config.model,
+                effort=config.effort,
+                ask_approvals=ask,
+                checkpoints=run.state().checkpoints,
+                accounted=run.state().usage_total,
+                start_timeout=settings.vendor("opencode").start_timeout,
+            )
+            return OpenCodeSession(opencode_launch), version, warning
         case _:
-            msg = f"vendor {config.vendor} is not available yet (OpenCode #67)"
+            msg = f"vendor {config.vendor} is not supported"
             raise VendorStartError(msg)
 
 
