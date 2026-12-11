@@ -3,7 +3,7 @@
 
 # counterpart-delegate specification
 
-- **Status:** prototype, typed (ticket 1 of milestone andrewcamerongraham/counterpart#1989).
+- **Status:** release candidate: every part below is built and passes the live check on all three vendors (milestone andrewcamerongraham/counterpart#1989).
 - **Replaces:** the one-shot `counterpart-delegate run` specification (ticket #7), whose design
   decision 9 of plan #19 is updated on 2026-12-11.
 - **Reference:** the code in `tools/delegate/src/counterpart_delegate/` is the reference for
