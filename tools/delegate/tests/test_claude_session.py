@@ -15,6 +15,7 @@ from counterpart_delegate.vendors.claude import (
     ClaudeState,
     reduce,
 )
+from counterpart_delegate.vendors.claude import argv as claude_argv
 from counterpart_delegate.vendors.pipe import EndOfOutput, Transport
 from counterpart_delegate.vendors.port import (
     Allow,
@@ -271,3 +272,17 @@ def test_a_write_report_late_after_exit_comes_before_exited(tmp_path: Path) -> N
     transport = ScriptedTransport(items, exit_code=0, writing="t1")
     found = signals_until_exit(scripted(transport, tmp_path))
     assert found == [Written("t1"), Exited(0)]
+
+
+def test_only_ask_and_note_skip_approval(tmp_path: Path) -> None:
+    """With --approvals ask, Claude runs only dg ask and dg note without asking.
+
+    `dg bg` and `dg start` run commands with the helper's rights, so they ask
+    like any other command.
+    """
+    launch = ClaudeLaunch("claude", tmp_path, tmp_path, {}, ask_approvals=True)
+    args = claude_argv(launch, Prompt("hi"))
+    allowed = args[args.index("--allowedTools") + 1 :]
+    assert allowed[:2] == ["Bash(dg ask:*)", "Bash(dg note:*)"]
+    assert not any(word.startswith("Bash(dg") for word in allowed[2:])
+    assert "Bash(dg:*)" not in args
