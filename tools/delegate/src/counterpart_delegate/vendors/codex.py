@@ -458,11 +458,15 @@ def _close_turn(state: CodexState, said: str, error: str) -> Step:
     caller sees that as one turn, as a message given to a busy helper is: the
     turn ends only when no queued input starts another, and its result joins
     every carried turn's reply, error and usage. Ending it earlier would show
-    the helper idle while Codex still works. The carried reply and error are
-    saved before anything else is reported, so a restart keeps them.
+    the helper idle while Codex still works. Every refusal on the way stays in
+    the error. The carried reply and errors are saved before anything else is
+    reported, so a restart keeps them, and the record is cleared just before
+    the turn ends, so a restart never reports them twice. A crash between the
+    two loses only what the resume note already quotes: the messages of the
+    turn in flight.
     """
     said = "\n\n".join(part for part in (state.carried, said) if part)
-    error = error or state.carried_error
+    error = "\n".join(part for part in (state.carried_error, error) if part)
     state = replace(state, turn="", said="", error="")
     after, signals, outgoing = _flush(state)
     if after.starting:
@@ -473,17 +477,16 @@ def _close_turn(state: CodexState, said: str, error: str) -> Step:
         return after, [saved, *signals], outgoing
     accounted = state.accounted.plus(state.used)
     cleared = Checkpoint(
-        {
-            UNREPORTED_KEY: Usage().to_json(),
-            ACCOUNTED_KEY: accounted.to_json(),
-            CARRIED_KEY: {},
-        }
+        {UNREPORTED_KEY: Usage().to_json(), ACCOUNTED_KEY: accounted.to_json()}
     )
     ended = TurnEnded(said, state.used, error)
     after = replace(
         after, used=Usage(), accounted=accounted, carried="", carried_error=""
     )
-    return after, [ended, cleared, *signals], outgoing
+    reported: list[Signal] = [ended, cleared, *signals]
+    if state.carried or state.carried_error:
+        reported.insert(0, Checkpoint({CARRIED_KEY: {}}))
+    return after, reported, outgoing
 
 
 def _on_async_question(state: CodexState, item: JsonObject) -> Step:
