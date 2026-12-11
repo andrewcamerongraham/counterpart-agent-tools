@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/delegate/tests/test_live.py"
+
+[[substitution]]
+replaced = "The installed dg command that the live check's cleanup calls to stop a run"
+by = "A path to an executable that does not exist, so every dg stop raises FileNotFoundError"
+real = "The live check's own cleanup, process tracking and SIGKILL of a real sleep process"
+reason = "Offline proof that cleanup goes on after a failed stop needs a stop that fails on demand; a real dg stop of a fake run folder could start a supervisor"
