@@ -8,6 +8,7 @@ import os
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +20,7 @@ _CALL_GRACE = 30.0
 _STOP_SETTLE = 30.0
 _POLL = 0.5
 _START_FIELD = 19
+_STOP_CALL = 60.0
 
 
 class LiveError(Exception):
@@ -105,13 +107,20 @@ class Reply:
 class Dg:
     """The installed `dg` command, bound to one storage root and configuration."""
 
-    def __init__(self, root: Path, config: Path, caller: str = "live") -> None:
+    def __init__(
+        self,
+        root: Path,
+        config: Path,
+        caller: str = "live",
+        stop_settle: float = _STOP_SETTLE,
+    ) -> None:
         """Bind to a storage root and a configuration file.
 
         Args:
             root: The run storage root, given to `dg` as DG_ROOT.
             config: The configuration file, given to `dg` as DG_CONFIG.
             caller: The caller name that keeps this caller's wait cursor.
+            stop_settle: Seconds cleanup waits for stopped processes to exit.
 
         Raises:
             LiveError: No `dg` command is on PATH.
@@ -123,6 +132,9 @@ class Dg:
         self.root = root
         self.config = config
         self.caller = caller
+        self.stop_settle = stop_settle
+        self._seen: set[Process] = set()
+        self._lock = threading.Lock()
 
     def env(self, caller: str | None, config: Path | None) -> dict[str, str]:
         """Return the environment for one `dg` command and the helpers it starts."""
@@ -197,9 +209,28 @@ class Dg:
         """Answer one of the run's pending requests."""
         return self.call("answer", run, qid, text)
 
+    def track(self, run: str) -> None:
+        """Remember the run's processes, so final cleanup can find them later.
+
+        A process that a stop or a kill orphans can no longer be found from the
+        run's state file, so every stop and kill records the tree first.
+        """
+        found = self.process_ids(run)
+        with self._lock:
+            self._seen.update(found)
+
     def stop(self, run: str) -> Reply:
-        """Ask the run to stop."""
-        return self.call("stop", run)
+        """Remember the run's processes, then ask the run to stop."""
+        self.track(run)
+        return self.call("stop", run, timeout=_STOP_CALL)
+
+    def kill_supervisor(self, run: str) -> int | None:
+        """Kill the run's supervisor with SIGKILL; return its pid, or None if none."""
+        self.track(run)
+        pid = int_of(self.state(run), "supervisor_pid")
+        if pid is not None:
+            os.kill(pid, signal.SIGKILL)
+        return pid
 
     def state(self, run: str) -> dict[str, Json]:
         """Read the run's state.json."""
@@ -217,28 +248,33 @@ class Dg:
             p.name for p in self.root.iterdir() if (p / "config.json").is_file()
         )
 
-    def stop_all(self) -> list[int]:
-        """Stop every run in the root and make sure its processes have exited.
+    def stop_all(self) -> Cleanup:
+        """Stop every run in the root and make sure every process it had has exited.
 
-        Each run's supervisor and vendor process trees are recorded first. After
-        `dg stop` and a grace period, any recorded process that is still the same
+        A stop that fails is recorded and cleanup goes on with the other runs.
+        After a grace period, every remembered process that is still the same
         process (same start time) is sent SIGKILL.
 
         Returns:
-            The processes that had to be killed; empty when `dg stop` was enough.
+            The processes that had to be killed and the stops that failed.
         """
+        errors: list[str] = []
         runs = self.runs()
-        tracked = {p for run in runs for p in self.process_ids(run)}
         for run in runs:
-            self.stop(run)
-        deadline = time.monotonic() + _STOP_SETTLE
-        while time.monotonic() < deadline and any(alive(p.pid) for p in tracked):
+            try:
+                self.stop(run)
+            except FAILURES as exc:
+                errors.append(f"{run}: {exc!r}"[:300])
+        with self._lock:
+            tracked = set(self._seen)
+        deadline = time.monotonic() + self.stop_settle
+        while time.monotonic() < deadline and any(p.still_running() for p in tracked):
             time.sleep(_POLL)
         survivors = sorted(p.pid for p in tracked if p.still_running())
         for pid in survivors:
             with contextlib.suppress(ProcessLookupError):
                 os.kill(pid, signal.SIGKILL)
-        return survivors
+        return Cleanup(tuple(survivors), tuple(errors))
 
     def process_ids(self, run: str) -> list[Process]:
         """Return the run's supervisor and vendor processes and their descendants."""
@@ -257,6 +293,19 @@ class Dg:
         except OSError, ValueError:
             return False
         return pid is not None and alive(pid)
+
+
+@dataclass(frozen=True, slots=True)
+class Cleanup:
+    """What final cleanup had to do beyond `dg stop`."""
+
+    killed: tuple[int, ...]
+    stop_errors: tuple[str, ...]
+
+    @property
+    def clean(self) -> bool:
+        """Return whether every run stopped through `dg stop` alone."""
+        return not self.killed and not self.stop_errors
 
 
 @dataclass(frozen=True, slots=True)

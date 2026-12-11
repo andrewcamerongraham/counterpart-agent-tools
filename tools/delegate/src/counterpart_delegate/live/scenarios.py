@@ -5,8 +5,6 @@
 Each scenario checks the observable outcome the prototype's script checked.
 """
 
-import os
-import signal
 import sys
 import time
 from collections.abc import Callable
@@ -48,10 +46,9 @@ def kill_supervisor(ctx: Context, run: str) -> int:
     Raises:
         LiveError: The run's state names no supervisor.
     """
-    pid = int_of(ctx.dg.state(run), "supervisor_pid")
+    pid = ctx.dg.kill_supervisor(run)
     if pid is None:
         raise LiveError(f"run {run} has no supervisor_pid")
-    os.kill(pid, signal.SIGKILL)
     return pid
 
 

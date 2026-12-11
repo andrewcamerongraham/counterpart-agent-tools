@@ -2,9 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Soak: many two-turn runs across vendors, several at once, with supervisor kills."""
 
-import os
 import random
-import signal
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -68,10 +66,7 @@ def one(ctx: Context, job: Job) -> Result:
     killed = False
     if job.kill:
         time.sleep(random.uniform(*KILL_AFTER))
-        pid = int_of(ctx.dg.state(run), "supervisor_pid")
-        if pid is not None:
-            os.kill(pid, signal.SIGKILL)
-            killed = True
+        killed = ctx.dg.kill_supervisor(run) is not None
     first, kinds1 = _until_done(ctx, run)
     ctx.dg.send(run, "What was the code word? Reply with only the code word.")
     second, kinds2 = _until_done(ctx, run)
