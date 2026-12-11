@@ -9,7 +9,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from counterpart_delegate.live.client import Event, alive, int_of
+from counterpart_delegate.live.client import FAILURES, Event, alive, int_of
 from counterpart_delegate.live.context import Context, Vendor
 from counterpart_delegate.live.results import Json, Result
 
@@ -107,26 +107,32 @@ def one(ctx: Context, job: Job) -> Result:
     )
 
 
-def check(
-    ctx: Context, runs_per_vendor: int, parallel: int
-) -> tuple[list[str], list[Result]]:
-    """Run the soak and return the expected scenario names and every result.
+KILLS = "soak_supervisor_kills"
+
+
+def names(jobs: list[Job]) -> list[str]:
+    """Return the scenario name of each soak run."""
+    return [f"soak_{job.vendor}_{job.index}" for job in jobs]
+
+
+def _safe(ctx: Context, job: Job) -> Result:
+    try:
+        return one(ctx, job)
+    except FAILURES as exc:
+        detail: dict[str, Json] = {"vendor": str(job.vendor), "error": repr(exc)[:300]}
+        return Result(f"soak_{job.vendor}_{job.index}", False, detail)
+
+
+def check(ctx: Context, jobs: list[Job], parallel: int) -> None:
+    """Run the soak jobs and report each, plus whether every planned kill happened.
 
     The result `soak_supervisor_kills` passes only when every planned kill
     happened and at least one was planned.
     """
-    jobs = plan(runs_per_vendor)
-    expected = [f"soak_{job.vendor}_{job.index}" for job in jobs]
     with ThreadPoolExecutor(parallel) as pool:
-        results = list(pool.map(lambda job: one(ctx, job), jobs))
+        results = list(pool.map(lambda job: _safe(ctx, job), jobs))
     for result in results:
         ctx.report(result.scenario, result.ok, **result.detail)
     planned = sum(job.kill for job in jobs)
     killed = sum(r.detail.get("killed") is True for r in results)
-    ctx.report(
-        "soak_supervisor_kills",
-        planned > 0 and killed == planned,
-        planned=planned,
-        killed=killed,
-    )
-    return [*expected, "soak_supervisor_kills"], ctx.results
+    ctx.report(KILLS, planned > 0 and killed == planned, planned=planned, killed=killed)

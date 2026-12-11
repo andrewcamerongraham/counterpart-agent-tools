@@ -12,9 +12,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 from counterpart_delegate.live import concurrency, soak
-from counterpart_delegate.live.client import Dg, LiveError
+from counterpart_delegate.live.client import FAILURES, Dg, LiveError
 from counterpart_delegate.live.context import Context, Vendor, load_settings
-from counterpart_delegate.live.results import Result, Verdict, judge
+from counterpart_delegate.live.results import Json, Result, Verdict, judge
 from counterpart_delegate.live.scenarios import GROUPS, Group
 
 DEFAULT_REPORTS = Path("evals/delegate/reports")
@@ -69,14 +69,13 @@ def select(names: list[str]) -> list[Group]:
     return [known[n] for n in names] if names else list(GROUPS)
 
 
-def run_groups(ctx: Context, groups: list[Group]) -> list[str]:
+def run_groups(ctx: Context, groups: list[Group]) -> None:
     """Run scenario groups; a group that raises reports its error instead."""
     for group in groups:
         try:
             group.run(ctx)
-        except (LiveError, OSError, ValueError, KeyError) as exc:
+        except FAILURES as exc:
             ctx.report(group.name, False, error=repr(exc)[:300])
-    return [name for g in groups for name in g.produces]
 
 
 def write_report(
@@ -120,24 +119,31 @@ def main(argv: list[str] | None = None) -> int:
     try:
         match args.command:
             case "scenarios":
-                expected = run_groups(ctx, select(args.names))
+                groups = select(args.names)
+                expected = [name for g in groups for name in g.produces]
+                run_groups(ctx, groups)
             case "concurrency":
                 expected = ["S14_concurrency"]
                 result = concurrency.check(ctx)
                 ctx.report(result.scenario, result.ok, **result.detail)
             case "soak":
-                expected, _ = soak.check(ctx, args.runs_per_vendor, args.parallel)
+                jobs = soak.plan(args.runs_per_vendor)
+                expected = [*soak.names(jobs), soak.KILLS]
+                soak.check(ctx, jobs, args.parallel)
             case _:
                 raise LiveError(f"unknown command {args.command}")
-    except LiveError as exc:
-        ctx.report(label, False, error=str(exc)[:300])
+    except FAILURES as exc:
+        ctx.report(label, False, error=repr(exc)[:300])
     finally:
-        ctx.dg.stop_all()
-        if not args.keep:
+        killed = ctx.dg.stop_all()
+        if killed:
+            pids: list[Json] = list(killed)
+            ctx.report("cleanup", False, killed=pids, kept=str(work))
+        elif not args.keep:
             shutil.rmtree(work, ignore_errors=True)
-    verdict = judge(expected, ctx.results)
-    summary = write_report(args.reports, label, ctx.results, verdict)
-    sys.stdout.write(f"{verdict.summary()}\nreport: {summary}\n")
+        verdict = judge(expected, ctx.results)
+        summary = write_report(args.reports, label, ctx.results, verdict)
+        sys.stdout.write(f"{verdict.summary()}\nreport: {summary}\n")
     return verdict.exit_code()
 
 
