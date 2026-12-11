@@ -214,3 +214,20 @@ def test_a_wait_timeout_is_an_event(tmp_path: Path) -> None:
     dg = Dg(tmp_path / "runs", tmp_path / "c.json")
     dg.executable = str(fake)
     assert dg.wait("r1", timeout=1).kind == "timeout"
+
+
+def _sends(ctx: Context) -> None:
+    ctx.dg.send("r1", "hello")
+
+
+def test_a_hung_command_becomes_a_failing_result(tmp_path: Path) -> None:
+    """A dg command that never returns is cut off and its group reports a failure."""
+    fake = tmp_path / "dg"
+    fake.write_text("#!/bin/sh\nexec sleep 60\n", encoding="utf-8")
+    fake.chmod(0o755)
+    dg = Dg(tmp_path / "runs", tmp_path / "c.json", call_limit=0.5)
+    dg.executable = str(fake)
+    ctx = Context(dg, Vendor.CLAUDE, load_settings(None, {}), tmp_path)
+    run_groups(ctx, [Group("hung", ("S1_result",), _sends)])
+    assert [(r.scenario, r.ok) for r in ctx.results] == [("hung", False)]
+    assert "TimeoutExpired" in str(ctx.results[0].detail["error"])

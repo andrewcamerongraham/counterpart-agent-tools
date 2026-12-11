@@ -21,6 +21,7 @@ _STOP_SETTLE = 30.0
 _POLL = 0.5
 _START_FIELD = 19
 _STOP_CALL = 60.0
+_CALL_LIMIT = 900.0
 
 
 class LiveError(Exception):
@@ -113,6 +114,7 @@ class Dg:
         config: Path,
         caller: str = "live",
         stop_settle: float = _STOP_SETTLE,
+        call_limit: float = _CALL_LIMIT,
     ) -> None:
         """Bind to a storage root and a configuration file.
 
@@ -121,6 +123,7 @@ class Dg:
             config: The configuration file, given to `dg` as DG_CONFIG.
             caller: The caller name that keeps this caller's wait cursor.
             stop_settle: Seconds cleanup waits for stopped processes to exit.
+            call_limit: Seconds any `dg` command without its own limit may take.
 
         Raises:
             LiveError: No `dg` command is on PATH.
@@ -133,6 +136,7 @@ class Dg:
         self.config = config
         self.caller = caller
         self.stop_settle = stop_settle
+        self.call_limit = call_limit
         self._seen: set[Process] = set()
         self._lock = threading.Lock()
 
@@ -154,12 +158,16 @@ class Dg:
         config: Path | None = None,
         timeout: float | None = None,
     ) -> Reply:
-        """Run one `dg` command and parse the last JSON line it printed."""
+        """Run one `dg` command and parse the last JSON line it printed.
+
+        Raises:
+            subprocess.TimeoutExpired: The command ran past its limit.
+        """
         done = subprocess.run(
             [self.executable, *args],
             capture_output=True,
             text=True,
-            timeout=timeout,
+            timeout=self.call_limit if timeout is None else timeout,
             env=self.env(caller, config),
             check=False,
         )
