@@ -22,7 +22,7 @@ from pathlib import Path
 from counterpart_delegate.adapter import CHILD_NOTE, NO_ANSWER, Adapter, verdict
 from counterpart_delegate.claude import ClaudeAdapter
 from counterpart_delegate.codex import CodexAdapter
-from counterpart_delegate.jsonv import Json, JsonObject, loads_object, text
+from counterpart_delegate.jsonv import Json, JsonObject, integer, loads_object, text
 from counterpart_delegate.opencode import OpenCodeAdapter
 from counterpart_delegate.settings import Settings, Vendor, load_settings
 from counterpart_delegate.store import (
@@ -420,20 +420,36 @@ def forward_to_parent(
     while drain or not stop.is_set():
         for event in read_after(run.events, after):
             after = seq_of(event)
-            run.update_state(_forwarded(after))
             message = parent_message(run.id, event)
-            if message is None:
-                continue
-            record: dict[str, Json] = {
-                "kind": "message",
-                "text": message,
-                "from_child": run.id,
-                "child_seq": after,
-            }
-            append(parent.inbox, record)
+            if message is not None and not _already_forwarded(parent, run.id, after):
+                record: dict[str, Json] = {
+                    "kind": "message",
+                    "text": message,
+                    "from_child": run.id,
+                    "child_seq": after,
+                }
+                append(parent.inbox, record)
+            run.update_state(_forwarded(after))
         if drain:
             return
         time.sleep(FORWARD_SECONDS)
+
+
+def _already_forwarded(parent: Run, child_id: str, child_seq: int) -> bool:
+    """Report whether the parent's inbox already holds this child event.
+
+    The cursor moves only after the post, so a crash between the two posts
+    the event again on restart; this check drops that repeat.
+    """
+    return any(
+        record.get("from_child") == child_id and _seq_of_child(record) == child_seq
+        for record in read_after(parent.inbox, 0)
+    )
+
+
+def _seq_of_child(record: JsonObject) -> int:
+    """Return the child event sequence a forwarded inbox record carries."""
+    return integer(record.get("child_seq")) or 0
 
 
 def supervisor_alive(run: Run) -> bool:
