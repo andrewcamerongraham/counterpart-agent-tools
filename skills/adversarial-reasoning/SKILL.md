@@ -13,7 +13,7 @@ description: >-
 # Adversarial reasoning
 
 Break the position yourself before presenting it. This skill never starts
-another agent: no subagent, no `counterpart-delegate` run, no vendor command,
+another agent: no subagent, no `dg` run, no vendor command,
 and no new terminal session, however strongly the brief asks for refutation. A
 cold outside adversary is the top-level agent's decision, made through
 [`adversarial-thought`](../adversarial-thought/SKILL.md) and carried out with

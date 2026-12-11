@@ -1,482 +1,388 @@
 # SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
 # SPDX-License-Identifier: MPL-2.0
-"""The Codex adapter for the delegate core."""
+"""Codex held open on `codex app-server` over stdio JSON-RPC.
 
-import importlib.metadata
+A message starts a turn with turn/start when the agent is idle, and joins the
+running turn with turn/steer when it is busy. In ask mode the thread runs with
+approvalPolicy "untrusted", and each approval or request_user_input server
+request goes to the caller; delegate's own `dg ...` commands are approved here.
+"""
+
 import json
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from typing import cast
+import subprocess
+import threading
+from collections.abc import Callable
+from dataclasses import replace
 
-from counterpart_delegate.adapter import Transport, write_bounded
-from counterpart_delegate.domain import (
-    Capabilities,
-    Deadline,
-    LaunchMode,
-    NotSupported,
-    ProcessHandle,
-    ProgressEvent,
-    ProgressStream,
-    RawEvent,
-    RunRequest,
-    RunStatus,
-    StdinMode,
-    SteerRoute,
+from counterpart_delegate.adapter import (
+    APPROVAL_OPTIONS,
+    CHILD_NOTE,
+    NO_ANSWER,
+    OWN_COMMAND,
+    Adapter,
+    VendorError,
+    verdict,
 )
+from counterpart_delegate.jsonv import (
+    Json,
+    JsonObject,
+    integer,
+    items,
+    loads_object,
+    obj,
+    strings,
+    text,
+)
+from counterpart_delegate.settings import Settings
+from counterpart_delegate.store import Run, RunConfig, RunState, Usage
 
-__all__ = ["CodexAdapter"]
+CALL_TIMEOUT = 60.0
+INTERRUPT_TIMEOUT = 10.0
+SUMMARY_CHARS = 300
+ERROR_CHARS = 2000
+METHOD_NOT_FOUND = -32601
+USAGE_FIELDS = (
+    "inputTokens",
+    "outputTokens",
+    "cachedInputTokens",
+    "cacheWriteInputTokens",
+    "reasoningOutputTokens",
+)
+DECISIONS: dict[str, str] = {"allow": "accept", "always": "acceptForSession"}
 
-_EXEC = LaunchMode.codex_exec
-_APP = LaunchMode.codex_app_server
-_INITIALIZE_ID = 1
-_THREAD_START_ID = 2
-_TURN_START_ID = 3
-_INTERRUPT_ID = 4
-_STEER_ID = 5
+type Responder = Callable[[JsonObject], None]
 
 
-@dataclass(frozen=True, slots=True)
-class _CodexState:
-    """The per-run values that the app-server handshake needs."""
+class CodexAdapter(Adapter):
+    """Drive Codex over its app-server protocol."""
 
-    request: RunRequest
+    def __init__(self, run: Run, config: RunConfig, settings: Settings) -> None:
+        """Prepare the adapter; start() launches Codex."""
+        super().__init__(run, config, settings)
+        self.waiting: dict[int, threading.Event] = {}
+        self.replies: dict[int, JsonObject] = {}
+        self.next_id = 0
+        self.turn: str | None = None
+        self.thread = ""
+        self.texts: list[str] = []
+        self.write_lock = threading.Lock()
+        self.usage_mark: dict[str, int] | None = None
 
-
-class CodexAdapter:
-    """The Codex CLI in its exec and app-server modes."""
-
-    name: str = "codex"
-    executable: str = "codex"
-    modes: tuple[LaunchMode, ...] = (_EXEC, _APP)
-    default_mode: LaunchMode = _EXEC
-
-    def capabilities(self, mode: LaunchMode) -> Capabilities:
-        """Return the declared abilities in one launch mode."""
-        if mode == _EXEC:
-            return Capabilities(
-                prompt_stdin_closed=True,
-                steer=False,
-                interrupt=False,
-                progress_stream=True,
-                served_model=False,
-                served_effort=False,
+    def start(self, prompt: str | None, *, resume: bool) -> None:
+        """Launch the app server, open or resume the thread, and start a turn."""
+        with (self.run.dir / "vendor.stderr").open("a", encoding="utf-8") as err:
+            proc = subprocess.Popen(
+                [self.executable(), "app-server"],
+                cwd=self.config.cwd,
+                start_new_session=True,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=err,
+                text=True,
+                bufsize=1,
+                env=self.child_env(),
             )
-        if mode == _APP:
-            return Capabilities(
-                prompt_stdin_closed=False,
-                steer=True,
-                interrupt=True,
-                progress_stream=True,
-                served_model=True,
-                served_effort=False,
+        self.attach(proc)
+        threading.Thread(target=self._read, daemon=True).start()
+        client: JsonObject = {"name": "counterpart-delegate", "version": "0"}
+        self.call("initialize", {"clientInfo": client})
+        self._send({"jsonrpc": "2.0", "method": "initialized"})
+        common: JsonObject = {
+            "cwd": self.config.cwd,
+            "approvalPolicy": "untrusted" if self.ask_mode else "never",
+            "sandbox": "danger-full-access",
+            "model": self.config.model or None,
+            "developerInstructions": CHILD_NOTE,
+        }
+        session = self.run.state().session_id
+        if resume and session:
+            reply = self.call("thread/resume", {"threadId": session, **common})
+        else:
+            reply = self.call("thread/start", common)
+        thread = text(obj(obj(reply.get("result")).get("thread")).get("id"))
+        if thread is None:
+            msg = f"codex did not open a thread: {json.dumps(reply)[:ERROR_CHARS]}"
+            raise VendorError(msg)
+        self.thread = thread
+        self.run.update_state(lambda s: replace(s, session_id=thread))
+        if prompt is not None:
+            self.deliver(prompt)
+
+    def _send(self, message: JsonObject) -> None:
+        stdin = self.require_proc().stdin
+        if stdin is None:
+            msg = "codex has no input pipe"
+            raise VendorError(msg)
+        with self.write_lock:
+            stdin.write(json.dumps(message) + "\n")
+            stdin.flush()
+
+    def call(
+        self, method: str, params: JsonObject, timeout: float = CALL_TIMEOUT
+    ) -> JsonObject:
+        """Send one request and wait for its reply, or a timeout error."""
+        with self.write_lock:
+            self.next_id += 1
+            request_id = self.next_id
+        event = threading.Event()
+        self.waiting[request_id] = event
+        self._send(
+            {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
+        )
+        event.wait(timeout)
+        return self.replies.pop(request_id, {"error": "timeout"})
+
+    def deliver(self, message: str) -> None:
+        """Steer the running turn, or start a new one."""
+        content: list[Json] = [{"type": "text", "text": message}]
+        with self.lock:
+            active = self.turn
+        if active:
+            steer: JsonObject = {
+                "threadId": self.thread,
+                "expectedTurnId": active,
+                "input": content,
+            }
+            if "error" not in self.call("turn/steer", steer):
+                return
+        self.set_busy(busy=True)
+        params: JsonObject = {"threadId": self.thread, "input": content}
+        if self.config.effort:
+            params["effort"] = self.config.effort
+        reply = self.call("turn/start", params)
+        turn = text(obj(obj(reply.get("result")).get("turn")).get("id"))
+        if turn is not None:
+            with self.lock:
+                self.turn = turn
+
+    def interrupt(self) -> None:
+        """Interrupt the running turn, if any."""
+        with self.lock:
+            turn = self.turn
+        if turn:
+            self.call(
+                "turn/interrupt",
+                {"threadId": self.thread, "turnId": turn},
+                timeout=INTERRUPT_TIMEOUT,
             )
-        raise NotSupported(self.name, mode, "capabilities")
 
-    def stdin_mode(self, mode: LaunchMode) -> StdinMode:
-        """Return how Codex receives input in one launch mode."""
-        if mode == _EXEC:
-            return StdinMode.closed
-        if mode == _APP:
-            return StdinMode.stream_json
-        raise NotSupported(self.name, mode, "stdin")
+    def _responder(self, request_id: Json) -> Responder:
+        def respond(result: JsonObject) -> None:
+            self._send({"jsonrpc": "2.0", "id": request_id, "result": result})
 
-    def steer_route(self, mode: LaunchMode) -> SteerRoute | None:
-        """Return the steering route in one launch mode, or None."""
-        if mode == _EXEC:
-            return None
-        if mode == _APP:
-            return SteerRoute.app_server
-        raise NotSupported(self.name, mode, "steer")
+        return respond
 
-    def build_command(self, request: RunRequest) -> list[str]:
-        """Build the Codex argv for the request's mode."""
-        mode = request.mode if request.mode is not None else self.default_mode
-        prompt = request.prompt.decode("utf-8")
-        if mode == _EXEC:
-            command = [self.executable, "exec", "--json"]
-            if request.requested_model is not None:
-                command.extend(["--model", request.requested_model])
-            if request.requested_effort is not None:
-                command.extend(
-                    ["-c", f"model_reasoning_effort={request.requested_effort}"]
-                )
-            command.append(prompt)
-            return command
-        if mode == _APP:
-            return [self.executable, "app-server"]
-        raise NotSupported(self.name, mode, "command")
+    def _on_server_request(
+        self, request_id: Json, method: str, params: JsonObject
+    ) -> None:
+        respond = self._responder(request_id)
+        match method:
+            case "item/commandExecution/requestApproval" | "execCommandApproval":
+                self._approve_command(respond, params)
+            case "item/fileChange/requestApproval" | "applyPatchApproval":
+                self._approve_file_change(respond, params)
+            case "item/permissions/requestApproval":
+                self._approve_permissions(respond, params)
+            case "item/tool/requestUserInput":
+                self._ask_user(respond, params)
+            case "mcpServer/elicitation/request":
+                respond({"action": "decline"})
+            case _:
+                error: JsonObject = {
+                    "code": METHOD_NOT_FOUND,
+                    "message": f"dg does not handle {method}",
+                }
+                self._send({"jsonrpc": "2.0", "id": request_id, "error": error})
 
-    def environment_names(self) -> tuple[str, ...]:
-        """Return the allowlisted names the core copies from the request."""
-        return ("OPENAI_API_KEY", "CODEX_HOME")
+    def _approve_command(self, respond: Responder, params: JsonObject) -> None:
+        raw = params.get("command")
+        command = " ".join(strings(raw)) if isinstance(raw, list) else text(raw) or ""
+        if not self.ask_mode or OWN_COMMAND.search(command):
+            respond({"decision": "accept"})
+            return
 
-    def start_run(self, request: RunRequest) -> object | None:
-        """Create the app-server handshake state, or None for exec mode."""
-        mode = request.mode if request.mode is not None else self.default_mode
-        if mode == _APP:
-            return _CodexState(request=request)
-        return None
+        def on_answer(answer: str | None) -> None:
+            choice = verdict(answer)
+            respond({"decision": DECISIONS.get(choice, "decline")})
+            if choice == "deny" and answer:
+                self.deliver(f"Your caller refused that command: {answer}")
 
-    def build_environment(
-        self, base: Mapping[str, str], state: object | None
-    ) -> dict[str, str]:
-        """Return the core allowlist unchanged."""
-        return dict(base)
-
-    def generated_secrets(self, state: object | None) -> tuple[str, ...]:
-        """Return an empty tuple: Codex generates no secret value."""
-        return ()
-
-    def parse_progress(self, event: RawEvent) -> ProgressEvent | None:
-        """Parse one exec JSON event or one JSON-RPC message."""
-        payload = _payload(event)
-        if payload is None:
-            return None
-        method = payload.get("method")
-        if isinstance(method, str):
-            params = payload.get("params")
-            thread_id: str | None = None
-            turn_id: str | None = None
-            text: str | None = None
-            if isinstance(params, dict):
-                values = cast("dict[str, object]", params)
-                thread_id = _string(values.get("threadId"))
-                turn_id = _string(values.get("turnId"))
-                text = _string(values.get("delta"))
-            return ProgressEvent(
-                source=event.source,
-                kind=method,
-                text=text,
-                session_id=None,
-                thread_id=thread_id,
-                turn_id=turn_id,
-                model=None,
-                effort=None,
-                raw=payload,
-            )
-        result = payload.get("result")
-        if isinstance(result, dict):
-            values = cast("dict[str, object]", result)
-            thread = values.get("thread")
-            turn = values.get("turn")
-            return ProgressEvent(
-                source=event.source,
-                kind="response",
-                text=None,
-                session_id=None,
-                thread_id=_identifier(thread),
-                turn_id=_identifier(turn),
-                model=_string(values.get("model")),
-                effort=None,
-                raw=payload,
-            )
-        event_type = _string(payload.get("type"))
-        kind = event_type if event_type is not None else ""
-        item = payload.get("item")
-        text = None
-        if isinstance(item, dict):
-            text = _string(cast("dict[str, object]", item).get("text"))
-        return ProgressEvent(
-            source=event.source,
-            kind=kind,
-            text=text,
-            session_id=None,
-            thread_id=None,
-            turn_id=None,
-            model=None,
-            effort=None,
-            raw=payload,
+        detail: JsonObject = {
+            "command": command,
+            "cwd": params.get("cwd"),
+            "reason": params.get("reason"),
+        }
+        self.relay(
+            "approval",
+            f"shell: {command}",
+            on_answer,
+            options=list(APPROVAL_OPTIONS),
+            detail=detail,
         )
 
-    def final_answer(self, events: ProgressStream) -> str | None:
-        """Return the last agent message, from deltas or exec events."""
-        deltas = [
-            event for event in events.events if event.kind == "item/agentMessage/delta"
-        ]
-        if deltas:
-            last = _item_id(deltas[-1].raw)
-            if last is not None:
-                joined = "".join(
-                    _delta_text(event.raw)
-                    for event in deltas
-                    if _item_id(event.raw) == last
-                )
-                return joined or None
-        for event in reversed(events.events):
-            if event.kind != "item.completed":
-                continue
-            item = event.raw.get("item")
-            if not isinstance(item, dict):
-                continue
-            values = cast("dict[str, object]", item)
-            if values.get("type") != "agent_message":
-                continue
-            text = _string(values.get("text"))
-            if text:
-                return text
-        return None
+    def _approve_file_change(self, respond: Responder, params: JsonObject) -> None:
+        if not self.ask_mode:
+            respond({"decision": "accept"})
+            return
 
-    def served_model(self, events: ProgressStream) -> str | None:
-        """Return the model of the thread/start result, or None."""
-        for event in events.events:
-            if event.kind != "response":
-                continue
-            result = event.raw.get("result")
-            if isinstance(result, dict):
-                model = _string(cast("dict[str, object]", result).get("model"))
-                if model is not None:
-                    return model
-        return None
+        def on_answer(answer: str | None) -> None:
+            respond({"decision": DECISIONS.get(verdict(answer), "decline")})
 
-    def served_effort(self, events: ProgressStream) -> str | None:
-        """Return None: Codex reports no served effort."""
-        return None
+        what = text(params.get("reason")) or text(params.get("itemId")) or ""
+        self.relay(
+            "approval",
+            f"file change: {what}",
+            on_answer,
+            options=list(APPROVAL_OPTIONS),
+            detail=params,
+        )
 
-    def steer(self, handle: ProcessHandle, text: str) -> None:
-        """Write one turn/steer request to the app-server stdin."""
-        if handle.mode != _APP or handle.stdin is None:
-            raise NotSupported(self.name, handle.mode, "steer")
-        thread_id = handle.identifiers.get("thread_id")
-        turn_id = handle.identifiers.get("turn_id")
-        if thread_id is None or turn_id is None:
-            raise NotSupported(self.name, handle.mode, "steer")
-        payload = {
-            "jsonrpc": "2.0",
-            "id": _STEER_ID,
-            "method": "turn/steer",
-            "params": {
-                "threadId": thread_id,
-                "input": [{"type": "text", "text": text}],
-                "expectedTurnId": turn_id,
-            },
-        }
-        deadline = handle.deadline
-        if deadline is None:
-            raise NotSupported(self.name, handle.mode, "steer")
-        write_bounded(handle.stdin, _json_line(payload), deadline)
+    def _approve_permissions(self, respond: Responder, params: JsonObject) -> None:
+        wanted = params.get("permissions")
+        if not self.ask_mode:
+            respond({"permissions": wanted})
+            return
 
-    def interrupt(self, handle: ProcessHandle) -> None:
-        """Write one turn/interrupt request to the app-server stdin."""
-        if handle.mode != _APP or handle.stdin is None:
-            raise NotSupported(self.name, handle.mode, "interrupt")
-        thread_id = handle.identifiers.get("thread_id")
-        turn_id = handle.identifiers.get("turn_id")
-        if thread_id is None or turn_id is None:
-            raise NotSupported(self.name, handle.mode, "interrupt")
-        payload = {
-            "jsonrpc": "2.0",
-            "id": _INTERRUPT_ID,
-            "method": "turn/interrupt",
-            "params": {"threadId": thread_id, "turnId": turn_id},
-        }
-        deadline = handle.deadline
-        if deadline is None:
-            raise NotSupported(self.name, handle.mode, "interrupt")
-        write_bounded(handle.stdin, _json_line(payload), deadline)
+        def on_answer(answer: str | None) -> None:
+            granted: Json = wanted if verdict(answer) != "deny" else {}
+            respond({"permissions": granted})
 
-    def normalize_status(
-        self,
-        exit_code: int | None,
-        signal: int | None,
-        events: ProgressStream,
-    ) -> RunStatus:
-        """Map Codex exit evidence and events to one run status."""
-        terminal = self._terminal_status(events)
-        if terminal is not None:
-            if terminal == "completed":
-                if self.final_answer(events) is None:
-                    return RunStatus.empty_answer
-                return RunStatus.ok
-            return RunStatus.launch_failure
-        if exit_code is not None and exit_code != 0:
-            return RunStatus.launch_failure
-        if self.vendor_error(events) is not None:
-            return RunStatus.launch_failure
-        if self.final_answer(events) is None:
-            return RunStatus.empty_answer
-        return RunStatus.ok
+        self.relay(
+            "approval",
+            f"extra permissions: {json.dumps(wanted)[:SUMMARY_CHARS]}",
+            on_answer,
+            options=["allow", "deny"],
+            detail=params,
+        )
 
-    def vendor_error(self, events: ProgressStream) -> str | None:
-        """Return the vendor-error text when the events carry one."""
-        terminal = self._terminal_status(events)
-        if terminal is not None and terminal != "completed":
-            return "vendor error result"
-        for event in reversed(events.events):
-            if event.kind in ("turn.failed", "error"):
-                return "vendor error result"
-        return None
+    def _ask_user(self, respond: Responder, params: JsonObject) -> None:
+        questions = [obj(q) for q in items(params.get("questions"))]
 
-    def secret_names(self) -> tuple[str, ...]:
-        """Return the allowlisted names whose values the core redacts."""
-        return ("OPENAI_API_KEY",)
+        def on_answer(answer: str | None) -> None:
+            answers: JsonObject = {}
+            for question in questions:
+                given: list[Json] = [answer or NO_ANSWER]
+                answers[text(question.get("id")) or ""] = {"answers": given}
+            respond({"answers": answers})
 
-    def initial_input(self, request: RunRequest) -> bytes | None:
-        """Return the initialize request for the app-server mode."""
-        mode = request.mode if request.mode is not None else self.default_mode
-        if mode != _APP:
-            return None
-        payload = {
-            "jsonrpc": "2.0",
-            "id": _INITIALIZE_ID,
-            "method": "initialize",
-            "params": {
-                "clientInfo": {
-                    "name": "counterpart-delegate",
-                    "version": _package_version(),
-                }
-            },
-        }
-        return _json_line(payload)
+        first = questions[0] if questions else {}
+        shown = (
+            text(first.get("question"))
+            or text(first.get("header"))
+            or json.dumps(params)[:SUMMARY_CHARS]
+        )
+        labels = [text(obj(o).get("label")) or "" for o in items(first.get("options"))]
+        self.relay("question", shown, on_answer, options=labels)
 
-    def next_input(
-        self,
-        handle: ProcessHandle,
-        events: ProgressStream,
-        sent: int,
-    ) -> bytes | None:
-        """Return the next handshake message computed from the events so far."""
-        state = handle.transport
-        if not isinstance(state, _CodexState):
-            return None
-        if sent == 1 and _has_response(events, _INITIALIZE_ID):
-            initialized = {
-                "jsonrpc": "2.0",
-                "method": "initialized",
-                "params": {},
-            }
-            return _json_line(initialized) + self._thread_start(state.request)
-        if sent == 3 and _has_response(events, _THREAD_START_ID):
-            return self._turn_start(state.request, handle)
-        return None
+    def _read(self) -> None:
+        proc = self.require_proc()
+        stdout = proc.stdout
+        if stdout is None:
+            return
+        with (self.run.dir / "vendor.jsonl").open("a", encoding="utf-8") as log:
+            for line in stdout:
+                log.write(line)
+                log.flush()
+                try:
+                    message = loads_object(line)
+                except ValueError:
+                    continue
+                self._on_message(message)
+        self.closed = True
+        self.run.emit("exited", code=proc.wait())
 
-    def input_done(self, events: ProgressStream) -> bool:
-        """Return true after the turn completes."""
-        return self._terminal_status(events) is not None
+    def _on_message(self, message: JsonObject) -> None:
+        method = text(message.get("method"))
+        if "id" in message and method is None:
+            self._on_reply(message)
+            return
+        params = obj(message.get("params"))
+        if "id" in message and method is not None:
+            self._on_server_request(message.get("id"), method, params)
+            return
+        match method:
+            case "turn/started":
+                with self.lock:
+                    self.turn = text(obj(params.get("turn")).get("id"))
+                self.set_busy(busy=True)
+            case "thread/tokenUsage/updated":
+                self._on_usage(params)
+            case "item/completed":
+                self._on_item(obj(params.get("item")))
+            case "error":
+                self.last_error = json.dumps(params.get("error") or params)[
+                    :ERROR_CHARS
+                ]
+            case "turn/completed":
+                self._on_turn_completed(obj(params.get("turn")))
+            case _:
+                return
 
-    def open_transport(
-        self,
-        handle: ProcessHandle,
-        events: ProgressStream,
-        deadline: Deadline,
-        cancelled: Callable[[], bool],
-    ) -> Transport | None:
-        """Return None: Codex uses stdin and stdout, not a transport."""
-        return None
+    def _on_reply(self, message: JsonObject) -> None:
+        request_id = integer(message.get("id"))
+        if request_id is None:
+            return
+        self.replies[request_id] = message
+        event = self.waiting.pop(request_id, None)
+        if event is not None:
+            event.set()
 
-    def run_complete(self, events: ProgressStream) -> bool:
-        """Return true after the turn/completed notification."""
-        return self._terminal_status(events) is not None
+    def _on_usage(self, params: JsonObject) -> None:
+        total = obj(obj(params.get("tokenUsage")).get("total"))
+        current = {k: integer(total.get(k)) or 0 for k in USAGE_FIELDS}
+        previous = self.usage_mark
+        if previous is None:
+            previous = self.run.state().codex_usage_mark or dict.fromkeys(current, 0)
+        delta = {k: current[k] - previous.get(k, 0) for k in current}
+        self.add_usage(
+            Usage(
+                uncached_input=delta["inputTokens"] - delta["cachedInputTokens"],
+                output=delta["outputTokens"],
+                cache_read=delta["cachedInputTokens"],
+                cache_write=delta["cacheWriteInputTokens"],
+                reasoning=delta["reasoningOutputTokens"],
+            )
+        )
+        self.usage_mark = current
 
-    def stop_after_interrupt(self, mode: LaunchMode) -> bool:
-        """Return true in the app-server mode: the core stops the server."""
-        return mode == _APP
+        def mark(state: RunState) -> RunState:
+            return replace(state, codex_usage_mark=current)
 
-    def _thread_start(self, request: RunRequest) -> bytes:
-        params: dict[str, object] = {
-            "cwd": str(request.cwd),
-            "approvalPolicy": "never",
-        }
-        if request.requested_model is not None:
-            params["model"] = request.requested_model
-        payload = {
-            "jsonrpc": "2.0",
-            "id": _THREAD_START_ID,
-            "method": "thread/start",
-            "params": params,
-        }
-        return _json_line(payload)
+        self.run.update_state(mark)
 
-    def _turn_start(self, request: RunRequest, handle: ProcessHandle) -> bytes | None:
-        thread_id = handle.identifiers.get("thread_id")
-        if thread_id is None:
-            return None
-        params: dict[str, object] = {
-            "threadId": thread_id,
-            "input": [{"type": "text", "text": request.prompt.decode("utf-8")}],
-        }
-        if request.requested_model is not None:
-            params["model"] = request.requested_model
-        if request.requested_effort is not None:
-            params["effort"] = request.requested_effort
-        payload = {
-            "jsonrpc": "2.0",
-            "id": _TURN_START_ID,
-            "method": "turn/start",
-            "params": params,
-        }
-        return _json_line(payload)
+    def _on_item(self, item: JsonObject) -> None:
+        if item.get("type") != "agentMessage":
+            return
+        said = text(item.get("text")) or ""
+        self.texts.append(said)
+        questions = items(item.get("questions"))
+        if not questions:
+            return
+        question = obj(questions[0])
+        title = text(question.get("title"))
 
-    def _terminal_status(self, events: ProgressStream) -> str | None:
-        for event in reversed(events.events):
-            if event.kind != "turn/completed":
-                continue
-            params = event.raw.get("params")
-            if not isinstance(params, dict):
-                continue
-            turn = cast("dict[str, object]", params).get("turn")
-            if not isinstance(turn, dict):
-                continue
-            return _string(cast("dict[str, object]", turn).get("status"))
-        return None
+        def on_answer(answer: str | None) -> None:
+            if answer is None:
+                self.deliver(f"No answer to '{title}'; use your judgement.")
+            else:
+                self.deliver(f"Answer to '{title}': {answer}")
 
+        self.relay(
+            "question",
+            title or said,
+            on_answer,
+            options=strings(question.get("options")),
+        )
 
-def _payload(event: RawEvent) -> Mapping[str, object] | None:
-    if event.line is not None:
-        text = event.line.strip()
-        if not text:
-            return None
-        try:
-            decoded: object = json.loads(text)
-        except json.JSONDecodeError:
-            return None
-    else:
-        decoded = dict(event.data)
-    if not isinstance(decoded, dict):
-        return None
-    return cast("dict[str, object]", decoded)
-
-
-def _string(value: object) -> str | None:
-    if isinstance(value, str) and value:
-        return value
-    return None
-
-
-def _identifier(value: object) -> str | None:
-    if not isinstance(value, dict):
-        return None
-    return _string(cast("dict[str, object]", value).get("id"))
-
-
-def _item_id(payload: Mapping[str, object]) -> str | None:
-    params = payload.get("params")
-    if not isinstance(params, dict):
-        return None
-    return _string(cast("dict[str, object]", params).get("itemId"))
-
-
-def _delta_text(payload: Mapping[str, object]) -> str:
-    params = payload.get("params")
-    if not isinstance(params, dict):
-        return ""
-    return _string(cast("dict[str, object]", params).get("delta")) or ""
-
-
-def _has_response(events: ProgressStream, identifier: int) -> bool:
-    for event in events.events:
-        if event.raw.get("id") != identifier:
-            continue
-        if "result" in event.raw:
-            return True
-    return False
-
-
-def _json_line(payload: Mapping[str, object]) -> bytes:
-    return (json.dumps(dict(payload), separators=(",", ":")) + "\n").encode("utf-8")
-
-
-def _package_version() -> str:
-    try:
-        return importlib.metadata.version("counterpart-delegate")
-    except importlib.metadata.PackageNotFoundError:
-        return "0"
+    def _on_turn_completed(self, turn: JsonObject) -> None:
+        with self.lock:
+            self.turn = None
+        status = text(turn.get("status"))
+        error: Json = None
+        if status == "failed":
+            failure = turn.get("error")
+            error = json.dumps(failure) if failure else self.last_error or "failed"
+        self.last_error = None
+        answer = self.texts[-1] if self.texts else ""
+        self.texts = []
+        self.finish_turn(answer, status=status, error=error)

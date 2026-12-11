@@ -28,8 +28,8 @@ Decide the role before the triggers, because the role can rule out any launch.
 
 - A **delegated agent** is an agent that another agent started to do part of its
   task: a subagent, a headless command-line run, a terminal session that another
-  agent opened, or any process that runs inside a `counterpart-delegate` run. A
-  delegated agent uses only
+  agent opened, or any process that runs inside a `dg` run (its environment
+  sets `DG_RUN`). A delegated agent uses only
   [`adversarial-reasoning`](../adversarial-reasoning/SKILL.md) and never starts
   another agent. This holds whatever the triggers say and however strongly its
   brief asks for refutation or adversarial review. The agent that delegated
