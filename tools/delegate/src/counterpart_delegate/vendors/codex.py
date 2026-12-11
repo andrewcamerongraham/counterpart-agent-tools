@@ -52,6 +52,7 @@ OPENING_TAG = "opening"
 SANDBOX = "danger-full-access"
 USAGE_KEY = "codex_usage"
 UNREPORTED_KEY = "codex_unreported"
+ACCOUNTED_KEY = "codex_accounted"
 METHOD_NOT_FOUND = -32601
 CLIENT: JsonObject = {"name": "counterpart-delegate", "version": "1"}
 SHELLS = frozenset({"bash", "sh", "zsh"})
@@ -107,6 +108,7 @@ class CodexState:
     error: str = ""
     mark: Usage = field(default_factory=Usage)
     used: Usage = field(default_factory=Usage)
+    accounted: Usage = field(default_factory=Usage)
 
 
 type Step = tuple[CodexState, list[Signal], Outgoing]
@@ -224,9 +226,10 @@ def _on_turn_start(state: CodexState, call: Call, message: JsonObject) -> Step:
     """Report a message written once its turn starts.
 
     Codex refuses a start while a turn runs, so the message then steers that
-    turn. Any other refusal is final: the message counts as handled, and the
-    turn ends with an error saying the helper never saw it, so the caller
-    can send it again.
+    turn. Any other refusal is final: the turn ends with an error saying the
+    helper never saw the message, so the caller can send it again, and only
+    then does the message count as handled. A restart between the two sends
+    the message once more rather than losing the error.
     """
     if "error" not in message:
         turn = text(obj(obj(message.get("result")).get("turn")).get("id")) or ""
@@ -239,7 +242,7 @@ def _on_turn_start(state: CodexState, call: Call, message: JsonObject) -> Step:
         f"codex refused the message, so the helper never saw it: {_error_text(message)}"
     )
     state = replace(state, interrupt_wanted=False)
-    refused: list[Signal] = [Written(call.tag), TurnEnded("", Usage(), error)]
+    refused: list[Signal] = [TurnEnded("", Usage(), error), Written(call.tag)]
     return _then((state, refused, []), _after_start(state))
 
 
@@ -298,19 +301,29 @@ def _recorded(checkpoints: JsonObject, key: str) -> Usage:
     return Usage() if recorded is None else Usage.from_json(recorded)
 
 
-def baseline(checkpoints: JsonObject) -> tuple[Usage, Usage]:
+def baseline(checkpoints: JsonObject, accounted: Usage) -> tuple[Usage, Usage]:
     """Return a resumed thread's running total and the usage not yet reported.
 
-    A new thread, or one with no recorded usage, starts from zero.
+    `accounted` is the run's recorded usage total. The saved unreported usage
+    counts only while that total is still the one it was saved against: a
+    different total means the turn end that reported it was recorded before a
+    restart. A new thread, or one with no recorded usage, starts from zero.
     """
-    return _recorded(checkpoints, USAGE_KEY), _recorded(checkpoints, UNREPORTED_KEY)
+    mark = _recorded(checkpoints, USAGE_KEY)
+    if _recorded(checkpoints, ACCOUNTED_KEY) != accounted:
+        return mark, Usage()
+    return mark, _recorded(checkpoints, UNREPORTED_KEY)
 
 
 def _on_usage(state: CodexState, params: JsonObject) -> Step:
     total = _usage(obj(obj(params.get("tokenUsage")).get("total")))
     used = state.used.plus(_minus(total, state.mark))
     state = replace(state, mark=total, used=used)
-    saved: JsonObject = {USAGE_KEY: total.to_json(), UNREPORTED_KEY: used.to_json()}
+    saved: JsonObject = {
+        USAGE_KEY: total.to_json(),
+        UNREPORTED_KEY: used.to_json(),
+        ACCOUNTED_KEY: state.accounted.to_json(),
+    }
     return state, [Checkpoint(saved)], []
 
 
@@ -321,8 +334,13 @@ def _on_turn_completed(state: CodexState, params: JsonObject) -> Step:
         reported = text(obj(turn.get("error")).get("message"))
         error = reported or state.error or "failed"
     ended = TurnEnded(state.said, state.used, error)
-    cleared = Checkpoint({UNREPORTED_KEY: Usage().to_json()})
-    state = replace(state, turn="", said="", error="", used=Usage())
+    accounted = state.accounted.plus(state.used)
+    cleared = Checkpoint(
+        {UNREPORTED_KEY: Usage().to_json(), ACCOUNTED_KEY: accounted.to_json()}
+    )
+    state = replace(
+        state, turn="", said="", error="", used=Usage(), accounted=accounted
+    )
     return _then((state, [ended, cleared], []), _flush(state))
 
 
@@ -553,6 +571,7 @@ class CodexLaunch:
     effort: str | None = None
     ask_approvals: bool = False
     checkpoints: JsonObject = field(default_factory=dict)
+    accounted: Usage = field(default_factory=Usage)
 
 
 def thread_settings(launch: CodexLaunch) -> JsonObject:
@@ -602,7 +621,7 @@ class CodexSession:
         self._start = start
         self._transport: Transport | None = None
         self._pump: Pump | None = None
-        mark, unreported = baseline(launch.checkpoints)
+        mark, unreported = baseline(launch.checkpoints, launch.accounted)
         self._state = CodexState(
             pid=0,
             cwd=str(launch.cwd),
@@ -612,6 +631,7 @@ class CodexSession:
             ask_approvals=launch.ask_approvals,
             mark=mark,
             used=unreported,
+            accounted=launch.accounted,
         )
 
     def _pipe(self) -> Transport:
