@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/delegate/tests/test_start_lock.py"
+
+[[substitution]]
+replaced = "The real claude executable and its stream-json session"
+by = "A temporary Python program named claude (built by fake_env in tests/fake_claude.py) that prints an init event and then echoes, or stays silent, as the test needs"
+real = "The dg command line, the detached supervisor, the run folder, file locks, process groups and signals all run for real"
+reason = "Offline proof needs no vendor CLI, network or subscription; Claude's own reasoning and tool use are outside the claim"
