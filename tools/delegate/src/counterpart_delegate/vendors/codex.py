@@ -54,6 +54,8 @@ USAGE_KEY = "codex_usage"
 UNREPORTED_KEY = "codex_unreported"
 ACCOUNTED_KEY = "codex_accounted"
 HELD_PREFIX = "refusal:"
+REASONS_KEY = "codex_reasons"
+REPLAY_PREFIX = "reason:"
 METHOD_NOT_FOUND = -32601
 CLIENT: JsonObject = {"name": "counterpart-delegate", "version": "1"}
 SHELLS = frozenset(
@@ -103,6 +105,7 @@ class CodexState:
     thread: str = ""
     turn: str = ""
     starting: bool = False
+    steering: bool = False
     interrupt_wanted: bool = False
     failed: bool = False
     next_id: int = 0
@@ -115,6 +118,7 @@ class CodexState:
     used: Usage = field(default_factory=Usage)
     accounted: Usage = field(default_factory=Usage)
     held: dict[str, tuple[JsonObject, str]] = field(default_factory=dict)
+    reasons: dict[str, str] = field(default_factory=dict)
 
 
 type Step = tuple[CodexState, list[Signal], Outgoing]
@@ -169,9 +173,10 @@ def _start_turn(state: CodexState, said: str, tag: str) -> Step:
 def deliver(state: CodexState, said: str, tag: str) -> Step:
     """Hand the helper a message: steer the running turn, or start one.
 
-    Until the thread is open, or while a turn is starting, the message waits.
+    Messages go one at a time and in order: until the thread is open, while
+    another message is on its way, or while earlier messages wait, it waits.
     """
-    if not state.thread or state.starting:
+    if not state.thread or state.starting or state.steering or state.waiting:
         return replace(state, waiting=(*state.waiting, (said, tag))), [], []
     if state.turn:
         params: JsonObject = {
@@ -180,7 +185,7 @@ def deliver(state: CodexState, said: str, tag: str) -> Step:
             "input": _input(said),
         }
         call = Call("turn/steer", tag, said, state.turn)
-        return _request(state, "turn/steer", params, call)
+        return _request(replace(state, steering=True), "turn/steer", params, call)
     return _start_turn(state, said, tag)
 
 
@@ -242,8 +247,7 @@ def _on_turn_start(state: CodexState, call: Call, message: JsonObject) -> Step:
         state = replace(state, turn=state.turn or turn)
         return _then((state, [Written(call.tag)], []), _after_start(state))
     if state.turn:
-        step = deliver(replace(state, starting=False), call.said, call.tag)
-        return _then(step, _after_start(step[0]))
+        return _after_start(_first(state, call.said, call.tag))
     error = (
         f"codex refused the message, so the helper never saw it: {_error_text(message)}"
     )
@@ -252,26 +256,33 @@ def _on_turn_start(state: CodexState, call: Call, message: JsonObject) -> Step:
     return _then((state, refused, []), _after_start(state))
 
 
-def _on_steer(state: CodexState, call: Call, message: JsonObject) -> Step:
-    """Report a steer written, or send its message again once it can go.
+def _first(state: CodexState, said: str, tag: str) -> CodexState:
+    """Put a message back at the front of the queue, ahead of later ones."""
+    return replace(state, waiting=((said, tag), *state.waiting))
 
+
+def _on_steer(state: CodexState, call: Call, message: JsonObject) -> Step:
+    """Report a steer written, or queue its message again at the front.
+
+    A message refused while its turn still runs waits for that turn to end.
     A refusal held for this steer's reason goes at once, since the turn waits
-    for it. The reason then keeps the caller's tag, so the caller's answer
+    for it; the reason then keeps the caller's tag, so the caller's answer
     counts as written only once Codex takes the reason.
     """
+    state = replace(state, steering=False)
     if "error" not in message:
-        return state, [Written(call.tag)], []
+        return _then((state, [Written(call.tag)], []), _flush(state))
     step: Step = state, [], []
     if call.tag in state.held:
         held = dict(state.held)
         response, caller_tag = held.pop(call.tag)
-        step = replace(state, held=held), [], [(response, RPC_TAG)]
+        state = _retag(replace(state, held=held), call.tag, caller_tag)
+        step = state, [], [(response, RPC_TAG)]
         call = replace(call, tag=caller_tag)
-    state = step[0]
+    state = _first(state, call.said, call.tag)
     if state.turn and state.turn == call.turn:
-        waiting = (*state.waiting, (call.said, call.tag))
-        return _then(step, (replace(state, waiting=waiting), [], []))
-    return _then(step, deliver(state, call.said, call.tag))
+        return state, step[1], step[2]
+    return _then((state, step[1], step[2]), _flush(state))
 
 
 def _on_response(state: CodexState, message: JsonObject) -> Step:
@@ -319,6 +330,30 @@ def _minus(after: Usage, before: Usage) -> Usage:
 def _recorded(checkpoints: JsonObject, key: str) -> Usage:
     recorded = checkpoints.get(key)
     return Usage() if recorded is None else Usage.from_json(recorded)
+
+
+def saved_reasons(checkpoints: JsonObject) -> dict[str, str]:
+    """Return the refusal reasons Codex had not taken before a restart."""
+    found = (text(entry) for entry in items(checkpoints.get(REASONS_KEY)))
+    return {f"{REPLAY_PREFIX}{n}": said for n, said in enumerate(found) if said}
+
+
+def restore(state: CodexState, checkpoints: JsonObject) -> CodexState:
+    """Queue the refusal reasons a restarted session must still send."""
+    reasons = saved_reasons(checkpoints)
+    waiting = tuple((said, tag) for tag, said in reasons.items())
+    return replace(state, reasons=reasons, waiting=waiting)
+
+
+def _saving(state: CodexState) -> Checkpoint:
+    return Checkpoint({REASONS_KEY: list(state.reasons.values())})
+
+
+def _retag(state: CodexState, old: str, new: str) -> CodexState:
+    if old not in state.reasons:
+        return state
+    reasons = {(new if t == old else t): said for t, said in state.reasons.items()}
+    return replace(state, reasons=reasons)
 
 
 def baseline(checkpoints: JsonObject, accounted: Usage) -> tuple[Usage, Usage]:
@@ -482,19 +517,29 @@ def _on_server_request(
 
 
 def _release(step: Step) -> Step:
-    """Send each held refusal whose reason Codex has now taken."""
+    """Act on each message Codex has now taken.
+
+    A held refusal whose reason Codex took is sent. A refusal reason Codex
+    took is no longer saved for a restart; it is dropped after its Written,
+    so a crash between the two sends the reason again rather than losing it.
+    """
     state, signals, outgoing = step
-    if not state.held:
+    if not state.held and not state.reasons:
         return step
     held = dict(state.held)
+    reasons = dict(state.reasons)
     kept: list[Signal] = []
     sent = list(outgoing)
     for signal in signals:
+        taken = isinstance(signal, Written) and signal.tag in reasons
         if isinstance(signal, Written) and signal.tag in held:
             sent.append(held.pop(signal.tag))
         else:
             kept.append(signal)
-    return replace(state, held=held), kept, sent
+        if taken and isinstance(signal, Written):
+            reasons.pop(signal.tag)
+            kept.append(_saving(replace(state, reasons=reasons)))
+    return replace(state, held=held, reasons=reasons), kept, sent
 
 
 def _translate(state: CodexState, message: JsonObject) -> Step:
@@ -560,18 +605,22 @@ def reply(
     """Answer one of Codex's requests; Written(tag) follows once Codex has it.
 
     A JSON-RPC request gets a response. A question Codex asked in a message
-    gets its answer as input to the turn. Codex's refusal carries no reason,
-    so the caller's reason goes first as input, and the refusal is held until
-    Codex has taken it: a model given the refusal first answers before the
-    reason arrives. The refusal counts as written once it is sent. A refusal
-    for a request this process never saw, such as one from before a restart, still sends
-    the reason. A request not open in this process
-    is reported written at once, since nothing waits for it.
+    gets its answer as input to the turn.
+
+    Codex's refusal carries no reason, so the caller's reason goes first as
+    input and is saved until Codex takes it, so a restart sends it again. The
+    refusal is held until Codex has the reason, since a model given the
+    refusal first answers before the reason arrives; if the reason must wait,
+    the refusal goes at once, because the turn waits for it, and the reason
+    keeps the caller's tag. Either way the caller's answer counts as written
+    once both have gone. A refusal for a request this process never saw, such
+    as one from before a restart, still sends the reason; any other answer to
+    such a request is reported written at once, since nothing waits for it.
     """
     entry = state.requests.get(handle)
     if entry is None:
         if isinstance(decision, Deny):
-            return deliver(state, _refusal(decision), tag)
+            return _reason(state, _refusal(decision), tag)
         return state, [Written(tag)], []
     remaining = {h: r for h, r in state.requests.items() if h != handle}
     state = replace(state, requests=remaining)
@@ -581,9 +630,21 @@ def reply(
     response = _respond(entry.get("id"), _decision_result(entry, decision))
     if isinstance(decision, Deny) and entry.get("method") != USER_INPUT:
         hold = f"{HELD_PREFIX}{handle}"
-        state = replace(state, held={**state.held, hold: (response, tag)})
-        return deliver(state, _refusal(decision), hold)
+        step = _reason(state, _refusal(decision), hold)
+        if (_refusal(decision), hold) not in step[0].waiting:
+            return replace(
+                step[0], held={**step[0].held, hold: (response, tag)}
+            ), *step[1:]
+        state = _retag(step[0], hold, tag)
+        waiting = tuple((s, tag if t == hold else t) for s, t in state.waiting)
+        return replace(state, waiting=waiting), step[1], [*step[2], (response, RPC_TAG)]
     return state, [], [(response, tag)]
+
+
+def _reason(state: CodexState, said: str, tag: str) -> Step:
+    """Save a refusal reason for a restart, then send it as input."""
+    state = replace(state, reasons={**state.reasons, tag: said})
+    return _then((state, [_saving(state)], []), deliver(state, said, tag))
 
 
 @dataclass(frozen=True, slots=True)
@@ -660,6 +721,7 @@ class CodexSession:
             used=unreported,
             accounted=launch.accounted,
         )
+        self._state = restore(self._state, launch.checkpoints)
 
     def _pipe(self) -> Transport:
         if self._transport is None:
