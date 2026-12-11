@@ -1,0 +1,287 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+"""The one process per run that drives the vendor session.
+
+It never blocks on one wait: each pass reads at most one signal for a short
+time, then handles the stop request, the inbox, answers and time limits.
+"""
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+
+from counterpart_delegate import proctree
+from counterpart_delegate.records import events, mailbox
+from counterpart_delegate.records.run import PendingRequest, Run, RunConfig, RunState
+from counterpart_delegate.settings import (
+    ConfigError,
+    Settings,
+    config_path,
+    load_settings,
+)
+from counterpart_delegate.vendors.claude import (
+    ClaudeLaunch,
+    ClaudeSession,
+    VendorStartError,
+    version_warning,
+)
+from counterpart_delegate.vendors.port import (
+    Allow,
+    Answer,
+    Asked,
+    Checkpoint,
+    Decision,
+    Deny,
+    Exited,
+    Progress,
+    Prompt,
+    Resume,
+    Signal,
+    Started,
+    Timeout,
+    TurnEnded,
+    VendorSession,
+)
+
+TICK = 0.2
+REFUSED = "The caller refused this."
+ALLOW_WORDS = frozenset({"allow", "always", "yes", "y", "ok"})
+
+
+def shim(folder: Path) -> Path:
+    """Write the `dg` command the helper runs, and return its folder.
+
+    It runs this delegate with this interpreter, whatever the helper's PATH.
+    """
+    bin_dir = folder / "bin"
+    bin_dir.mkdir(mode=0o700, exist_ok=True)
+    script = bin_dir / "dg"
+    script.write_text(
+        f'#!/bin/sh\nexec "{sys.executable}" -m counterpart_delegate "$@"\n',
+        encoding="utf-8",
+    )
+    script.chmod(0o700)
+    return bin_dir
+
+
+def child_environment(run: Run, settings: Settings, vendor: str) -> dict[str, str]:
+    """Return the helper's environment: the user's, the vendor's settings and dg.
+
+    Raises:
+        VendorStartError: A configured environment command failed.
+    """
+    chosen = settings.vendor(vendor)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DG_")}
+    env.update(chosen.env)
+    for name, command in chosen.env_commands.items():
+        try:
+            done = subprocess.run(
+                command, capture_output=True, text=True, timeout=60, check=False
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            msg = f"the environment command for {name} failed: {exc}"
+            raise VendorStartError(msg) from exc
+        if done.returncode != 0:
+            msg = f"the environment command for {name} exited {done.returncode}"
+            raise VendorStartError(msg)
+        env[name] = done.stdout.strip()
+    env["DG_RUN"] = run.id
+    env["DG_ROOT"] = str(run.folder.parent)
+    env["DG_CONFIG"] = str(config_path())
+    env["PATH"] = str(shim(run.folder)) + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def executable(settings: Settings, vendor: str) -> str:
+    """Return the vendor's configured executable, or its name."""
+    return settings.vendor(vendor).executable or vendor
+
+
+def open_session(
+    run: Run, config: RunConfig, settings: Settings
+) -> tuple[VendorSession, str | None, str | None]:
+    """Prepare the run's vendor session; return it, its version and any warning.
+
+    Raises:
+        VendorStartError: The vendor is not supported here or cannot start.
+    """
+    if config.vendor != "claude":
+        msg = f"vendor {config.vendor} is not available yet (Codex #66, OpenCode #67)"
+        raise VendorStartError(msg)
+    program = executable(settings, "claude")
+    version, warning = version_warning(program)
+    launch = ClaudeLaunch(
+        executable=program,
+        folder=run.folder,
+        cwd=Path(config.cwd),
+        env=child_environment(run, settings, "claude"),
+        model=config.model,
+        effort=config.effort,
+        ask_approvals=config.approvals == "ask",
+    )
+    return ClaudeSession(launch), version, warning
+
+
+def end_stale_vendor(state: RunState, program: str) -> None:
+    """End a vendor that an earlier supervisor left running."""
+    pid = state.vendor_pid
+    if pid is None or not proctree.alive(pid):
+        return
+    if Path(program).name in proctree.command_line(pid):
+        proctree.end_tree(pid)
+
+
+def decision(request: PendingRequest, reply: str) -> Decision:
+    """Turn a caller's answer into the reply the vendor expects."""
+    if request.kind == "question":
+        return Answer(reply)
+    first, _, rest = reply.strip().partition(" ")
+    if first.lower() in ALLOW_WORDS:
+        return Allow()
+    if first.lower() == "deny":
+        return Deny(rest.strip() or REFUSED)
+    return Deny(reply.strip() or REFUSED)
+
+
+@dataclass(slots=True)
+class Supervisor:
+    """The loop that connects one run's records to its vendor session."""
+
+    run: Run
+    config: RunConfig
+    session: VendorSession
+    version: str | None
+    resume: bool
+    asked: dict[str, PendingRequest]
+    resume_reported: bool = False
+
+    def handle(self, signal: Signal) -> bool:
+        """Record one signal; return whether the vendor has exited."""
+        match signal:
+            case Started(pid, session_id):
+                report = self.resume and not self.resume_reported
+                self.resume_reported = True
+                self.run.vendor_started(pid, session_id, self.version, resume=report)
+            case TurnEnded(said, usage, error):
+                self.run.turn_ended(said, usage, error)
+            case Asked(handle, request):
+                pending = PendingRequest(
+                    qid=uuid.uuid4().hex[:12],
+                    kind=request.kind,
+                    origin="vendor",
+                    text=request.text,
+                    options=list(request.options),
+                    handle=handle,
+                    content=dict(request.content),
+                    cwd=request.cwd,
+                    asked_at=time.time(),
+                )
+                self.asked[pending.qid] = pending
+                self.run.ask(pending)
+            case Checkpoint(data):
+                self.run.checkpoint(data)
+            case Progress():
+                pass
+            case Exited(code):
+                if self.run.state().stop_requested:
+                    self.run.finish("stopped", events.Stopped())
+                else:
+                    self.run.finish("exited", events.Exited(code))
+                return True
+        return False
+
+    def deliver(self, state: RunState) -> None:
+        """Hand the vendor every inbox message it has not accepted yet."""
+        for message in mailbox.read_after(self.run.inbox_path, state.delivered):
+            seq = message.get("seq")
+            said = message.get("text")
+            if not isinstance(seq, int) or not isinstance(said, str):
+                continue
+            busy = self.run.begin_delivery(seq, said)
+            if not self.session.deliver(said):
+                return
+            self.run.delivered(seq, while_busy=busy)
+
+    def settle(self, state: RunState) -> None:
+        """Pass answers to the vendor, and refuse requests past their time."""
+        for qid, request in list(self.asked.items()):
+            handle = request.handle or ""
+            if qid in state.answers:
+                reply = self.run.take_answer(qid)
+                if reply is not None:
+                    self.session.reply(handle, decision(request, reply))
+                del self.asked[qid]
+            elif qid not in state.pending:
+                del self.asked[qid]
+            elif time.time() - request.asked_at > self.config.approval_timeout:
+                if self.run.withdraw(qid):
+                    self.session.reply(handle, Timeout())
+                del self.asked[qid]
+
+    def loop(self) -> None:
+        """Run until the vendor exits or a caller stops the run."""
+        while True:
+            signal = self.session.next_signal(TICK)
+            if signal is not None and self.handle(signal):
+                return
+            state = self.run.state()
+            if state.finished:
+                self.session.close()
+                return
+            if state.stop_requested:
+                self.session.close()
+                self.run.finish("stopped", events.Stopped())
+                return
+            if any(r.event_seq is None for r in state.pending.values()):
+                self.run.publish_unshown()
+            if state.vendor_pid is not None:
+                self.deliver(state)
+            self.settle(state)
+
+
+def supervise(folder: Path, *, resume: bool) -> int:
+    """Start or resume the vendor session of a run and drive it to its end."""
+    run = Run(folder)
+    config = run.config()
+    state = run.supervisor_started(os.getpid(), resume=resume)
+    if state.finished:
+        return 0
+    try:
+        settings = load_settings()
+        if resume:
+            end_stale_vendor(state, executable(settings, config.vendor))
+        session, version, warning = open_session(run, config, settings)
+        if warning is not None:
+            run.emit(events.RunWarning(warning))
+        opening = (
+            Resume(state.session_id)
+            if resume and state.session_id
+            else Prompt(config.prompt)
+        )
+        session.open(opening)
+    except (VendorStartError, ConfigError, OSError) as exc:
+        run.finish("error", events.RunError(str(exc)))
+        return 1
+    Supervisor(run, config, session, version, resume, {}).loop()
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run a supervisor: `python -m counterpart_delegate.supervisor FOLDER`."""
+    parser = argparse.ArgumentParser(prog="counterpart_delegate.supervisor")
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--resume", action="store_true")
+    args = parser.parse_args(argv)
+    os.umask(0o077)
+    folder: Path = args.folder
+    resume: bool = args.resume
+    return supervise(folder, resume=resume)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/delegate/tests/test_run_record.py"
+
+[[substitution]]
+replaced = "The real claude executable and its stream-json session"
+by = "A temporary Python program named claude (built by fake_env in tests/fake_claude.py) that prints an init event and then echoes, or stays silent, as the test needs"
+real = "The dg command line, the detached supervisor, the run folder, file locks, process groups and signals all run for real"
+reason = "Offline proof needs no vendor CLI, network or subscription; Claude's own reasoning and tool use are outside the claim"
+
+[[substitution]]
+replaced = "A process that dies between writing a request's state and writing its event"
+by = "A child Python process whose mailbox.append calls os._exit(9) when it is about to append a question event"
+real = "Run.ask, the state lock, the live supervisor's publish of unshown requests and dg wait run for real"
+reason = "A crash at that exact point cannot be timed with a signal; exiting inside the real call gives the same on-disk state every time"
