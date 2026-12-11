@@ -8,9 +8,11 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from fake_claude import end_runs
 
 FAKE_CLAUDE = """\
 import json
@@ -44,11 +46,17 @@ for line in sys.stdin:
 """
 
 WAIT = "20"
+USAGE_ERROR = 2
+REFUSED = 4
+NOT_PENDING = 5
 
 
 @pytest.fixture
-def env(tmp_path: Path) -> dict[str, str]:
-    """Return an environment whose Claude is the fake and whose runs are private."""
+def env(tmp_path: Path) -> Iterator[dict[str, str]]:
+    """Yield an environment whose Claude is the fake and whose runs are private.
+
+    Every run the test started is ended afterwards.
+    """
     fake = tmp_path / "fake_claude.py"
     fake.write_text(FAKE_CLAUDE, encoding="utf-8")
     launcher = tmp_path / "claude"
@@ -60,12 +68,13 @@ def env(tmp_path: Path) -> dict[str, str]:
         encoding="utf-8",
     )
     clean = {k: v for k, v in os.environ.items() if not k.startswith("DG_")}
-    return {
+    yield {
         **clean,
         "DG_ROOT": str(tmp_path / "runs"),
         "DG_CONFIG": str(config),
         "CLAUDE_CODE_OAUTH_TOKEN": "fake-token-for-tests",
     }
+    end_runs(tmp_path)
 
 
 def dg(env: dict[str, str], *args: str) -> tuple[int, list[dict[str, object]]]:
@@ -157,14 +166,14 @@ def test_answer_to_an_unknown_request_is_refused(env: dict[str, str]) -> None:
     """Answering a request the helper never made exits 5."""
     run, _ = start(env, "hello")
     code, lines = dg(env, "answer", run, "nosuchqid", "blue")
-    assert code == 5
+    assert code == NOT_PENDING
     assert "nosuchqid" in str(lines[0]["refused"])
 
 
 def test_helper_commands_refuse_outside_a_run(env: dict[str, str]) -> None:
     """`dg ask` outside a delegate run exits 2 rather than hanging."""
     code, lines = dg(env, "ask", "anyone there?")
-    assert code == 2
+    assert code == USAGE_ERROR
     assert "inside a delegate run" in str(lines[0]["refused"])
 
 
@@ -186,6 +195,6 @@ def test_admission_command_can_refuse_a_start(
         "--prompt",
         "hello",
     )
-    assert code == 4
+    assert code == REFUSED
     assert lines[0]["refused"] == "over budget"
     assert not (tmp_path / "runs").exists() or not any((tmp_path / "runs").iterdir())
