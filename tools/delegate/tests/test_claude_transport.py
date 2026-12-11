@@ -11,8 +11,8 @@ from counterpart_delegate.proctree import alive
 from counterpart_delegate.vendors.claude import (
     ClaudeLaunch,
     ClaudeSession,
-    ProcessTransport,
 )
+from counterpart_delegate.vendors.pipe import ProcessTransport
 from counterpart_delegate.vendors.port import Exited, Prompt, Written
 
 NEVER_READS = "import time; time.sleep(60)"

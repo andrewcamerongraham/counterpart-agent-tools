@@ -24,12 +24,14 @@ from counterpart_delegate.settings import (
     config_path,
     load_settings,
 )
+from counterpart_delegate.vendors import codex
 from counterpart_delegate.vendors.claude import (
     ClaudeLaunch,
     ClaudeSession,
-    VendorStartError,
     version_warning,
 )
+from counterpart_delegate.vendors.codex import CodexLaunch, CodexSession
+from counterpart_delegate.vendors.pipe import VendorStartError
 from counterpart_delegate.vendors.port import (
     Allow,
     Answer,
@@ -115,21 +117,40 @@ def open_session(
     Raises:
         VendorStartError: The vendor is not supported here or cannot start.
     """
-    if config.vendor != "claude":
-        msg = f"vendor {config.vendor} is not available yet (Codex #66, OpenCode #67)"
-        raise VendorStartError(msg)
-    program = executable(settings, "claude")
-    version, warning = version_warning(program)
-    launch = ClaudeLaunch(
-        executable=program,
-        folder=run.folder,
-        cwd=Path(config.cwd),
-        env=child_environment(run, settings, "claude"),
-        model=config.model,
-        effort=config.effort,
-        ask_approvals=config.approvals == "ask",
-    )
-    return ClaudeSession(launch), version, warning
+    cwd = Path(config.cwd)
+    ask = config.approvals == "ask"
+    match config.vendor:
+        case "claude":
+            program = executable(settings, "claude")
+            version, warning = version_warning(program)
+            claude_launch = ClaudeLaunch(
+                executable=program,
+                folder=run.folder,
+                cwd=cwd,
+                env=child_environment(run, settings, "claude"),
+                model=config.model,
+                effort=config.effort,
+                ask_approvals=ask,
+            )
+            return ClaudeSession(claude_launch), version, warning
+        case "codex":
+            program = executable(settings, "codex")
+            version, warning = codex.version_warning(program)
+            codex_launch = CodexLaunch(
+                executable=program,
+                folder=run.folder,
+                cwd=cwd,
+                env=child_environment(run, settings, "codex"),
+                model=config.model,
+                effort=config.effort,
+                ask_approvals=ask,
+                checkpoints=run.state().checkpoints,
+                accounted=run.state().usage_total,
+            )
+            return CodexSession(codex_launch), version, warning
+        case _:
+            msg = f"vendor {config.vendor} is not available yet (OpenCode #67)"
+            raise VendorStartError(msg)
 
 
 def end_stale_vendor(state: RunState, program: str) -> None:
