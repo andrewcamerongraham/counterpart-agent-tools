@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/delegate/tests/test_stall.py"
+
+[[substitution]]
+replaced = "The vendor session the supervisor drives, and the supervisor's clock (time.monotonic)"
+by = "ScriptedVendor, which gives one scripted signal per loop pass and moves a hand-set Clock by a scripted step; it owns a real sleep process that only its interrupt or close would end"
+real = "The supervisor loop, the run record, its events file and the stall check run for real, and the vendor process is a real process"
+reason = "Silent periods of 300 s and more cannot be waited for in an offline test; a hand-moved clock gives exact periods without sleeping"
+
+[[substitution]]
+replaced = "The real claude executable and its stream-json session"
+by = "A temporary Python program named claude (built by fake_env in tests/fake_claude.py) that prints an init event and then stays silent"
+real = "The dg command line, the detached supervisor, the run folder, the stall check, dg wait and process signals all run for real"
+reason = "Offline proof needs no vendor CLI, network or subscription; Claude's own reasoning and tool use are outside the claim"
+
+[[substitution]]
+replaced = "The transport that carries the claude process's output"
+by = "ScriptedTransport (tests/test_claude_session.py), which plays a fixed list of output messages and write reports"
+real = "The Pump and Claude's real reducer translate each message, so a message the reducer ignores is seen exactly as in production"
+reason = "The claim is about how one ignored vendor message is counted; a scripted transport gives that message without a vendor process"
