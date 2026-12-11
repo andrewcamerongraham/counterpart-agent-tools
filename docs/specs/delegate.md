@@ -94,7 +94,7 @@ is not finished, they start a new supervisor that resumes the session.
 
 | Kind | Fields | Meaning |
 | --- | --- | --- |
-| `turn_done` | `text`, `usage`, `usage_total`, `error` | The helper ended a turn. A non-empty `error` is the vendor's own failure report, never taken from the answer text. |
+| `turn_done` | `text`, `usage`, `usage_total`, `error` | The helper ended a turn. A non-empty `error` is the vendor's own failure report, never taken from the answer text. When Codex refuses a message sent into a running turn, the message starts the next turn, and the caller gets one `turn_done` for both turns, with both replies. |
 | `question` | `qid`, `text`, `options`, optional `replaces` | The helper asks the caller. |
 | `approval` | `qid`, `text`, `options`, `detail`, optional `replaces` | The vendor asks permission for a tool call (with `--approvals ask`). |
 | `request_cancelled` | `qid`, `request` | A restart voided this request. It is asked again under a new id. |
