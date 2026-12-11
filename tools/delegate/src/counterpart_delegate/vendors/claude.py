@@ -10,6 +10,7 @@ import json
 import queue
 import subprocess
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -38,6 +39,7 @@ from counterpart_delegate.vendors.port import (
 )
 
 TESTED_VERSION = "2.1"
+EXIT_POLL = 0.02
 QUESTION_TOOL = "AskUserQuestion"
 APPROVAL_OPTIONS = ["allow", "deny <reason>"]
 NO_ANSWER = "The caller gave no answer in time, so this was refused."
@@ -196,13 +198,13 @@ class Transport(Protocol):
     pid: int
 
     def send(self, message: JsonObject) -> bool:
-        """Write one message; return whether the vendor's input took it."""
+        """Queue one message without blocking; False if the input is closed."""
 
     def receive(self, timeout: float) -> JsonObject | EndOfOutput | None:
         """Return the next message, the end of output, or None after `timeout`."""
 
-    def exit_code(self) -> int:
-        """Wait for the process to end and return its exit status."""
+    def exit_code(self) -> int | None:
+        """Return the process's exit status, or None while it still runs."""
 
     def close(self) -> None:
         """End the process and every process it started."""
@@ -236,7 +238,10 @@ class ProcessTransport:
             raise VendorStartError(msg) from exc
         self.pid = self._process.pid
         self._lines: queue.Queue[JsonObject | EndOfOutput] = queue.Queue()
+        self._outbox: queue.Queue[str] = queue.Queue()
+        self._input_closed = threading.Event()
         threading.Thread(target=self._read, daemon=True).start()
+        threading.Thread(target=self._write, daemon=True).start()
 
     def _read(self) -> None:
         stream = self._process.stdout
@@ -252,16 +257,25 @@ class ProcessTransport:
                     self._lines.put(value)
         self._lines.put(EndOfOutput())
 
-    def send(self, message: JsonObject) -> bool:
-        """Write one JSON line to the vendor's input."""
+    def _write(self) -> None:
         stream = self._process.stdin
-        if stream is None:
+        while stream is not None:
+            line = self._outbox.get()
+            try:
+                stream.write(line)
+                stream.flush()
+            except OSError, ValueError:
+                break
+        self._input_closed.set()
+
+    def send(self, message: JsonObject) -> bool:
+        """Queue one JSON line for the vendor's input; the writer thread writes it.
+
+        A vendor that stops reading its input blocks only the writer thread.
+        """
+        if self._input_closed.is_set():
             return False
-        try:
-            stream.write(json.dumps(message) + "\n")
-            stream.flush()
-        except OSError:
-            return False
+        self._outbox.put(json.dumps(message) + "\n")
         return True
 
     def receive(self, timeout: float) -> JsonObject | EndOfOutput | None:
@@ -271,9 +285,9 @@ class ProcessTransport:
         except queue.Empty:
             return None
 
-    def exit_code(self) -> int:
-        """Wait for the process and return its exit status."""
-        return self._process.wait()
+    def exit_code(self) -> int | None:
+        """Return the process's exit status, or None while it still runs."""
+        return self._process.poll()
 
     def close(self) -> None:
         """End the process tree and release the log files."""
@@ -374,6 +388,7 @@ class ClaudeSession:
         self._transport: Transport | None = None
         self._state = ClaudeState(pid=0, cwd=str(launch.cwd))
         self._ready: list[Signal] = []
+        self._output_closed = False
 
     def _pipe(self) -> Transport:
         if self._transport is None:
@@ -412,14 +427,33 @@ class ClaudeSession:
         if self._transport is not None:
             self._transport.close()
 
+    def _after_output(self, timeout: float) -> Signal | None:
+        """Wait at most `timeout` for a process whose output has closed to end."""
+        self._output_closed = True
+        deadline = time.monotonic() + timeout
+        while True:
+            code = self._pipe().exit_code()
+            if code is not None:
+                return Exited(code)
+            if time.monotonic() >= deadline:
+                return None
+            time.sleep(min(EXIT_POLL, timeout))
+
     def next_signal(self, timeout: float) -> Signal | None:
-        """Return the next signal from Claude, waiting at most `timeout`."""
+        """Return the next signal from Claude, waiting at most `timeout`.
+
+        Claude has exited when its process has ended and no output arrived in
+        `timeout`, even if a child it started still holds its output open.
+        """
         while not self._ready:
+            if self._output_closed:
+                return self._after_output(timeout)
             received = self._pipe().receive(timeout)
             if received is None:
-                return None
+                code = self._pipe().exit_code()
+                return None if code is None else Exited(code)
             if isinstance(received, EndOfOutput):
-                return Exited(self._pipe().exit_code())
+                return self._after_output(timeout)
             self._state, signals = reduce(self._state, received)
             self._ready.extend(signals)
         return self._ready.pop(0)

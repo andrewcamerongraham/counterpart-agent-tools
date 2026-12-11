@@ -128,7 +128,7 @@ class PendingRequest:
     For an approval, `content` is the vendor's own request (the tool and its
     input) and `cwd` the folder it runs in: together they identify the action
     the answer approves. `event_seq` is None until the request's event is
-    written.
+    written, and `reply` is None until the request is answered.
     """
 
     qid: str
@@ -141,6 +141,7 @@ class PendingRequest:
     cwd: str = ""
     asked_at: float = 0.0
     event_seq: int | None = None
+    reply: str | None = None
 
     def event(self) -> Event:
         """Return the event that shows this request to the caller."""
@@ -162,6 +163,7 @@ class PendingRequest:
             "cwd": self.cwd,
             "asked_at": self.asked_at,
             "event_seq": self.event_seq,
+            "reply": self.reply,
         }
 
     @staticmethod
@@ -180,6 +182,7 @@ class PendingRequest:
             cwd=text(raw.get("cwd")) or "",
             asked_at=number(raw.get("asked_at")) or 0.0,
             event_seq=integer(raw.get("event_seq")),
+            reply=text(raw.get("reply")),
         )
 
 
@@ -198,7 +201,7 @@ class RunState:
     delivering: int | None = None
     in_flight: list[str] = field(default_factory=list)
     pending: dict[str, PendingRequest] = field(default_factory=dict)
-    answers: dict[str, str] = field(default_factory=dict)
+    answers: dict[str, PendingRequest] = field(default_factory=dict)
     checkpoints: JsonObject = field(default_factory=dict)
     usage_total: Usage = field(default_factory=Usage)
     stop_requested: bool = False
@@ -222,7 +225,7 @@ class RunState:
             "delivering": self.delivering,
             "in_flight": list(self.in_flight),
             "pending": {q: r.to_json() for q, r in self.pending.items()},
-            "answers": dict(self.answers),
+            "answers": {q: r.to_json() for q, r in self.answers.items()},
             "checkpoints": dict(self.checkpoints),
             "usage_total": self.usage_total.to_json(),
             "stop_requested": self.stop_requested,
@@ -247,7 +250,10 @@ class RunState:
                 q: PendingRequest.from_json(obj(r))
                 for q, r in obj(raw.get("pending")).items()
             },
-            answers=string_map(raw.get("answers")),
+            answers={
+                q: PendingRequest.from_json(obj(r))
+                for q, r in obj(raw.get("answers")).items()
+            },
             checkpoints=obj(raw.get("checkpoints")),
             usage_total=Usage.from_json(usage) if isinstance(usage, dict) else Usage(),
             stop_requested=raw.get("stop_requested") is True,
@@ -321,7 +327,8 @@ class Run:
         """Record a new supervisor; a resume counts as one more restart.
 
         A resume follows the end of the old vendor process, so its open
-        requests and its cut-off turn are void: each request is cancelled.
+        requests and its cut-off turn are void: each request is cancelled,
+        including one answered but not yet passed to the vendor.
         """
 
         def change(s: RunState) -> tuple[RunState, list[Event], RunState]:
@@ -338,8 +345,9 @@ class Run:
                 in_flight=[],
                 delivering=None,
             )
+            open_requests = [*s.pending.values(), *s.answers.values()]
             voided: list[Event] = [
-                events.RequestCancelled(r.qid, r.text) for r in s.pending.values()
+                events.RequestCancelled(r.qid, r.text) for r in open_requests
             ]
             return new, voided, new
 
@@ -472,7 +480,8 @@ class Run:
             if request is None:
                 return s, [], None
             pending = {q: r for q, r in s.pending.items() if q != qid}
-            new = replace(s, pending=pending, answers={**s.answers, qid: reply})
+            answered = replace(request, reply=reply)
+            new = replace(s, pending=pending, answers={**s.answers, qid: answered})
             return new, [events.Answered(qid, reply)], request
 
         answered = self._change(change)
@@ -481,10 +490,12 @@ class Run:
             raise NotPendingError(msg)
         return answered
 
-    def take_answer(self, qid: str) -> str | None:
-        """Remove and return the answer to a request, if it has one."""
+    def take_answer(self, qid: str) -> PendingRequest | None:
+        """Remove and return an answered request, its reply set, if it has one."""
 
-        def change(s: RunState) -> tuple[RunState, list[Event], str | None]:
+        def change(
+            s: RunState,
+        ) -> tuple[RunState, list[Event], PendingRequest | None]:
             if qid not in s.answers:
                 return s, [], None
             answers = {q: a for q, a in s.answers.items() if q != qid}
