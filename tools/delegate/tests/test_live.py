@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from counterpart_delegate.live.__main__ import run_groups
-from counterpart_delegate.live.client import Dg
+from counterpart_delegate.live.client import Dg, LiveError
 from counterpart_delegate.live.concurrency import delivery_checks
 from counterpart_delegate.live.context import Context, Vendor, load_settings
 from counterpart_delegate.live.results import Json, Result, judge
@@ -182,3 +182,35 @@ def test_every_replacement_approval_is_checked(
 ) -> None:
     """S16 fails if any later approval reuses the first id or accepts a stale answer."""
     assert replacements_ok("q1", seconds, stale) is ok
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "echo crashed >&2\nexit 1\n",
+        "exit 0\n",
+        'echo \'{"kind": "turn_done"}\'\nexit 2\n',
+    ],
+)
+def test_a_failed_wait_raises_at_once(tmp_path: Path, script: str) -> None:
+    """A dg wait that fails or prints no event raises instead of waiting again."""
+    fake = tmp_path / "dg"
+    fake.write_text("#!/bin/sh\n" + script, encoding="utf-8")
+    fake.chmod(0o755)
+    dg = Dg(tmp_path / "runs", tmp_path / "c.json")
+    dg.executable = str(fake)
+    with pytest.raises(LiveError):
+        dg.wait("r1", timeout=1)
+
+
+def test_a_wait_timeout_is_an_event(tmp_path: Path) -> None:
+    """The timeout event dg wait prints with its nonzero exit is not a failure."""
+    fake = tmp_path / "dg"
+    fake.write_text(
+        '#!/bin/sh\necho \'{"kind": "timeout", "status": "busy"}\'\nexit 3\n',
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    dg = Dg(tmp_path / "runs", tmp_path / "c.json")
+    dg.executable = str(fake)
+    assert dg.wait("r1", timeout=1).kind == "timeout"
