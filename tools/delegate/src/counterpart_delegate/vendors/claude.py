@@ -36,10 +36,14 @@ from counterpart_delegate.vendors.port import (
     Timeout,
     TurnEnded,
     VendorRequest,
+    Written,
 )
 
 TESTED_VERSION = "2.1"
 EXIT_POLL = 0.02
+DRAIN_LIMIT = 1000
+OPENING_TAG = "opening"
+INTERRUPT_TAG = "interrupt"
 QUESTION_TOOL = "AskUserQuestion"
 APPROVAL_OPTIONS = ["allow", "deny <reason>"]
 NO_ANSWER = "The caller gave no answer in time, so this was refused."
@@ -197,10 +201,13 @@ class Transport(Protocol):
 
     pid: int
 
-    def send(self, message: JsonObject) -> bool:
-        """Queue one message without blocking; False if the input is closed."""
+    def send(self, message: JsonObject, tag: str) -> bool:
+        """Queue one message without blocking; False if the input is closed.
 
-    def receive(self, timeout: float) -> JsonObject | EndOfOutput | None:
+        Once the message is written, `receive` returns Written(tag).
+        """
+
+    def receive(self, timeout: float) -> JsonObject | EndOfOutput | Written | None:
         """Return the next message, the end of output, or None after `timeout`."""
 
     def exit_code(self) -> int | None:
@@ -237,8 +244,8 @@ class ProcessTransport:
             msg = f"cannot start {argv[0]}: {exc}"
             raise VendorStartError(msg) from exc
         self.pid = self._process.pid
-        self._lines: queue.Queue[JsonObject | EndOfOutput] = queue.Queue()
-        self._outbox: queue.Queue[str] = queue.Queue()
+        self._lines: queue.Queue[JsonObject | EndOfOutput | Written] = queue.Queue()
+        self._outbox: queue.Queue[tuple[str, str]] = queue.Queue()
         self._input_closed = threading.Event()
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._write, daemon=True).start()
@@ -260,26 +267,28 @@ class ProcessTransport:
     def _write(self) -> None:
         stream = self._process.stdin
         while stream is not None:
-            line = self._outbox.get()
+            line, tag = self._outbox.get()
             try:
                 stream.write(line)
                 stream.flush()
             except OSError, ValueError:
                 break
+            self._lines.put(Written(tag))
         self._input_closed.set()
 
-    def send(self, message: JsonObject) -> bool:
+    def send(self, message: JsonObject, tag: str) -> bool:
         """Queue one JSON line for the vendor's input; the writer thread writes it.
 
         A vendor that stops reading its input blocks only the writer thread.
+        Once the line is written, `receive` returns Written(tag).
         """
         if self._input_closed.is_set():
             return False
-        self._outbox.put(json.dumps(message) + "\n")
+        self._outbox.put((json.dumps(message) + "\n", tag))
         return True
 
-    def receive(self, timeout: float) -> JsonObject | EndOfOutput | None:
-        """Return the next parsed output line, or None after `timeout`."""
+    def receive(self, timeout: float) -> JsonObject | EndOfOutput | Written | None:
+        """Return the next output line or write report, or None after `timeout`."""
         try:
             return self._lines.get(timeout=timeout)
         except queue.Empty:
@@ -405,22 +414,22 @@ class ClaudeSession:
         self._state = replace(self._state, pid=self._transport.pid)
         match opening:
             case Prompt(first):
-                self._transport.send(user_message(first))
+                self._transport.send(user_message(first), OPENING_TAG)
             case Resume(session):
                 self._ready.append(Started(self._transport.pid, session))
 
-    def deliver(self, said: str) -> bool:
-        """Hand Claude a user message."""
-        return self._pipe().send(user_message(said))
+    def deliver(self, said: str, tag: str) -> bool:
+        """Queue a user message for Claude; Written(tag) follows once sent."""
+        return self._pipe().send(user_message(said), tag)
 
-    def reply(self, handle: str, decision: Decision | Timeout) -> None:
-        """Answer Claude's permission request or question."""
+    def reply(self, handle: str, decision: Decision | Timeout, tag: str) -> bool:
+        """Queue the answer to Claude's request; Written(tag) follows once sent."""
         self._state, response = reply_message(self._state, handle, decision)
-        self._pipe().send(response)
+        return self._pipe().send(response, tag)
 
     def interrupt(self) -> None:
         """Ask Claude to end its turn."""
-        self._pipe().send(interrupt_message())
+        self._pipe().send(interrupt_message(), INTERRUPT_TAG)
 
     def close(self) -> None:
         """End Claude and its process tree."""
@@ -442,18 +451,38 @@ class ClaudeSession:
     def next_signal(self, timeout: float) -> Signal | None:
         """Return the next signal from Claude, waiting at most `timeout`.
 
-        Claude has exited when its process has ended and no output arrived in
-        `timeout`, even if a child it started still holds its output open.
+        Claude has exited once its process has ended, even if a child it started
+        still holds its output open and writes to it: what is already waiting
+        is taken first, up to a limit, then Exited follows.
         """
         while not self._ready:
             if self._output_closed:
                 return self._after_output(timeout)
+            code = self._pipe().exit_code()
+            if code is not None:
+                self._drain()
+                self._ready.append(Exited(code))
+                break
             received = self._pipe().receive(timeout)
             if received is None:
-                code = self._pipe().exit_code()
-                return None if code is None else Exited(code)
-            if isinstance(received, EndOfOutput):
-                return self._after_output(timeout)
-            self._state, signals = reduce(self._state, received)
-            self._ready.extend(signals)
+                return None
+            self._take(received)
         return self._ready.pop(0)
+
+    def _take(self, received: JsonObject | EndOfOutput | Written) -> None:
+        match received:
+            case EndOfOutput():
+                self._output_closed = True
+            case Written():
+                self._ready.append(received)
+            case _:
+                self._state, signals = reduce(self._state, received)
+                self._ready.extend(signals)
+
+    def _drain(self) -> None:
+        """Take what an ended process left, up to a limit: a child may still write."""
+        for _ in range(DRAIN_LIMIT):
+            received = self._pipe().receive(0)
+            if received is None or isinstance(received, EndOfOutput):
+                return
+            self._take(received)

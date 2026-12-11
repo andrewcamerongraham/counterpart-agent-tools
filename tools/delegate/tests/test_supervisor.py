@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from counterpart_delegate.proctree import alive
+from counterpart_delegate.records import mailbox
 from counterpart_delegate.records.run import PendingRequest, Run, RunConfig
 from counterpart_delegate.supervisor import Supervisor
 from counterpart_delegate.vendors.port import (
@@ -14,6 +15,7 @@ from counterpart_delegate.vendors.port import (
     Opening,
     Signal,
     Timeout,
+    Written,
 )
 from fake_claude import dg, fake_env, until
 
@@ -102,17 +104,21 @@ class RecordingSession:
     """A vendor session that keeps every reply it is given."""
 
     replies: list[tuple[str, Decision | Timeout]] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
 
     def open(self, opening: Opening) -> None:
         """Do nothing: the test drives the supervisor directly."""
 
-    def deliver(self, text: str) -> bool:
-        """Accept every message."""
+    def deliver(self, text: str, tag: str) -> bool:
+        """Keep the message's tag."""
+        self.tags.append(tag)
         return bool(text) or True
 
-    def reply(self, handle: str, decision: Decision | Timeout) -> None:
-        """Keep the reply."""
+    def reply(self, handle: str, decision: Decision | Timeout, tag: str) -> bool:
+        """Keep the reply and its tag."""
         self.replies.append((handle, decision))
+        self.tags.append(tag)
+        return True
 
     def interrupt(self) -> None:
         """Do nothing."""
@@ -144,5 +150,23 @@ def test_an_answer_that_beats_the_time_limit_is_delivered(tmp_path: Path) -> Non
     supervisor = Supervisor(run, config, session, None, resume=False)
     supervisor.settle(before)
     supervisor.settle(run.state())
+    supervisor.settle(run.state())
     assert session.replies == [("h1", Allow())]
+    assert run.state().answers["q1"].handle == "h1"
+    supervisor.handle(Written(session.tags[-1]))
     assert run.state().answers == {}
+
+
+def test_a_message_is_delivered_only_once_written(tmp_path: Path) -> None:
+    """An inbox message counts as delivered when the vendor's input took it."""
+    config = RunConfig("r1", "claude", "hi", ".")
+    run = Run.create(tmp_path / "r1", config, 0.0)
+    seq = mailbox.append(run.inbox_path, {"text": "more", "sender": "caller"})
+    session = RecordingSession()
+    supervisor = Supervisor(run, config, session, None, resume=False)
+    supervisor.deliver(run.state())
+    supervisor.deliver(run.state())
+    assert len(session.tags) == 1
+    assert run.state().delivered == 0
+    supervisor.handle(Written(session.tags[0]))
+    assert run.state().delivered == seq

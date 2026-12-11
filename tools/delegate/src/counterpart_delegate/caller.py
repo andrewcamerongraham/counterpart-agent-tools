@@ -269,9 +269,13 @@ def send(run: Run, message: str, sender: str) -> Outcome:
 
 
 def answer(run: Run, qid: str, reply: str) -> Outcome:
-    """Answer a pending question or approval of the run."""
-    if os.environ.get("DG_RUN") == run.id:
-        return refused(5, "a helper cannot answer its own request")
+    """Answer a pending question or approval of the run.
+
+    Only a caller outside every run may answer: a helper, of this run or any
+    other, is refused until nested helpers bring caller ancestry (#68).
+    """
+    if os.environ.get("DG_RUN"):
+        return refused(5, "a helper cannot answer requests (nested helpers: #68)")
     try:
         run.answer(qid, reply)
     except NotPendingError as exc:
