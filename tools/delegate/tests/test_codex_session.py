@@ -462,6 +462,79 @@ def test_each_refused_message_keeps_its_error_and_none_is_reported_twice() -> No
     assert (restored.carried, restored.carried_error) == ("", "")
 
 
+class PlayedTransport:
+    """Plays Codex's replies in order and records what the session sends."""
+
+    def __init__(self, replies: list[JsonObject]) -> None:
+        """Queue `replies`; a read with none left times out."""
+        self.pid = PID
+        self.sent: list[JsonObject] = []
+        self._replies = list(replies)
+
+    def send(self, message: JsonObject, tag: str) -> bool:
+        """Record the message."""
+        del tag
+        self.sent.append(message)
+        return True
+
+    def receive(self, timeout: float) -> JsonObject | None:
+        """Return the next reply, or None once there are none."""
+        del timeout
+        return self._replies.pop(0) if self._replies else None
+
+    def exit_code(self) -> int | None:
+        """Codex keeps running."""
+        return None
+
+    def writes_settled(self) -> bool:
+        """Every write is settled at once."""
+        return True
+
+    def end_processes(self) -> None:
+        """Nothing to end."""
+
+    def close(self) -> None:
+        """Nothing to close."""
+
+
+def test_a_message_waits_until_every_reported_signal_is_taken(tmp_path: Path) -> None:
+    """A message sent between two signals of one reply waits for the second.
+
+    The end of a turn reports a cleared record and then the turn's end. A
+    message that started a turn between them would be marked idle by the old
+    turn's end, so Codex gets it only once the caller has taken both.
+    """
+    transport = PlayedTransport(
+        [
+            {"id": 1, "result": {}},
+            {"id": 2, "result": {"thread": {"id": "t1"}}},
+            {"id": 3, "result": {"turn": {"id": "u1"}}},
+            completed("u1"),
+        ]
+    )
+
+    def start(
+        argv: list[str], env: dict[str, str], cwd: Path, folder: Path
+    ) -> PlayedTransport:
+        del argv, env, cwd, folder
+        return transport
+
+    launch = CodexLaunch("codex", tmp_path, tmp_path, {})
+    session = codex.CodexSession(launch, start)
+    session.open(Prompt("hi"))
+    signal = session.next_signal(0)
+    while not isinstance(signal, TurnEnded):
+        signal = session.next_signal(0)
+    session.deliver("next", "m1")
+    starts = [m for m in transport.sent if m.get("method") == "turn/start"]
+    assert len(starts) == 1
+    rest = session.next_signal(0)
+    assert rest is not None
+    assert session.next_signal(0) is None
+    [_, after] = [m for m in transport.sent if m.get("method") == "turn/start"]
+    assert "next" in json.dumps(after)
+
+
 def test_messages_reach_codex_one_at_a_time_and_in_order() -> None:
     """A later message waits until Codex has taken every earlier one.
 

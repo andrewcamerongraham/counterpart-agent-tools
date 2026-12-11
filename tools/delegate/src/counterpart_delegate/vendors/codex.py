@@ -14,6 +14,7 @@ owns the process and the pipes.
 
 import shlex
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -795,6 +796,7 @@ class CodexSession:
         self._start = start
         self._transport: Transport | None = None
         self._pump: Pump | None = None
+        self._inputs: list[Callable[[CodexState], Step]] = []
         mark, unreported = baseline(launch.checkpoints, launch.accounted)
         self._state = CodexState(
             pid=0,
@@ -824,6 +826,24 @@ class CodexSession:
             pipe.close()
         return signals
 
+    def _take_input(self, step: Callable[[CodexState], Step]) -> None:
+        """Apply a caller's input once the caller has taken every signal so far.
+
+        One Codex reply can report several signals, such as a cleared record
+        and then the turn's end. An input taken between them would act on a
+        state the caller has not seen yet: a message could start a turn that
+        the old turn's end then marks idle. So inputs wait, in order, until
+        the caller has handled every signal already reported.
+        """
+        self._inputs.append(step)
+        self._take_inputs()
+
+    def _take_inputs(self) -> None:
+        pump = self._pump
+        while self._inputs and pump is not None and not pump.holds_signals():
+            step = self._inputs.pop(0)
+            self._queue(self._apply(step(self._state)))
+
     def _queue(self, signals: list[Signal]) -> None:
         if self._pump is not None:
             for signal in signals:
@@ -842,12 +862,12 @@ class CodexSession:
         """Hand the helper a message; Written(tag) follows once Codex takes it."""
         if self._pipe().writes_settled() and self._pipe().exit_code() is not None:
             return False
-        self._queue(self._apply(deliver(self._state, said, tag)))
+        self._take_input(lambda state: deliver(state, said, tag))
         return True
 
     def reply(self, handle: str, decision: Decision | Timeout, tag: str) -> bool:
         """Queue the answer to Codex's request; Written(tag) follows once sent."""
-        self._queue(self._apply(reply(self._state, handle, decision, tag)))
+        self._take_input(lambda state: reply(state, handle, decision, tag))
         return True
 
     def interrupt(self) -> None:
@@ -867,6 +887,7 @@ class CodexSession:
         if self._pump is None:
             msg = "the session is not open"
             raise VendorStartError(msg)
+        self._take_inputs()
         return self._pump.next_signal(timeout)
 
     def _take(self, received: JsonObject | Written) -> list[Signal]:
