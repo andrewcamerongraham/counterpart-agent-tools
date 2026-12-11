@@ -14,7 +14,6 @@ owns the process and the pipes.
 
 import shlex
 import subprocess
-from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -56,7 +55,6 @@ UNREPORTED_KEY = "codex_unreported"
 ACCOUNTED_KEY = "codex_accounted"
 HELD_PREFIX = "refusal:"
 REASONS_KEY = "codex_reasons"
-CARRIED_KEY = "codex_carried"
 REPLAY_PREFIX = "reason:"
 METHOD_NOT_FOUND = -32601
 CLIENT: JsonObject = {"name": "counterpart-delegate", "version": "1"}
@@ -124,6 +122,7 @@ class CodexState:
     reasons: dict[str, str] = field(default_factory=dict)
     carried: str = ""
     carried_error: str = ""
+    carried_written: tuple[str, ...] = ()
     ending: tuple[str, str] | None = None
 
 
@@ -269,8 +268,9 @@ def _on_turn_start(state: CodexState, call: Call, message: JsonObject) -> Step:
     Codex refuses a start while a turn runs, so the message then steers that
     turn. Any other refusal is final: the turn ends with an error saying the
     helper never saw the message, so the caller can send it again, and only
-    then does the message count as handled. A restart between the two sends
-    the message once more rather than losing the error.
+    then does the message count as handled. When a queued message carries
+    the turn on, that is when the carried turn ends. A restart before then
+    sends the message once more rather than losing the error.
     """
     if "error" not in message:
         turn = text(obj(obj(message.get("result")).get("turn")).get("id")) or ""
@@ -281,9 +281,9 @@ def _on_turn_start(state: CodexState, call: Call, message: JsonObject) -> Step:
     error = (
         f"codex refused the message, so the helper never saw it: {_error_text(message)}"
     )
-    state = replace(state, starting=False, interrupt_wanted=False)
-    state, signals, outgoing = _close_turn(state, "", error)
-    return state, [*signals, Written(call.tag)], outgoing
+    held = (*state.carried_written, call.tag)
+    state = replace(state, starting=False, interrupt_wanted=False, carried_written=held)
+    return _close_turn(state, "", error)
 
 
 def _first(state: CodexState, said: str, tag: str) -> CodexState:
@@ -328,8 +328,8 @@ def _on_steer(state: CodexState, call: Call, message: JsonObject) -> Step:
     if _steers_out(state, call.turn):
         return state, signals, outgoing
     said, error = state.ending
-    state = replace(state, ending=None)
-    return _then((state, signals, outgoing), _close_turn(state, said, error))
+    state, closing, sent = _close_turn(replace(state, ending=None), said, error)
+    return state, [*closing, *signals], [*outgoing, *sent]
 
 
 def _on_response(state: CodexState, message: JsonObject) -> Step:
@@ -386,21 +386,10 @@ def saved_reasons(checkpoints: JsonObject) -> dict[str, str]:
 
 
 def restore(state: CodexState, checkpoints: JsonObject) -> CodexState:
-    """Queue the refusal reasons a restarted session must still send.
-
-    A turn carried on into a queued message's turn keeps its reply and error,
-    so the caller still gets them when the next turn ends.
-    """
+    """Queue the refusal reasons a restarted session must still send."""
     reasons = saved_reasons(checkpoints)
     waiting = tuple((said, tag) for tag, said in reasons.items())
-    carried = obj(checkpoints.get(CARRIED_KEY))
-    return replace(
-        state,
-        reasons=reasons,
-        waiting=waiting,
-        carried=text(carried.get("text")) or "",
-        carried_error=text(carried.get("error")) or "",
-    )
+    return replace(state, reasons=reasons, waiting=waiting)
 
 
 def _saving(state: CodexState) -> Checkpoint:
@@ -460,11 +449,10 @@ def _close_turn(state: CodexState, said: str, error: str) -> Step:
     turn ends only when no queued input starts another, and its result joins
     every carried turn's reply, error and usage. Ending it earlier would show
     the helper idle while Codex still works. Every refusal on the way stays in
-    the error. The carried reply and errors are saved before anything else is
-    reported, so a restart keeps them, and the record is cleared just before
-    the turn ends, so a restart never reports them twice. A crash between the
-    two loses only what the resume note already quotes: the messages of the
-    turn in flight.
+    the error, and its message counts as written only after the turn ends,
+    so a restart sends it again rather than losing it. The turn's end comes
+    first among the signals, so the caller records it before it hands over
+    another message.
     """
     said = "\n\n".join(part for part in (state.carried, said) if part)
     error = "\n".join(part for part in (state.carried_error, error) if part)
@@ -472,22 +460,22 @@ def _close_turn(state: CodexState, said: str, error: str) -> Step:
     after, signals, outgoing = _flush(state)
     if after.starting:
         after = replace(after, carried=said, carried_error=error)
-        if not said and not error:
-            return after, signals, outgoing
-        saved = Checkpoint({CARRIED_KEY: {"text": said, "error": error}})
-        return after, [saved, *signals], outgoing
+        return after, signals, outgoing
     accounted = state.accounted.plus(state.used)
     cleared = Checkpoint(
         {UNREPORTED_KEY: Usage().to_json(), ACCOUNTED_KEY: accounted.to_json()}
     )
     ended = TurnEnded(said, state.used, error)
+    written = [Written(tag) for tag in state.carried_written]
     after = replace(
-        after, used=Usage(), accounted=accounted, carried="", carried_error=""
+        after,
+        used=Usage(),
+        accounted=accounted,
+        carried="",
+        carried_error="",
+        carried_written=(),
     )
-    reported: list[Signal] = [ended, cleared, *signals]
-    if state.carried or state.carried_error:
-        reported.insert(0, Checkpoint({CARRIED_KEY: {}}))
-    return after, reported, outgoing
+    return after, [ended, cleared, *written, *signals], outgoing
 
 
 def _on_async_question(state: CodexState, item: JsonObject) -> Step:
@@ -796,7 +784,6 @@ class CodexSession:
         self._start = start
         self._transport: Transport | None = None
         self._pump: Pump | None = None
-        self._inputs: list[Callable[[CodexState], Step]] = []
         mark, unreported = baseline(launch.checkpoints, launch.accounted)
         self._state = CodexState(
             pid=0,
@@ -826,24 +813,6 @@ class CodexSession:
             pipe.close()
         return signals
 
-    def _take_input(self, step: Callable[[CodexState], Step]) -> None:
-        """Apply a caller's input once the caller has taken every signal so far.
-
-        One Codex reply can report several signals, such as a cleared record
-        and then the turn's end. An input taken between them would act on a
-        state the caller has not seen yet: a message could start a turn that
-        the old turn's end then marks idle. So inputs wait, in order, until
-        the caller has handled every signal already reported.
-        """
-        self._inputs.append(step)
-        self._take_inputs()
-
-    def _take_inputs(self) -> None:
-        pump = self._pump
-        while self._inputs and pump is not None and not pump.holds_signals():
-            step = self._inputs.pop(0)
-            self._queue(self._apply(step(self._state)))
-
     def _queue(self, signals: list[Signal]) -> None:
         if self._pump is not None:
             for signal in signals:
@@ -862,12 +831,12 @@ class CodexSession:
         """Hand the helper a message; Written(tag) follows once Codex takes it."""
         if self._pipe().writes_settled() and self._pipe().exit_code() is not None:
             return False
-        self._take_input(lambda state: deliver(state, said, tag))
+        self._queue(self._apply(deliver(self._state, said, tag)))
         return True
 
     def reply(self, handle: str, decision: Decision | Timeout, tag: str) -> bool:
         """Queue the answer to Codex's request; Written(tag) follows once sent."""
-        self._take_input(lambda state: reply(state, handle, decision, tag))
+        self._queue(self._apply(reply(self._state, handle, decision, tag)))
         return True
 
     def interrupt(self) -> None:
@@ -887,7 +856,6 @@ class CodexSession:
         if self._pump is None:
             msg = "the session is not open"
             raise VendorStartError(msg)
-        self._take_inputs()
         return self._pump.next_signal(timeout)
 
     def _take(self, received: JsonObject | Written) -> list[Signal]:
