@@ -193,6 +193,10 @@ class Pump:
         """Queue a signal the session produced itself."""
         self._ready.append(signal)
 
+    def holds_signals(self) -> bool:
+        """Whether signals wait that the caller has not taken yet."""
+        return bool(self._ready)
+
     def next_signal(self, timeout: float) -> Signal | None:
         """Return the next signal, waiting at most `timeout`.
 
