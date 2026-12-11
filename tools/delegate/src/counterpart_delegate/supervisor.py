@@ -157,7 +157,6 @@ class Supervisor:
     session: VendorSession
     version: str | None
     resume: bool
-    asked: dict[str, PendingRequest]
     resume_reported: bool = False
 
     def handle(self, signal: Signal) -> bool:
@@ -181,13 +180,13 @@ class Supervisor:
                     cwd=request.cwd,
                     asked_at=time.time(),
                 )
-                self.asked[pending.qid] = pending
                 self.run.ask(pending)
             case Checkpoint(data):
                 self.run.checkpoint(data)
             case Progress():
                 pass
             case Exited(code):
+                self.session.close()
                 if self.run.state().stop_requested:
                     self.run.finish("stopped", events.Stopped())
                 else:
@@ -208,20 +207,23 @@ class Supervisor:
             self.run.delivered(seq, while_busy=busy)
 
     def settle(self, state: RunState) -> None:
-        """Pass answers to the vendor, and refuse requests past their time."""
-        for qid, request in list(self.asked.items()):
-            handle = request.handle or ""
-            if qid in state.answers:
-                reply = self.run.take_answer(qid)
-                if reply is not None:
-                    self.session.reply(handle, decision(request, reply))
-                del self.asked[qid]
-            elif qid not in state.pending:
-                del self.asked[qid]
-            elif time.time() - request.asked_at > self.config.approval_timeout:
-                if self.run.withdraw(qid):
-                    self.session.reply(handle, Timeout())
-                del self.asked[qid]
+        """Pass answers to the vendor, and refuse requests past their time.
+
+        The run record is the only list of requests: an answer that wins a race
+        with the time limit is in the record's answers on the next pass.
+        """
+        for qid, request in state.answers.items():
+            if request.origin != "vendor":
+                continue
+            answered = self.run.take_answer(qid)
+            if answered is not None and answered.reply is not None:
+                reply = decision(answered, answered.reply)
+                self.session.reply(answered.handle or "", reply)
+        limit = time.time() - self.config.approval_timeout
+        for qid, request in state.pending.items():
+            late = request.origin == "vendor" and request.asked_at < limit
+            if late and self.run.withdraw(qid):
+                self.session.reply(request.handle or "", Timeout())
 
     def loop(self) -> None:
         """Run until the vendor exits or a caller stops the run."""
@@ -267,7 +269,7 @@ def supervise(folder: Path, *, resume: bool) -> int:
     except (VendorStartError, ConfigError, OSError) as exc:
         run.finish("error", events.RunError(str(exc)))
         return 1
-    Supervisor(run, config, session, version, resume, {}).loop()
+    Supervisor(run, config, session, version, resume).loop()
     return 0
 
 

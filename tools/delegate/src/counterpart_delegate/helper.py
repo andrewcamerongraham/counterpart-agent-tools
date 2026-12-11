@@ -45,9 +45,9 @@ def ask(run: Run, question: str, timeout: float = DEFAULT_ASK_TIMEOUT) -> str:
     while time.monotonic() < deadline:
         state = run.state()
         if qid in state.answers:
-            reply = run.take_answer(qid)
-            if reply is not None:
-                return reply
+            answered = run.take_answer(qid)
+            if answered is not None and answered.reply is not None:
+                return answered.reply
         elif qid not in state.pending:
             return "The question was cancelled before the caller answered it."
         time.sleep(POLL)
