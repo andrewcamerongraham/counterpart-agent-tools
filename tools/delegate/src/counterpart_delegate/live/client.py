@@ -180,7 +180,12 @@ class Dg:
         return run
 
     def wait(self, run: str, timeout: float = 600, caller: str | None = None) -> Event:
-        """Wait for the run's next event."""
+        """Wait for the run's next event.
+
+        Raises:
+            LiveError: The wait printed no event, or failed with anything but
+                its own timeout event.
+        """
         reply = self.call(
             "wait",
             run,
@@ -189,6 +194,11 @@ class Dg:
             caller=caller,
             timeout=timeout + _CALL_GRACE,
         )
+        kind = text_of(reply.body, "kind")
+        if not kind or (reply.code != 0 and kind != "timeout"):
+            raise LiveError(
+                f"dg wait {run} exit {reply.code}, kind {kind!r}: {reply.stderr[-300:]}"
+            )
         return Event.of(reply.body)
 
     def spawn_wait(self, run: str) -> subprocess.Popen[str]:
