@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -221,6 +222,38 @@ class Supervisor:
     resume_reported: bool = False
     writes: dict[str, QueuedWrite] = field(default_factory=dict)
     events_size: int = -1
+    clock: Callable[[], float] = time.monotonic
+    heard: float | None = None
+    stall_told: bool = False
+
+    def watch_silence(self, state: RunState, *, output: bool) -> None:
+        """Tell the caller once per silent period of a busy turn; end nothing.
+
+        The loop skips this on a pass that handles a write report: the report
+        is not vendor output, and the message that carried it may still have
+        output to follow on the next pass.
+
+        A period starts when the turn starts or the vendor last wrote. It is
+        not counted while the helper is idle, or while any question or approval,
+        from the vendor or from the helper's `dg ask`, waits for an answer.
+        """
+        now = self.clock()
+        limit = self.config.idle_notice_seconds
+        if output or self.heard is None or state.status != "busy" or state.pending:
+            self.heard = now
+            self.stall_told = False
+            return
+        silent = now - self.heard
+        if limit > 0 and silent >= limit and not self.stall_told:
+            self.stall_told = True
+            self.run.emit(
+                events.Stalled(
+                    round(silent, 1),
+                    f"The helper is busy, but its vendor has written nothing for "
+                    f"{silent:.0f} s. It is still running: a long command can be "
+                    "silent too. Wait, send a message, or stop it.",
+                )
+            )
 
     def forward(self) -> None:
         """Forward new events to the parent, when the event file has grown."""
@@ -333,6 +366,8 @@ class Supervisor:
                 self.session.close()
                 self.run.finish("stopped", events.Stopped())
                 return
+            if not isinstance(signal, Written):
+                self.watch_silence(state, output=signal is not None)
             if any(r.event_seq is None for r in state.pending.values()):
                 self.run.publish_unshown()
             if state.vendor_pid is not None:
