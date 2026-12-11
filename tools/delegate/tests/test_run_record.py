@@ -4,15 +4,17 @@
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
-from counterpart_delegate import caller
+from counterpart_delegate import caller, helper
 from counterpart_delegate.records.mailbox import read_after
 from counterpart_delegate.records.run import PendingRequest, Run, RunConfig
 from fake_claude import ECHO_CLAUDE, dg, fake_env
 
 NOT_PENDING = 5
+LATE = 0.05
 
 WAIT = "20"
 DIED = 9
@@ -151,3 +153,20 @@ def test_a_helper_of_another_run_cannot_answer(
     outcome = caller.answer(run, "q1", "allow")
     assert outcome.code == NOT_PENDING
     assert "q1" in run.state().pending
+
+
+def test_an_answer_in_the_last_wait_reaches_the_helper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A caller's answer given during the helper's last wait is returned to it."""
+    run = Run.create(tmp_path / "r1", RunConfig("r1", "claude", "hi", "."), 0.0)
+    real_sleep = time.sleep
+
+    def answer_then_pass_the_deadline(seconds: float) -> None:
+        for qid in run.state().pending:
+            run.answer(qid, "blue")
+        real_sleep(seconds + LATE)
+
+    monkeypatch.setattr(time, "sleep", answer_then_pass_the_deadline)
+    assert helper.ask(run, "Which colour?", timeout=LATE) == "blue"
+    assert run.state().answers == {}

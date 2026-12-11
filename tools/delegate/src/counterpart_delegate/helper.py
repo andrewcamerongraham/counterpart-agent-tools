@@ -29,7 +29,8 @@ def ask(run: Run, question: str, timeout: float = DEFAULT_ASK_TIMEOUT) -> str:
     """Ask the caller and return the text the helper should read.
 
     The question is pending before the caller can see it. Without an answer in
-    time, the question is withdrawn and the helper is told to go on without it.
+    time, the question is withdrawn and the helper is told to go on without it;
+    an answer that arrives before the withdrawal is still returned.
     """
     qid = uuid.uuid4().hex[:12]
     run.ask(
@@ -42,7 +43,7 @@ def ask(run: Run, question: str, timeout: float = DEFAULT_ASK_TIMEOUT) -> str:
         )
     )
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    while True:
         state = run.state()
         if qid in state.answers:
             answered = run.take_answer(qid)
@@ -50,12 +51,13 @@ def ask(run: Run, question: str, timeout: float = DEFAULT_ASK_TIMEOUT) -> str:
                 return answered.reply
         elif qid not in state.pending:
             return "The question was cancelled before the caller answered it."
-        time.sleep(POLL)
-    run.withdraw(qid)
-    return (
-        f"The caller gave no answer within {timeout:.0f} s. Continue without it, "
-        "and say so in your reply."
-    )
+        elif time.monotonic() >= deadline and run.withdraw(qid):
+            return (
+                f"The caller gave no answer within {timeout:.0f} s. Continue "
+                "without it, and say so in your reply."
+            )
+        else:
+            time.sleep(POLL)
 
 
 def note(run: Run, said: str) -> None:
