@@ -4,6 +4,6 @@ module = "tests/test_adversarial_skills.py"
 
 [[substitution]]
 replaced = "The external vendor claude executable"
-by = "A temporary Python program named claude with a sys.executable shebang that records its argv and emits one fixed result event"
-real = "The real counterpart-delegate console script runs as a subprocess"
+by = "A temporary Python program named claude with a sys.executable shebang that speaks stream-json, records its argv and first input message, and replies with one fixed result event"
+real = "The real dg console script runs, with its detached supervisor, as a subprocess"
 reason = "Offline skill proof needs no vendor CLI, network or credential; live model judgement is outside the claim and is a tier-3 eval"
