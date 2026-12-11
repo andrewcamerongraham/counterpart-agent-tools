@@ -49,14 +49,15 @@ from counterpart_delegate.vendors.wording import APPROVAL_OPTIONS, CHILD_NOTE, N
 TESTED_VERSION = "0.164"
 RPC_TAG = "codex-rpc"
 OPENING_TAG = "opening"
-REFUSAL_TAG = "refusal"
 SANDBOX = "danger-full-access"
 USAGE_KEY = "codex_usage"
+UNREPORTED_KEY = "codex_unreported"
 METHOD_NOT_FOUND = -32601
 CLIENT: JsonObject = {"name": "counterpart-delegate", "version": "1"}
 SHELLS = frozenset({"bash", "sh", "zsh"})
 OWN_COMMANDS = frozenset({"ask", "note"})
 OPERATORS = frozenset(";&|<>()")
+LINE_BREAKS = ("\n", "\r")
 WRAPPED = 3
 OWN_WORDS = 2
 COMMAND_APPROVAL = "item/commandExecution/requestApproval"
@@ -220,14 +221,26 @@ def _after_start(state: CodexState) -> Step:
 
 
 def _on_turn_start(state: CodexState, call: Call, message: JsonObject) -> Step:
-    if "error" in message:
-        error = f"codex refused the message: {_error_text(message)}"
-        state = replace(state, interrupt_wanted=False)
-        refused: list[Signal] = [Written(call.tag), TurnEnded("", Usage(), error)]
-        return _then((state, refused, []), _after_start(state))
-    turn = text(obj(obj(message.get("result")).get("turn")).get("id")) or ""
-    state = replace(state, turn=state.turn or turn)
-    return _then((state, [Written(call.tag)], []), _after_start(state))
+    """Report a message written once its turn starts.
+
+    Codex refuses a start while a turn runs, so the message then steers that
+    turn. Any other refusal is final: the message counts as handled, and the
+    turn ends with an error saying the helper never saw it, so the caller
+    can send it again.
+    """
+    if "error" not in message:
+        turn = text(obj(obj(message.get("result")).get("turn")).get("id")) or ""
+        state = replace(state, turn=state.turn or turn)
+        return _then((state, [Written(call.tag)], []), _after_start(state))
+    if state.turn:
+        step = deliver(replace(state, starting=False), call.said, call.tag)
+        return _then(step, _after_start(step[0]))
+    error = (
+        f"codex refused the message, so the helper never saw it: {_error_text(message)}"
+    )
+    state = replace(state, interrupt_wanted=False)
+    refused: list[Signal] = [Written(call.tag), TurnEnded("", Usage(), error)]
+    return _then((state, refused, []), _after_start(state))
 
 
 def _on_steer(state: CodexState, call: Call, message: JsonObject) -> Step:
@@ -280,20 +293,25 @@ def _minus(after: Usage, before: Usage) -> Usage:
     )
 
 
-def baseline(checkpoints: JsonObject) -> Usage:
-    """Return the thread's running usage that a resumed thread starts from.
+def _recorded(checkpoints: JsonObject, key: str) -> Usage:
+    recorded = checkpoints.get(key)
+    return Usage() if recorded is None else Usage.from_json(recorded)
+
+
+def baseline(checkpoints: JsonObject) -> tuple[Usage, Usage]:
+    """Return a resumed thread's running total and the usage not yet reported.
 
     A new thread, or one with no recorded usage, starts from zero.
     """
-    recorded = checkpoints.get(USAGE_KEY)
-    return Usage() if recorded is None else Usage.from_json(recorded)
+    return _recorded(checkpoints, USAGE_KEY), _recorded(checkpoints, UNREPORTED_KEY)
 
 
 def _on_usage(state: CodexState, params: JsonObject) -> Step:
     total = _usage(obj(obj(params.get("tokenUsage")).get("total")))
     used = state.used.plus(_minus(total, state.mark))
     state = replace(state, mark=total, used=used)
-    return state, [Checkpoint({USAGE_KEY: total.to_json()})], []
+    saved: JsonObject = {USAGE_KEY: total.to_json(), UNREPORTED_KEY: used.to_json()}
+    return state, [Checkpoint(saved)], []
 
 
 def _on_turn_completed(state: CodexState, params: JsonObject) -> Step:
@@ -303,8 +321,9 @@ def _on_turn_completed(state: CodexState, params: JsonObject) -> Step:
         reported = text(obj(turn.get("error")).get("message"))
         error = reported or state.error or "failed"
     ended = TurnEnded(state.said, state.used, error)
+    cleared = Checkpoint({UNREPORTED_KEY: Usage().to_json()})
     state = replace(state, turn="", said="", error="", used=Usage())
-    return _then((state, [ended], []), _flush(state))
+    return _then((state, [ended, cleared], []), _flush(state))
 
 
 def _on_async_question(state: CodexState, item: JsonObject) -> Step:
@@ -351,8 +370,11 @@ def own_command(command: str) -> bool:
     """Return whether a shell command is one plain `dg ask` or `dg note` call.
 
     A shell wrapper such as `bash -lc '...'` is looked through. Any shell
-    operator, command substitution or second command makes it not plain.
+    operator, command substitution, line break or second command makes it
+    not plain.
     """
+    if any(mark in command for mark in LINE_BREAKS):
+        return False
     try:
         words = shlex.split(command)
     except ValueError:
@@ -364,6 +386,8 @@ def own_command(command: str) -> bool:
     ):
         command = words[2]
     if "`" in command or "$(" in command:
+        return False
+    if any(mark in command for mark in LINE_BREAKS):
         return False
     try:
         lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
@@ -483,6 +507,10 @@ def _answer_text(params: JsonObject, decision: Decision | Timeout) -> str:
     return f"The user answered your question ({' / '.join(asked)}): {given}"
 
 
+def _refusal(decision: Deny) -> str:
+    return f"The caller refused that request: {decision.reason}"
+
+
 def reply(
     state: CodexState, handle: str, decision: Decision | Timeout, tag: str
 ) -> Step:
@@ -490,11 +518,16 @@ def reply(
 
     A JSON-RPC request gets a response. A question Codex asked in a message
     gets its answer as input to the turn. Codex's refusal carries no reason,
-    so the caller's reason follows it as input. A request not open in this process
+    so the caller's reason follows it as input, and the refusal counts as
+    written only once Codex has taken the reason. A refusal for a request
+    this process never saw, such as one from before a restart, still sends
+    the reason. A request not open in this process
     is reported written at once, since nothing waits for it.
     """
     entry = state.requests.get(handle)
     if entry is None:
+        if isinstance(decision, Deny):
+            return deliver(state, _refusal(decision), tag)
         return state, [Written(tag)], []
     remaining = {h: r for h, r in state.requests.items() if h != handle}
     state = replace(state, requests=remaining)
@@ -502,11 +535,10 @@ def reply(
     if entry.get("method") == ASYNC_QUESTION:
         return deliver(state, _answer_text(params, decision), tag)
     response = _respond(entry.get("id"), _decision_result(entry, decision))
-    step: Step = state, [], [(response, tag)]
     if isinstance(decision, Deny) and entry.get("method") != USER_INPUT:
-        reason = f"The caller refused that request: {decision.reason}"
-        step = _then(step, deliver(state, reason, REFUSAL_TAG))
-    return step
+        step: Step = state, [], [(response, RPC_TAG)]
+        return _then(step, deliver(state, _refusal(decision), tag))
+    return state, [], [(response, tag)]
 
 
 @dataclass(frozen=True, slots=True)
@@ -570,6 +602,7 @@ class CodexSession:
         self._start = start
         self._transport: Transport | None = None
         self._pump: Pump | None = None
+        mark, unreported = baseline(launch.checkpoints)
         self._state = CodexState(
             pid=0,
             cwd=str(launch.cwd),
@@ -577,7 +610,8 @@ class CodexSession:
             thread_settings=thread_settings(launch),
             effort=launch.effort,
             ask_approvals=launch.ask_approvals,
-            mark=baseline(launch.checkpoints),
+            mark=mark,
+            used=unreported,
         )
 
     def _pipe(self) -> Transport:
