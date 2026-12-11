@@ -5,8 +5,10 @@
 import json
 from pathlib import Path
 
+import pytest
 from counterpart_delegate.jsonv import JsonObject, obj
 from counterpart_delegate.records.events import Usage
+from counterpart_delegate.vendors import claude
 from counterpart_delegate.vendors.claude import (
     ClaudeLaunch,
     ClaudeSession,
@@ -53,6 +55,7 @@ class RecordingTransport:
         """Queue the recorded messages."""
         self.pid = 42
         self.sent: list[JsonObject] = []
+        self.ended = False
         self._left = list(messages)
 
     def send(self, message: JsonObject, tag: str) -> bool:
@@ -69,6 +72,10 @@ class RecordingTransport:
     def exit_code(self) -> int | None:
         """Report Claude running until the recording has been played."""
         return None if self._left else 0
+
+    def end_processes(self) -> None:
+        """Note the request; nothing runs."""
+        self.ended = True
 
     def close(self) -> None:
         """Nothing to end."""
@@ -145,3 +152,98 @@ def test_recorded_runs_translate(tmp_path: Path) -> None:
     body = obj(obj(transport.sent[-1]["response"])["response"])
     answers = obj(obj(body["updatedInput"])["answers"])
     assert answers == {"Which colour do you prefer?": "Blue"}
+
+
+type Item = JsonObject | EndOfOutput | Written | None
+
+
+class ScriptedTransport:
+    """Plays a script of output items; None stands for a read that times out."""
+
+    def __init__(self, items: list[Item], exit_code: int | None) -> None:
+        """Queue the items; the process reports `exit_code` throughout."""
+        self.pid = 42
+        self.ended = False
+        self._items = list(items)
+        self._exit = exit_code
+
+    def send(self, message: JsonObject, tag: str) -> bool:
+        """Accept the message without a write report."""
+        return bool(message) or bool(tag)
+
+    def receive(self, timeout: float) -> Item:
+        """Return the next item; an empty script times out."""
+        del timeout
+        return self._items.pop(0) if self._items else None
+
+    def exit_code(self) -> int | None:
+        """Report the scripted exit status."""
+        return self._exit
+
+    def end_processes(self) -> None:
+        """Note the request."""
+        self.ended = True
+
+    def close(self) -> None:
+        """Nothing to end."""
+
+
+def scripted(transport: ScriptedTransport, tmp_path: Path) -> ClaudeSession:
+    """Open a session over a scripted transport."""
+
+    def start(
+        argv: list[str], env: dict[str, str], cwd: Path, folder: Path
+    ) -> Transport:
+        del argv, env, cwd, folder
+        return transport
+
+    launch = ClaudeLaunch(
+        "claude", tmp_path, tmp_path, {"CLAUDE_CODE_OAUTH_TOKEN": "x"}
+    )
+    session = ClaudeSession(launch, start)
+    session.open(Prompt("Do the task."))
+    return session
+
+
+def signals_until_exit(session: ClaudeSession) -> list[Signal]:
+    """Collect signals until Exited, failing after a bounded number of calls."""
+    found: list[Signal] = []
+    for _ in range(10_000):
+        signal = session.next_signal(0.0)
+        if signal is not None:
+            found.append(signal)
+        if isinstance(signal, Exited):
+            return found
+    pytest.fail("no Exited signal")
+
+
+def test_a_final_result_behind_much_output_is_read_before_exit(tmp_path: Path) -> None:
+    """After the process exits, a slow reader's output is read to its end first."""
+    turn = recorded("turn_with_approval")
+    noise: list[Item] = [{"type": "noise"} for _ in range(1500)]
+    items: list[Item] = [None, None, *noise, *turn, None, EndOfOutput()]
+    session = scripted(ScriptedTransport(items, exit_code=0), tmp_path)
+    found = signals_until_exit(session)
+    ended = [s for s in found if isinstance(s, TurnEnded)]
+    assert ended == [TurnEnded("777", Usage(6, 122, 51338, 5465, 0))]
+    assert found[-1] == Exited(0)
+
+
+def test_write_reports_after_closed_output_are_read(tmp_path: Path) -> None:
+    """A write report queued after the output closed still arrives."""
+    live = scripted(ScriptedTransport([EndOfOutput(), Written("t1")], None), tmp_path)
+    assert live.next_signal(0.0) == Written("t1")
+    gone = ScriptedTransport([EndOfOutput(), Written("t2")], exit_code=0)
+    assert signals_until_exit(scripted(gone, tmp_path)) == [Written("t2"), Exited(0)]
+
+
+def test_output_held_open_ends_children_then_reports_it_cut(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Output held open after exit ends the children, then Exited says it was cut."""
+    monkeypatch.setattr(claude, "EXIT_GRACE", 0.0)
+    monkeypatch.setattr(claude, "OUTPUT_LIMIT", 0.05)
+    transport = ScriptedTransport([], exit_code=0)
+    found = signals_until_exit(scripted(transport, tmp_path))
+    assert found == [Exited(0, output_complete=False)]
+    assert transport.ended

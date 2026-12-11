@@ -107,9 +107,14 @@ class Checkpoint:
 
 @dataclass(frozen=True, slots=True)
 class Exited:
-    """The vendor process ended."""
+    """The vendor process ended.
+
+    `output_complete` is False when output was still held open by a process
+    that could not be ended in time, so a final result may be missing.
+    """
 
     code: int
+    output_complete: bool = True
 
 
 @dataclass(frozen=True, slots=True)
