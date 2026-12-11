@@ -15,7 +15,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from counterpart_delegate import nested, proctree
+from counterpart_delegate import background, nested, proctree
 from counterpart_delegate.records import events, mailbox
 from counterpart_delegate.records.run import PendingRequest, Run, RunConfig, RunState
 from counterpart_delegate.settings import (
@@ -339,6 +339,7 @@ class Supervisor:
                 self.deliver(state)
             self.settle(state)
             self.forward()
+            background.deliver(self.run)
 
 
 def supervise(folder: Path, *, resume: bool) -> int:
@@ -363,11 +364,14 @@ def supervise(folder: Path, *, resume: bool) -> int:
         session.open(opening)
     except (VendorStartError, ConfigError, OSError) as exc:
         run.finish("error", events.RunError(str(exc)))
+        background.end_all(run)
         nested.forward(run)
         return 1
     try:
         Supervisor(run, config, session, version, resume).loop()
     finally:
+        if run.state().finished:
+            background.end_all(run)
         nested.forward(run)
     return 0
 

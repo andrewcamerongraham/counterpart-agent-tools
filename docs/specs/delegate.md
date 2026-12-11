@@ -60,7 +60,7 @@ resumes the vendor session; a turn the crash cut off is not resumed.
 | `events.jsonl` | Events from the helper, with sequence numbers. |
 | `cursor.<caller>` | The last event sequence a caller has consumed. The caller name is `$DG_CALLER`, default `caller`. A parent run reads its child's events from its own inbox, not through a cursor. |
 | `answers/<qid>.txt` | A caller's answer to a question or approval. |
-| `bg/<job>.pid` | The process group of a running background job; removed when it ends. `stop` kills each group still listed. |
+| `bg/<job>.pid`, `bg/<job>.out`, `bg/<job>.done`, `bg/<job>.lock` | The process group of a background job, its leader's start time and its command, removed once the group is empty; the job's whole output; its exit code and command until its message is in the inbox; and the lock under which these are read, used or removed. The end of the run ends each group still listed. |
 | `vendor.jsonl`, `vendor.stderr` | The vendor's own output, kept for diagnosis. Its write time also drives the `stalled` notice. |
 | `supervisor.log` | The supervisor's own output. |
 | `state.lock`, `heal.lock` | Locks: one serialises state updates, one stops two callers healing a run at the same time. |
@@ -84,7 +84,7 @@ sequence number. A reader never sees a partial record.
 | `prune` | Deletes finished runs older than `retention_days`, or `--older-than-days`. A finished run above an unfinished run is kept. Every start also prunes. | 0 |
 | `ask <text>` (helper) | Asks the caller; blocks until the answer and prints it. No answer within `--timeout` (default 1,800 s), or a restart that cancels the question, prints a line that tells the helper so. | 0; 2 outside a run |
 | `note <text>` (helper) | Reports progress to the caller without stopping. | 0; 2 outside a run |
-| `bg <command>` (helper) | Runs a shell command in the background; its result arrives later as a message. | 0; 2 outside a run |
+| `bg -- <command>` (helper) | Runs a shell command in the background and prints `{"job", "output"}`; the words after `--` are joined with spaces into one `sh -c` command. Its end arrives later as a message. | 0; 2 outside a run, the run is ending, or the job could not be recorded |
 
 `dg --version` prints the installed version. Any error in the command line or in the configuration exits 2.
 
@@ -125,7 +125,9 @@ sets its approval policy to `untrusted` and `allow` sets it to `never`.
 An OpenCode helper opens its session with permission rules: `allow` permits everything, and
 `--approvals ask` asks before everything except reading, its own questions and to-do list,
 and the helper's `dg ask` and `dg note` calls. A `deny` reason goes back with OpenCode's own
-refusal. A question form gets the caller's answer in each of its fields.
+refusal. A Claude helper with `--approvals ask` likewise runs only `dg ask` and `dg note`
+without asking; `dg start` and `dg bg` ask like any other command, as they do for Codex and
+OpenCode. A question form gets the caller's answer in each of its fields.
 `answer` is accepted only for a pending id, and only from the run's caller or one of its
 ancestors.
 
@@ -163,8 +165,40 @@ The child's supervisor forwards on each pass and once more when it ends, also wh
 could not start. A forward posts the message first and moves `forward.cursor` after. The
 message's sender is `run:<child id>:<event seq>`, so a forward cut off between the two finds
 the message already in the parent's inbox and does not post it again. The parent's inbox
-keeps its record shape: `text` and `sender`. `dg bg` jobs report their exit code and output tail into the helper's inbox
-the same way.
+keeps its record shape: `text` and `sender`.
+
+`dg bg` starts a watcher in a new process group, records that group and the watcher's start
+time in `bg/<job>.pid`, and only then lets the watcher run the command, in the same group,
+with the helper's environment, rights and current folder. It returns when the command has
+started; if the record cannot be written or the run is ending, it refuses with exit 2 and
+nothing runs. Because the record exists before the command, the end of the run can always
+find the command, even when the watcher was killed.
+
+When the command ends, the watcher ends what the command left in its group and writes the
+exit code to `bg/<job>.done`, under the job's lock. It then puts one
+message in the helper's inbox, with sender `bg:<job>`: the exit code (or the signal that
+ended it), the path of `bg/<job>.out` and the last 2,000 characters of the output. That
+message starts a new turn, as any message does. A `.done` whose message is not yet in the
+inbox is posted again by the supervisor on its next pass, and a message already there, by
+its sender, is not posted twice. Last, the watcher kills its whole group, itself included,
+and leaves the record.
+
+On each pass the supervisor also checks every record whose watcher is gone. It ends what is
+left in that group and removes the record. If the job never posted its end, because its
+watcher died first, one message says the job lost its watcher, that its exit code is
+unknown, and where its output is.
+
+The end of the run, by `stop`, an exit or an error, ends every group still listed, and no
+message is posted for it. It reads each record under the job's lock and signals only the
+process group, only while the group has members, and not at all when a process with the
+group's id has another start time. The watcher ignores SIGTERM, so while it lives the
+group's id cannot pass to a new process.
+A process whose start time cannot be read is never signalled. A record that cannot be read
+is kept, never taken as gone: the end of the run tries again for up to 10 seconds, and then
+reports each job it could not end as a run warning that names its record. The same holds
+for a process or a `bg` folder that cannot be read: it is never taken for an empty one. An
+inbox message that is only part written keeps the job's end record, so the next pass posts
+it again.
 
 Helpers reach delegate through a `dg` shim that runs the same delegate with the same
 interpreter (`sys.executable`). It never relies on the caller's PATH or `python3`.

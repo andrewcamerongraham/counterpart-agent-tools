@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Append-only JSON-lines mailboxes with sequence numbers, and reader cursors."""
 
+import errno
 import fcntl
 import json
 import os
@@ -45,10 +46,25 @@ def append(path: Path, record: JsonObject) -> int:
         seq = _last_seq(_records(data)) + 1
         line = json.dumps({**record, "seq": seq, "ts": time.time()}) + "\n"
         torn = bool(data) and not data.endswith(b"\n")
-        os.write(fd, (("\n" if torn else "") + line).encode())
+        _write_all(fd, (("\n" if torn else "") + line).encode())
     finally:
         os.close(fd)
     return seq
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    """Write all of `data`, or raise.
+
+    A write can store only part of its bytes, for example when the disk is
+    nearly full. The rest is written next; a write that stores nothing
+    raises, so a part-written record is never reported as appended. The
+    next append closes such a part line, and readers skip it.
+    """
+    while data:
+        written = os.write(fd, data)
+        if written == 0:
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        data = data[written:]
 
 
 def read_after(path: Path, after: int) -> list[JsonObject]:

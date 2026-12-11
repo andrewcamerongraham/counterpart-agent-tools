@@ -13,13 +13,13 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from counterpart_delegate import proctree
 from counterpart_delegate.live.results import Json
 
 TERMINAL = frozenset({"turn_done", "exited", "error", "timeout", "stopped"})
 _CALL_GRACE = 30.0
 _STOP_SETTLE = 30.0
 _POLL = 0.5
-_START_FIELD = 19
 _STOP_CALL = 60.0
 _CALL_LIMIT = 900.0
 
@@ -353,21 +353,13 @@ class Process:
 
 
 def _start_time(pid: int) -> str | None:
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
-    except OSError:
-        return None
-    fields = stat.rsplit(")", 1)[1].split()
-    return fields[19] if len(fields) > _START_FIELD else None
+    fields = proctree.stat_fields(pid)
+    return None if fields is None else fields[proctree.START_TIME]
 
 
 def alive(pid: int) -> bool:
     """Return whether a process exists and is not a zombie."""
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
-    except OSError:
-        return False
-    return stat.rsplit(")", 1)[1].split()[0] != "Z"
+    return proctree.alive(pid)
 
 
 def process_tree(root: int) -> list[int]:
@@ -376,11 +368,10 @@ def process_tree(root: int) -> list[int]:
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit():
             continue
-        try:
-            stat = (entry / "stat").read_text(encoding="utf-8")
-        except OSError:
+        fields = proctree.stat_fields(entry.name)
+        if fields is None:
             continue
-        parent = int(stat.rsplit(")", 1)[1].split()[1])
+        parent = int(fields[proctree.PARENT])
         children.setdefault(parent, []).append(int(entry.name))
     found: list[int] = []
     todo = [root]

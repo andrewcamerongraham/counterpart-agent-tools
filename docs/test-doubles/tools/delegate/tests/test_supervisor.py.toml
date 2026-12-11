@@ -7,3 +7,9 @@ replaced = "The real claude executable and its stream-json session"
 by = "A temporary Python program named claude (built by fake_env in tests/fake_claude.py) that prints an init event and then echoes, or stays silent, as the test needs"
 real = "The dg command line, the detached supervisor, the run folder, file locks, process groups and signals all run for real"
 reason = "Offline proof needs no vendor CLI, network or subscription; Claude's own reasoning and tool use are outside the claim"
+
+[[substitution]]
+replaced = "The vendor session the supervisor drives, and counterpart_delegate.records.mailbox.append for one loop pass"
+by = "PassingSession, which gives no signals and runs one test step before each pass, and a function that raises OSError 28 (no space left on device) during the first pass"
+real = "The supervisor's loop, background.deliver, the job lock, the job's record and end files, a real ended process, the inbox and stop all run for real"
+reason = "A full disk for exactly one pass cannot be caused on demand, and the claim is the loop's retry, not any vendor's behaviour"
