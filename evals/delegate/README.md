@@ -33,6 +33,42 @@ uv run --locked python -m counterpart_delegate.live --vendors-config VENDORS.jso
 Each scenario's docstring says what it checks and names any vendor feature
 it needs.
 
+## Codex as the caller
+
+`codex-caller.sh` checks the other direction: Codex is the caller and drives a
+Claude helper through `dg`. Codex starts with
+`--dangerously-bypass-approvals-and-sandbox`, as an operator starts it, so the
+operator runs this check, not an agent. Install the release candidate first,
+so that `dg` and `codex` are on `PATH`:
+
+```sh
+evals/delegate/codex-caller.sh VENDORS.json [CODEX_MODEL]
+```
+
+Codex starts a Claude helper with `--approvals ask`. The helper asks a
+question, and Codex answers 7. The helper asks to run `touch got-7.txt`, and
+Codex allows that command only; it denies any other approval. The script
+passes only when all of these hold:
+
+- Codex exits 0 within `CODEX_CALLER_SECONDS` (default 900; a Codex that
+  ignores the stop signal is killed 30 seconds later);
+- Codex prints the line `HELPER SAID: 777`, and `got-7.txt` exists;
+- `codex_caller_verify.py` finds, in the run's own records, one Claude run
+  with a question answered `7`, a Bash approval whose command is exactly
+  `touch got-7.txt` answered `allow`, no other approval granted, a last
+  `turn_done` with no error and the text `777`, and a `stopped` event. It
+  reads an approval answer as dg does, so `yes` or `ok` count as allowing.
+
+The script works in a new temporary folder with its own run root. It stops
+before it writes anything when it cannot make or enter that folder. On exit,
+also after a failure or an interrupt, it stops every run under that root. A
+failed check keeps the folder and names it.
+
+The script is not a sandbox. Codex runs without its own sandbox and the helper
+runs with the operator's user rights, as they do when the operator starts
+them. The prompt keeps both to the temporary folder and to one allowed command,
+but only the operator's choice to run the check makes that acceptable.
+
 ## Inputs
 
 `--vendors-config` names a JSON file with one `vendors` object in `dg`'s
