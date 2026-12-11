@@ -318,8 +318,9 @@ def s_crash(ctx: Context) -> None:
 
     S11: the supervisor is killed mid-turn; the next caller command restarts it,
     the vendor session resumes with its history, and the turn completes. S11b:
-    killed while idle; a follow-up message restarts it and the child still
-    remembers. S12: per-turn and running token usage is reported.
+    on its own run, whose first turn completed, killed while idle; a follow-up
+    message restarts it and the child still remembers. S12: per-turn and running
+    token usage is reported.
     """
     d = ctx.workdir("crash")
     t0 = time.time()
@@ -347,7 +348,14 @@ def s_crash(ctx: Context) -> None:
         secs=_secs(t0),
         text=event.text[:80],
     )
-    _crash_idle(ctx, run)
+    ctx.dg.stop(run)
+    idle = ctx.start(
+        "Run this shell command and wait for it to finish: "
+        "python3 -c 'print(chr(67)+\"RASHOK\")' . Then report its output.",
+        ctx.workdir("crash-idle"),
+    )
+    ctx.until_end(idle, 300)
+    _crash_idle(ctx, idle)
 
 
 def _crash_idle(ctx: Context, run: str) -> None:
