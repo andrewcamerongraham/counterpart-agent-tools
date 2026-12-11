@@ -209,24 +209,29 @@ class Dg:
         """Answer one of the run's pending requests."""
         return self.call("answer", run, qid, text)
 
-    def track(self, run: str) -> None:
-        """Remember the run's processes, so final cleanup can find them later.
+    def track(self) -> None:
+        """Remember the processes of every run, so final cleanup can find them later.
 
-        A process that a stop or a kill orphans can no longer be found from the
-        run's state file, so every stop and kill records the tree first.
+        A process that a stop or a kill orphans can no longer be found from its
+        run's state file. Stopping a parent also stops its nested helpers, so
+        every stop and kill records every run's tree first. A run whose state
+        cannot be read now is skipped; final cleanup still stops it.
         """
-        found = self.process_ids(run)
+        found: list[Process] = []
+        for run in self.runs():
+            with contextlib.suppress(*FAILURES):
+                found.extend(self.process_ids(run))
         with self._lock:
             self._seen.update(found)
 
     def stop(self, run: str) -> Reply:
-        """Remember the run's processes, then ask the run to stop."""
-        self.track(run)
+        """Remember every run's processes, then ask the run to stop."""
+        self.track()
         return self.call("stop", run, timeout=_STOP_CALL)
 
     def kill_supervisor(self, run: str) -> int | None:
         """Kill the run's supervisor with SIGKILL; return its pid, or None if none."""
-        self.track(run)
+        self.track()
         pid = int_of(self.state(run), "supervisor_pid")
         if pid is not None:
             os.kill(pid, signal.SIGKILL)
@@ -262,9 +267,12 @@ class Dg:
         runs = self.runs()
         for run in runs:
             try:
-                self.stop(run)
+                reply = self.stop(run)
             except FAILURES as exc:
                 errors.append(f"{run}: {exc!r}"[:300])
+                continue
+            if reply.code != 0:
+                errors.append(f"{run}: exit {reply.code}: {reply.stderr}"[:300])
         with self._lock:
             tracked = set(self._seen)
         deadline = time.monotonic() + self.stop_settle
