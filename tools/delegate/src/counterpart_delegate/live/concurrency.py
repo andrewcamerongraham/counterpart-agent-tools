@@ -43,34 +43,54 @@ def _send_all(dg: Dg, runs: list[str], sender: int, barrier: threading.Barrier) 
             )
 
 
+def _delivered(events: list[dict[str, Json]]) -> list[int | None]:
+    return [int_of(e, "inbox_seq") for e in events if text_of(e, "kind") == "delivered"]
+
+
+def delivery_checks(
+    inbox: list[dict[str, Json]],
+    events: list[dict[str, Json]],
+    state: dict[str, Json],
+) -> dict[str, Json]:
+    """Judge one helper's message records after the senders finished.
+
+    A delivered event or inbox record without an integer sequence number makes
+    its check fail; it is never skipped.
+
+    Args:
+        inbox: The run's inbox.jsonl records.
+        events: The run's events.jsonl records.
+        state: The run's state.json object.
+
+    Returns:
+        Each named check and whether it passed, plus the count of turns.
+    """
+    seqs = [int_of(m, "seq") for m in inbox]
+    delivered = _delivered(events)
+    numbers = [seq for seq in delivered if seq is not None]
+    return {
+        "inbox_seqs_unique": None not in seqs
+        and len(set(seqs)) == len(seqs) == EXPECTED_MESSAGES,
+        "delivered_once_in_order": len(numbers) == len(delivered) == EXPECTED_MESSAGES
+        and numbers == sorted(set(numbers)),
+        "state_delivered_matches": int_of(state, "delivered") == EXPECTED_MESSAGES,
+        "idle_after": text_of(state, "status") == "idle",
+        "turns": sum(1 for e in events if text_of(e, "kind") == "turn_done"),
+    }
+
+
 def _settled(dg: Dg, run: str, deadline: float) -> dict[str, Json]:
     folder = dg.root / run
     while True:
         state = dg.state(run)
-        inbox = read_jsonl(folder / "inbox.jsonl")
         events = read_jsonl(folder / "events.jsonl")
-        delivered = [
-            seq
-            for e in events
-            if text_of(e, "kind") == "delivered"
-            and (seq := int_of(e, "inbox_seq")) is not None
-        ]
-        idle = text_of(state, "status") == "idle"
-        if (
-            len(delivered) == EXPECTED_MESSAGES and idle
-        ) or time.monotonic() > deadline:
+        done = len(_delivered(events)) >= EXPECTED_MESSAGES
+        if (done and text_of(state, "status") == "idle") or time.monotonic() > deadline:
             break
         time.sleep(SETTLE_POLL)
-    seqs = {int_of(m, "seq") for m in inbox}
-    return {
-        "vendor": text_of(dg.run_config(run), "vendor"),
-        "inbox_seqs_unique": len(seqs) == len(inbox) == EXPECTED_MESSAGES,
-        "delivered_once_in_order": delivered == sorted(set(delivered))
-        and len(delivered) == EXPECTED_MESSAGES,
-        "state_delivered_matches": int_of(state, "delivered") == EXPECTED_MESSAGES,
-        "idle_after": idle,
-        "turns": sum(1 for e in events if text_of(e, "kind") == "turn_done"),
-    }
+    inbox = read_jsonl(folder / "inbox.jsonl")
+    vendor: Json = text_of(dg.run_config(run), "vendor")
+    return {"vendor": vendor, **delivery_checks(inbox, events, state)}
 
 
 def _checks_pass(record: Json) -> bool:

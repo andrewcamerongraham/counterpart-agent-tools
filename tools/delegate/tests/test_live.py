@@ -2,8 +2,16 @@
 # SPDX-License-Identifier: MPL-2.0
 """Offline tests of the live check's result judging; no vendor runs."""
 
+import subprocess
+from pathlib import Path
+
 import pytest
-from counterpart_delegate.live.results import Result, judge
+from counterpart_delegate.live.__main__ import run_groups
+from counterpart_delegate.live.client import Dg
+from counterpart_delegate.live.concurrency import delivery_checks
+from counterpart_delegate.live.context import Context, Vendor, load_settings
+from counterpart_delegate.live.results import Json, Result, judge
+from counterpart_delegate.live.scenarios import Group
 
 EXPECTED = ("S1_result", "S2_busy_correction", "S3_child_question")
 
@@ -51,3 +59,39 @@ def test_missing_or_failing_results_fail_the_check(
     assert verdict.exit_code() != 0
     assert verdict.summary().startswith("FAIL")
     assert named in verdict.summary()
+
+
+def _delivered(seq: Json) -> dict[str, Json]:
+    return {"kind": "delivered", "inbox_seq": seq}
+
+
+def test_a_malformed_delivery_fails_the_concurrency_check() -> None:
+    """Six good deliveries plus one without a sequence number do not pass S14."""
+    inbox: list[dict[str, Json]] = [{"seq": n} for n in range(1, 7)]
+    state: dict[str, Json] = {"status": "idle", "delivered": 6}
+    good = [_delivered(n) for n in range(1, 7)]
+    assert delivery_checks(inbox, good, state)["delivered_once_in_order"] is True
+    checks = delivery_checks(inbox, [*good, _delivered("7")], state)
+    assert checks["delivered_once_in_order"] is False
+    bad_inbox: list[dict[str, Json]] = [*inbox[:5], {"text": "no seq"}]
+    assert delivery_checks(bad_inbox, good, state)["inbox_seqs_unique"] is False
+
+
+def _times_out(_ctx: Context) -> None:
+    raise subprocess.TimeoutExpired(["dg", "wait"], 1)
+
+
+def test_a_timed_out_command_is_reported_as_a_failing_result(tmp_path: Path) -> None:
+    """A group whose dg command times out fails, and its scenarios go missing."""
+    ctx = Context(
+        Dg(tmp_path / "runs", tmp_path / "c.json"),
+        Vendor.CLAUDE,
+        load_settings(None, {}),
+        tmp_path,
+    )
+    group = Group("slow", ("S1_result",), _times_out)
+    run_groups(ctx, [group])
+    verdict = judge(group.produces, ctx.results)
+    assert verdict.exit_code() != 0
+    assert "slow" in verdict.summary()
+    assert "S1_result" in verdict.summary()
