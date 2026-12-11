@@ -20,6 +20,7 @@ from counterpart_delegate.vendors.port import (
     Allow,
     Answer,
     Asked,
+    Checkpoint,
     Decision,
     Deny,
     Prompt,
@@ -199,13 +200,39 @@ def approval_request(command: str) -> JsonObject:
     }
 
 
+def completed(turn: str) -> JsonObject:
+    """Return Codex reporting that `turn` completed."""
+    return {
+        "method": "turn/completed",
+        "params": {"turn": {"id": turn, "status": "completed"}},
+    }
+
+
+def usage_update(input_tokens: int, output_tokens: int) -> JsonObject:
+    """Return Codex reporting the thread's running token totals."""
+    total: JsonObject = {
+        "inputTokens": input_tokens,
+        "cachedInputTokens": 0,
+        "outputTokens": output_tokens,
+        "cacheWriteInputTokens": 0,
+        "reasoningOutputTokens": 0,
+    }
+    return {
+        "method": "thread/tokenUsage/updated",
+        "params": {"tokenUsage": {"total": total}},
+    }
+
+
+def saved(signals: list[Signal], checkpoints: JsonObject) -> None:
+    """Merge every checkpoint in `signals` into `checkpoints`, as the run does."""
+    for signal in signals:
+        if isinstance(signal, Checkpoint):
+            checkpoints.update(signal.data)
+
+
 @pytest.mark.parametrize(
     ("decision", "result"),
-    [
-        (Allow(), "accept"),
-        (Deny("not that"), "decline"),
-        (Timeout(), "decline"),
-    ],
+    [(Allow(), "accept"), (Timeout(), "decline")],
 )
 def test_reply_answers_the_vendors_request(
     decision: Decision | Timeout, result: str
@@ -216,31 +243,100 @@ def test_reply_answers_the_vendors_request(
     assert isinstance(asked, Asked)
     state, signals, outgoing = codex.reply(state, asked.handle, decision, "t")
     assert signals == []
-    assert outgoing[0] == (
-        {"jsonrpc": "2.0", "id": 9, "result": {"decision": result}},
-        "t",
-    )
-    steered = [m for m, _ in outgoing[1:] if m.get("method") == "turn/steer"]
-    reasons = ["not that" in json.dumps(m) for m in steered]
-    assert reasons == ([True] if isinstance(decision, Deny) else [])
+    response: JsonObject = {"jsonrpc": "2.0", "id": 9, "result": {"decision": result}}
+    assert outgoing == [(response, "t")]
     _, again, more = codex.reply(state, asked.handle, decision, "t2")
     assert again == [Written("t2")]
     assert more == []
 
 
-def test_the_helpers_own_dg_calls_need_no_approval() -> None:
-    """A plain `dg ask` runs at once; a chained command still asks the caller."""
+def test_a_refusal_is_written_only_once_codex_has_its_reason() -> None:
+    """A refusal declines the request, then counts once the reason reaches Codex.
+
+    A reason refused at turn end goes again as a new turn. A refusal for a
+    request from before a restart still sends its reason.
+    """
     state = running(start_state(ask=True, opening=Prompt("hi")))
-    _, signals, outgoing = codex.reduce(
-        state, approval_request("/bin/bash -lc 'dg ask \"which?\"'")
-    )
+    state, [asked], _ = codex.reduce(state, approval_request("rm -rf build"))
+    assert isinstance(asked, Asked)
+    state, signals, outgoing = codex.reply(state, asked.handle, Deny("not that"), "t")
     assert signals == []
-    assert outgoing == [
-        ({"jsonrpc": "2.0", "id": 9, "result": {"decision": "accept"}}, codex.RPC_TAG)
-    ]
-    _, signals, outgoing = codex.reduce(state, approval_request("dg ask x; rm -rf /"))
+    [(decline, decline_tag), (steer, _)] = outgoing
+    assert decline == {"jsonrpc": "2.0", "id": 9, "result": {"decision": "decline"}}
+    assert decline_tag == codex.RPC_TAG
+    assert steer.get("method") == "turn/steer"
+    assert "not that" in json.dumps(steer)
+    state, _, _ = codex.reduce(state, completed("u1"))
+    refused: JsonObject = {"id": steer.get("id"), "error": {"message": "no turn"}}
+    state, signals, [(start, _)] = codex.reduce(state, refused)
+    assert signals == []
+    assert "not that" in json.dumps(start)
+    started: JsonObject = {"id": start.get("id"), "result": {"turn": {"id": "u2"}}}
+    _, signals, _ = codex.reduce(state, started)
+    assert signals == [Written("t")]
+    fresh = running(start_state(ask=True, opening=Prompt("hi")))
+    _, signals, outgoing = codex.reply(fresh, "1:9", Deny("too late"), "old")
+    assert signals == []
+    assert ["too late" in json.dumps(m) for m, _ in outgoing] == [True]
+
+
+def test_a_refused_start_steers_a_running_turn_or_reports_the_refusal() -> None:
+    """A start refused because a turn runs steers it; any other refusal is reported.
+
+    A final refusal ends the turn with an error that says the helper never saw
+    the message, so the caller can send it again.
+    """
+    state = running(start_state(ask=False, opening=Prompt("hi")))
+    idle, _, _ = codex.reduce(state, completed("u1"))
+    pending, _, [(start, _)] = codex.deliver(idle, "next", "m1")
+    refused: JsonObject = {"id": start.get("id"), "error": {"message": "bad input"}}
+    _, signals, outgoing = codex.reduce(pending, refused)
+    assert outgoing == []
+    [written, ended_turn] = signals
+    assert written == Written("m1")
+    assert isinstance(ended_turn, TurnEnded)
+    assert "never saw" in ended_turn.error
+    assert "bad input" in ended_turn.error
+    started: JsonObject = {
+        "method": "turn/started",
+        "params": {"turn": {"id": "u2"}},
+    }
+    raced, _, _ = codex.reduce(pending, started)
+    busy: JsonObject = {"id": start.get("id"), "error": {"message": "turn running"}}
+    raced, signals, [(steer, _)] = codex.reduce(raced, busy)
+    assert signals == []
+    assert steer.get("method") == "turn/steer"
+    assert "next" in json.dumps(steer)
+    _, signals, _ = codex.reduce(raced, {"id": steer.get("id"), "result": {}})
+    assert signals == [Written("m1")]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "dg ask x; rm -rf /",
+        "dg note ok\nprintf SECOND",
+        "/bin/bash -lc 'dg note ok\nprintf SECOND'",
+        "dg note ok\rprintf SECOND",
+        "dg note $(rm -rf /)",
+    ],
+)
+def test_a_chained_dg_call_still_asks_the_caller(command: str) -> None:
+    """A dg call joined to another command, by any separator, needs approval."""
+    state = running(start_state(ask=True, opening=Prompt("hi")))
+    _, signals, outgoing = codex.reduce(state, approval_request(command))
     assert [type(s) for s in signals] == [Asked]
     assert outgoing == []
+
+
+def test_the_helpers_own_dg_calls_need_no_approval() -> None:
+    """A plain `dg ask` or `dg note` runs at once."""
+    state = running(start_state(ask=True, opening=Prompt("hi")))
+    accept: JsonObject = {"jsonrpc": "2.0", "id": 9, "result": {"decision": "accept"}}
+    for command in ("/bin/bash -lc 'dg ask \"which?\"'", "dg note working"):
+        _, signals, outgoing = codex.reduce(state, approval_request(command))
+        assert signals == []
+        assert outgoing == [(accept, codex.RPC_TAG)]
 
 
 def test_a_message_steers_a_busy_turn_and_starts_an_idle_one() -> None:
@@ -248,58 +344,30 @@ def test_a_message_steers_a_busy_turn_and_starts_an_idle_one() -> None:
     state = running(start_state(ask=False, opening=Prompt("hi")))
     state, _, [(steer, _)] = codex.deliver(state, "also this", "m1")
     assert steer.get("method") == "turn/steer"
-    state, _, _ = codex.reduce(
-        state,
-        {
-            "method": "turn/completed",
-            "params": {"turn": {"id": "u1", "status": "completed"}},
-        },
-    )
-    refused: JsonObject = {
-        "id": steer.get("id"),
-        "error": {"code": -32600, "message": "no active turn"},
-    }
+    state, _, _ = codex.reduce(state, completed("u1"))
+    refused: JsonObject = {"id": steer.get("id"), "error": {"message": "no turn"}}
     state, signals, [(start, _)] = codex.reduce(state, refused)
     assert signals == []
     assert start.get("method") == "turn/start"
     assert "also this" in json.dumps(start)
-    _, signals, _ = codex.reduce(
-        state, {"id": start.get("id"), "result": {"turn": {"id": "u2"}}}
-    )
+    started: JsonObject = {"id": start.get("id"), "result": {"turn": {"id": "u2"}}}
+    _, signals, _ = codex.reduce(state, started)
     assert signals == [Written("m1")]
 
 
-def test_a_resumed_thread_counts_usage_from_its_last_checkpoint() -> None:
-    """Codex reports running totals; a resumed run reports only what it used."""
-    before = Usage(100, 10, 50, 0, 0)
-    state = replace(start_state(ask=False, opening=Resume("t1")), mark=before)
-    state, _, _ = codex.begin(state)
-    state, _, _ = codex.reduce(state, {"id": 1, "result": {}})
-    state, signals, outgoing = codex.reduce(
-        state, {"id": 2, "result": {"thread": {"id": "t1"}}}
+def test_usage_survives_a_restart_without_loss_or_double_count() -> None:
+    """Codex reports running totals; a restart mid-turn keeps the unreported part."""
+    checkpoints: JsonObject = {}
+    state = running(start_state(ask=False, opening=Prompt("hi")))
+    _, signals, _ = codex.reduce(state, usage_update(100, 10))
+    saved(signals, checkpoints)
+    mark, unreported = codex.baseline(checkpoints)
+    resumed = replace(
+        start_state(ask=False, opening=Resume("t1")), mark=mark, used=unreported
     )
-    assert signals == [Started(PID, "t1")]
-    assert outgoing == []
-    total: JsonObject = {
-        "inputTokens": 260,
-        "cachedInputTokens": 60,
-        "outputTokens": 25,
-        "cacheWriteInputTokens": 0,
-        "reasoningOutputTokens": 0,
-    }
-    state, _, _ = codex.reduce(
-        state,
-        {
-            "method": "thread/tokenUsage/updated",
-            "params": {"tokenUsage": {"total": total}},
-        },
-    )
-    _, [turn_end], _ = codex.reduce(
-        state,
-        {
-            "method": "turn/completed",
-            "params": {"turn": {"id": "u1", "status": "completed"}},
-        },
-    )
-    assert isinstance(turn_end, TurnEnded)
-    assert turn_end.usage == Usage(100, 15, 10, 0, 0)
+    resumed, _, _ = codex.reduce(resumed, usage_update(150, 15))
+    _, signals, _ = codex.reduce(resumed, completed("u2"))
+    [turn_end] = [s for s in signals if isinstance(s, TurnEnded)]
+    assert turn_end.usage == Usage(150, 15, 0, 0, 0)
+    saved(signals, checkpoints)
+    assert codex.baseline(checkpoints)[1] == Usage()
