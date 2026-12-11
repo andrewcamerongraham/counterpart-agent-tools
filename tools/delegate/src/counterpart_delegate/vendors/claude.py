@@ -41,7 +41,9 @@ from counterpart_delegate.vendors.port import (
 
 TESTED_VERSION = "2.1"
 EXIT_POLL = 0.02
-DRAIN_LIMIT = 1000
+EXIT_GRACE = 2.0
+OUTPUT_LIMIT = 6.0
+CHILD_GRACE = 0.5
 OPENING_TAG = "opening"
 INTERRUPT_TAG = "interrupt"
 QUESTION_TOOL = "AskUserQuestion"
@@ -213,6 +215,9 @@ class Transport(Protocol):
     def exit_code(self) -> int | None:
         """Return the process's exit status, or None while it still runs."""
 
+    def end_processes(self) -> None:
+        """End every process the vendor started, leaving its output readable."""
+
     def close(self) -> None:
         """End the process and every process it started."""
 
@@ -297,6 +302,10 @@ class ProcessTransport:
     def exit_code(self) -> int | None:
         """Return the process's exit status, or None while it still runs."""
         return self._process.poll()
+
+    def end_processes(self) -> None:
+        """End every process the vendor started; its output stays readable."""
+        proctree.end_tree(self.pid, CHILD_GRACE)
 
     def close(self) -> None:
         """End the process tree and release the log files."""
@@ -398,6 +407,9 @@ class ClaudeSession:
         self._state = ClaudeState(pid=0, cwd=str(launch.cwd))
         self._ready: list[Signal] = []
         self._output_closed = False
+        self._exit_code: int | None = None
+        self._exit_seen = 0.0
+        self._children_ended = False
 
     def _pipe(self) -> Transport:
         if self._transport is None:
@@ -436,38 +448,60 @@ class ClaudeSession:
         if self._transport is not None:
             self._transport.close()
 
-    def _after_output(self, timeout: float) -> Signal | None:
-        """Wait at most `timeout` for a process whose output has closed to end."""
-        self._output_closed = True
-        deadline = time.monotonic() + timeout
-        while True:
-            code = self._pipe().exit_code()
-            if code is not None:
-                return Exited(code)
-            if time.monotonic() >= deadline:
-                return None
-            time.sleep(min(EXIT_POLL, timeout))
-
     def next_signal(self, timeout: float) -> Signal | None:
         """Return the next signal from Claude, waiting at most `timeout`.
 
-        Claude has exited once its process has ended, even if a child it started
-        still holds its output open and writes to it: what is already waiting
-        is taken first, up to a limit, then Exited follows.
+        Once Claude's process has ended, its output is read to the end before
+        Exited follows, so a final result is never lost. A child that still
+        holds the output open after EXIT_GRACE is ended; if the output is still
+        open after OUTPUT_LIMIT, Exited reports the output as incomplete.
         """
+        deadline = time.monotonic() + timeout
         while not self._ready:
-            if self._output_closed:
-                return self._after_output(timeout)
-            code = self._pipe().exit_code()
-            if code is not None:
-                self._drain()
-                self._ready.append(Exited(code))
+            ended = self._check_exit()
+            if ended is not None:
+                self._ready.append(ended)
                 break
-            received = self._pipe().receive(timeout)
-            if received is None:
+            wait = max(0.0, deadline - time.monotonic())
+            if self._exit_code is not None or self._output_closed:
+                wait = min(wait, EXIT_POLL)
+            received = self._pipe().receive(wait)
+            if received is not None:
+                self._take(received)
+            elif time.monotonic() >= deadline:
                 return None
-            self._take(received)
         return self._ready.pop(0)
+
+    def _check_exit(self) -> Exited | None:
+        """Note Claude's exit; return Exited once its output is fully read."""
+        if self._exit_code is None:
+            self._exit_code = self._pipe().exit_code()
+            self._exit_seen = time.monotonic()
+            return None
+        waited = time.monotonic() - self._exit_seen
+        if self._output_closed:
+            self._take_waiting()
+            return Exited(self._exit_code)
+        if waited >= OUTPUT_LIMIT:
+            self._take_waiting()
+            return Exited(self._exit_code, output_complete=False)
+        if waited >= EXIT_GRACE and not self._children_ended:
+            self._children_ended = True
+            self._pipe().end_processes()
+        return None
+
+    def _take_waiting(self) -> None:
+        """Take what is queued now, such as a late write report.
+
+        This is bounded in time: a process that escaped ending may still write.
+        """
+        deadline = time.monotonic() + EXIT_POLL
+        received = self._pipe().receive(EXIT_POLL)
+        while received is not None:
+            self._take(received)
+            if time.monotonic() >= deadline:
+                return
+            received = self._pipe().receive(0)
 
     def _take(self, received: JsonObject | EndOfOutput | Written) -> None:
         match received:
@@ -478,11 +512,3 @@ class ClaudeSession:
             case _:
                 self._state, signals = reduce(self._state, received)
                 self._ready.extend(signals)
-
-    def _drain(self) -> None:
-        """Take what an ended process left, up to a limit: a child may still write."""
-        for _ in range(DRAIN_LIMIT):
-            received = self._pipe().receive(0)
-            if received is None or isinstance(received, EndOfOutput):
-                return
-            self._take(received)

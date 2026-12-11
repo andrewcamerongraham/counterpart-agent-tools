@@ -50,6 +50,10 @@ from counterpart_delegate.vendors.port import (
 )
 
 TICK = 0.2
+OUTPUT_CUT = (
+    "the vendor exited but a process it started held its output open, "
+    "so the run's last output may be missing"
+)
 REFUSED = "The caller refused this."
 ALLOW_WORDS = frozenset({"allow", "always", "yes", "y", "ok"})
 
@@ -207,8 +211,10 @@ class Supervisor:
                 self.written(tag)
             case Progress():
                 pass
-            case Exited(code):
+            case Exited(code, output_complete):
                 self.session.close()
+                if not output_complete:
+                    self.run.emit(events.RunWarning(OUTPUT_CUT))
                 if self.run.state().stop_requested:
                     self.run.finish("stopped", events.Stopped())
                 else:
