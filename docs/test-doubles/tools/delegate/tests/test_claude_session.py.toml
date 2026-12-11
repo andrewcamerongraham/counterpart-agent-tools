@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/delegate/tests/test_claude_session.py"
+
+[[substitution]]
+replaced = "The claude process and its stdin and stdout pipes (the Transport port of ClaudeSession)"
+by = "RecordingTransport, which plays a recorded and sanitized stream-json run from tests/fixtures/claude as Claude's output and keeps every message sent to Claude"
+real = "The stream-json reducer, the request bookkeeping, and the user message and control response encoders run for real on output that real Claude 2.1 wrote"
+reason = "Offline proof needs no subscription or network; the recordings are real Claude output, so only process start and pipe transport are replaced, and the live check covers those"
