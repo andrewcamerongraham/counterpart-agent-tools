@@ -131,6 +131,7 @@ def _start(args: argparse.Namespace, root: Path, who: str) -> int:
         approvals=args.approvals,
         approval_timeout=args.approval_timeout,
         labels=labels,
+        notify=not args.no_notify,
     )
     started = caller.start(root, request, load_settings(), who)
     if started.code != 0 or not args.wait:

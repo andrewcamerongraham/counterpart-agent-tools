@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/delegate/tests/test_nested.py"
+
+[[substitution]]
+replaced = "The real claude executable and its stream-json session, for both the parent and its helper"
+by = "A temporary Python program named claude (built by fake_env in tests/fake_claude.py) that runs dg start from inside its turn and echoes the messages it gets"
+real = "The dg command line and shim, the admission command, both detached supervisors, the run folders, forwarding into the parent's inbox, file locks and process groups all run for real"
+reason = "Offline proof needs no vendor CLI, network or subscription; Claude's own reasoning and tool use are outside the claim, and the live scenarios S8, S13, S15 and S17 cover real vendors"
+
+[[substitution]]
+replaced = "A helper's dg start that lands between stop's first look for children and its stop request"
+by = "A wrapper around nested.children that creates a child run record during stop's first look"
+real = "caller.stop, the start lock, the stop request, the second look for children and the child's stop run for real"
+reason = "The race window cannot be timed with real processes; creating the child inside the real first look gives the same on-disk state every time"
