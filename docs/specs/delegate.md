@@ -41,8 +41,8 @@ long-lived control channel.
 | Skill | 7 | `skills/delegate/SKILL.md`: how a caller uses the CLI. |
 | Release gate | 8 | The live scenario set on all three vendors, the soak, and the Codex bypass caller (HITL). |
 
-The core rebuild (andrewcamerongraham/counterpart-agent-tools#65) ships Claude only. Codex
-returns in #66 and OpenCode in #67, on the same vendor port. A helper's own helpers return in
+The core rebuild (andrewcamerongraham/counterpart-agent-tools#65) ships Claude, and #66 adds
+Codex on the same vendor port. OpenCode returns in #67. A helper's own helpers return in
 #68, `dg bg` in #69, the stall notice in #70, and `dg resume` with full crash recovery in #71.
 Until #71, a supervisor that dies is restarted on the next `wait`, `send` or `status`, and it
 resumes the vendor session; a turn the crash cut off is not resumed.
@@ -117,6 +117,10 @@ With `--approvals ask`, each vendor's permission request becomes an `approval` e
 caller answers `allow`, `always` or `deny <reason>`. No answer within the approval timeout
 (default 1,800 s) is a refusal. A helper's question (`dg ask`, Claude `AskUserQuestion`,
 Codex agent-message `questions`, OpenCode `form.created`) becomes a `question` event.
+Codex asks with a message and then waits, so its answer goes back as input to the running
+turn. Codex's refusal carries no reason, so a `deny` reason follows the refusal the same way.
+A Codex helper runs with its `danger-full-access` sandbox in both modes; `--approvals ask`
+sets its approval policy to `untrusted` and `allow` sets it to `never`.
 `answer` is accepted only for a pending id, and only from the run's caller or one of its
 ancestors.
 
