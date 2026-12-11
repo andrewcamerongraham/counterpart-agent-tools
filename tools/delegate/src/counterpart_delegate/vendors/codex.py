@@ -53,12 +53,17 @@ SANDBOX = "danger-full-access"
 USAGE_KEY = "codex_usage"
 UNREPORTED_KEY = "codex_unreported"
 ACCOUNTED_KEY = "codex_accounted"
+HELD_PREFIX = "refusal:"
 METHOD_NOT_FOUND = -32601
 CLIENT: JsonObject = {"name": "counterpart-delegate", "version": "1"}
-SHELLS = frozenset({"bash", "sh", "zsh"})
+SHELLS = frozenset(
+    f"{folder}{shell}"
+    for folder in ("", "/bin/", "/usr/bin/")
+    for shell in ("bash", "sh", "zsh")
+)
+SUBSTITUTIONS = ("`", "$(", "<(", ">(", "\n", "\r")
 OWN_COMMANDS = frozenset({"ask", "note"})
 OPERATORS = frozenset(";&|<>()")
-LINE_BREAKS = ("\n", "\r")
 WRAPPED = 3
 OWN_WORDS = 2
 COMMAND_APPROVAL = "item/commandExecution/requestApproval"
@@ -109,6 +114,7 @@ class CodexState:
     mark: Usage = field(default_factory=Usage)
     used: Usage = field(default_factory=Usage)
     accounted: Usage = field(default_factory=Usage)
+    held: dict[str, tuple[JsonObject, str]] = field(default_factory=dict)
 
 
 type Step = tuple[CodexState, list[Signal], Outgoing]
@@ -247,11 +253,22 @@ def _on_turn_start(state: CodexState, call: Call, message: JsonObject) -> Step:
 
 
 def _on_steer(state: CodexState, call: Call, message: JsonObject) -> Step:
+    """Report a steer written, or send its message again once it can go.
+
+    A refusal held for this steer's reason goes at once: the turn waits for
+    it, so holding it longer would stop the turn.
+    """
     if "error" not in message:
         return state, [Written(call.tag)], []
+    step: Step = state, [], []
+    if call.tag in state.held:
+        held = dict(state.held)
+        step = replace(state, held=held), [], [held.pop(call.tag)]
+    state = step[0]
     if state.turn and state.turn == call.turn:
-        return replace(state, waiting=(*state.waiting, (call.said, call.tag))), [], []
-    return deliver(state, call.said, call.tag)
+        waiting = (*state.waiting, (call.said, call.tag))
+        return _then(step, (replace(state, waiting=waiting), [], []))
+    return _then(step, deliver(state, call.said, call.tag))
 
 
 def _on_response(state: CodexState, message: JsonObject) -> Step:
@@ -387,26 +404,19 @@ def _on_notification(state: CodexState, method: str, params: JsonObject) -> Step
 def own_command(command: str) -> bool:
     """Return whether a shell command is one plain `dg ask` or `dg note` call.
 
-    A shell wrapper such as `bash -lc '...'` is looked through. Any shell
-    operator, command substitution, line break or second command makes it
-    not plain.
+    A wrapper such as `/bin/bash -lc '...'` is looked through when its shell
+    is one of the known shell paths. Any substitution or line break anywhere
+    in the whole command, or any shell operator or second command inside it,
+    makes it not plain.
     """
-    if any(mark in command for mark in LINE_BREAKS):
+    if any(mark in command for mark in SUBSTITUTIONS):
         return False
     try:
         words = shlex.split(command)
     except ValueError:
         return False
-    if (
-        len(words) == WRAPPED
-        and Path(words[0]).name in SHELLS
-        and words[1] in {"-c", "-lc"}
-    ):
+    if len(words) == WRAPPED and words[0] in SHELLS and words[1] in {"-c", "-lc"}:
         command = words[2]
-    if "`" in command or "$(" in command:
-        return False
-    if any(mark in command for mark in LINE_BREAKS):
-        return False
     try:
         lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
         lexer.whitespace_split = True
@@ -476,8 +486,23 @@ def _on_server_request(
     return state, [Asked(handle, _vendor_request(state, method, params))], []
 
 
-def reduce(state: CodexState, message: JsonObject) -> Step:
-    """Translate one JSON-RPC message from Codex into signals and replies."""
+def _release(step: Step) -> Step:
+    """Send each held refusal whose reason Codex has now taken."""
+    state, signals, outgoing = step
+    if not state.held:
+        return step
+    held = dict(state.held)
+    kept: list[Signal] = []
+    sent = list(outgoing)
+    for signal in signals:
+        if isinstance(signal, Written) and signal.tag in held:
+            sent.append(held.pop(signal.tag))
+        else:
+            kept.append(signal)
+    return replace(state, held=held), kept, sent
+
+
+def _translate(state: CodexState, message: JsonObject) -> Step:
     method = text(message.get("method"))
     if method is None:
         return _on_response(state, message) if "id" in message else (state, [], [])
@@ -485,6 +510,11 @@ def reduce(state: CodexState, message: JsonObject) -> Step:
     if "id" in message:
         return _on_server_request(state, message.get("id"), method, params)
     return _on_notification(state, method, params)
+
+
+def reduce(state: CodexState, message: JsonObject) -> Step:
+    """Translate one JSON-RPC message from Codex into signals and replies."""
+    return _release(_translate(state, message))
 
 
 def _answers(params: JsonObject, said: str) -> JsonObject:
@@ -536,9 +566,10 @@ def reply(
 
     A JSON-RPC request gets a response. A question Codex asked in a message
     gets its answer as input to the turn. Codex's refusal carries no reason,
-    so the caller's reason follows it as input, and the refusal counts as
-    written only once Codex has taken the reason. A refusal for a request
-    this process never saw, such as one from before a restart, still sends
+    so the caller's reason goes first as input, and the refusal is held until
+    Codex has taken it: a model given the refusal first answers before the
+    reason arrives. The refusal counts as written once it is sent. A refusal
+    for a request this process never saw, such as one from before a restart, still sends
     the reason. A request not open in this process
     is reported written at once, since nothing waits for it.
     """
@@ -554,8 +585,9 @@ def reply(
         return deliver(state, _answer_text(params, decision), tag)
     response = _respond(entry.get("id"), _decision_result(entry, decision))
     if isinstance(decision, Deny) and entry.get("method") != USER_INPUT:
-        step: Step = state, [], [(response, RPC_TAG)]
-        return _then(step, deliver(state, _refusal(decision), tag))
+        hold = f"{HELD_PREFIX}{handle}"
+        state = replace(state, held={**state.held, hold: (response, tag)})
+        return deliver(state, _refusal(decision), hold)
     return state, [], [(response, tag)]
 
 
