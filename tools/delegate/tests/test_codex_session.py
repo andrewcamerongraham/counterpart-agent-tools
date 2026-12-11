@@ -292,7 +292,7 @@ def test_a_refused_start_steers_a_running_turn_or_reports_the_refusal() -> None:
     refused: JsonObject = {"id": start.get("id"), "error": {"message": "bad input"}}
     _, signals, outgoing = codex.reduce(pending, refused)
     assert outgoing == []
-    [written, ended_turn] = signals
+    [ended_turn, written] = signals
     assert written == Written("m1")
     assert isinstance(ended_turn, TurnEnded)
     assert "never saw" in ended_turn.error
@@ -356,18 +356,37 @@ def test_a_message_steers_a_busy_turn_and_starts_an_idle_one() -> None:
 
 
 def test_usage_survives_a_restart_without_loss_or_double_count() -> None:
-    """Codex reports running totals; a restart mid-turn keeps the unreported part."""
+    """Codex reports running totals; a restart keeps exactly the unreported part.
+
+    The run's usage total is saved with the turn end. A restart before the
+    turn end keeps the unreported usage; a restart after it, before the
+    clearing checkpoint, does not count that usage again.
+    """
     checkpoints: JsonObject = {}
     state = running(start_state(ask=False, opening=Prompt("hi")))
     _, signals, _ = codex.reduce(state, usage_update(100, 10))
     saved(signals, checkpoints)
-    mark, unreported = codex.baseline(checkpoints)
+    mark, unreported = codex.baseline(checkpoints, Usage())
     resumed = replace(
         start_state(ask=False, opening=Resume("t1")), mark=mark, used=unreported
     )
-    resumed, _, _ = codex.reduce(resumed, usage_update(150, 15))
+    resumed, signals, _ = codex.reduce(resumed, usage_update(150, 15))
+    saved(signals, checkpoints)
     _, signals, _ = codex.reduce(resumed, completed("u2"))
     [turn_end] = [s for s in signals if isinstance(s, TurnEnded)]
     assert turn_end.usage == Usage(150, 15, 0, 0, 0)
+    run_total = turn_end.usage
+    mark, unreported = codex.baseline(checkpoints, run_total)
+    assert unreported == Usage()
+    after = replace(
+        start_state(ask=False, opening=Resume("t1")),
+        mark=mark,
+        used=unreported,
+        accounted=run_total,
+    )
+    after, _, _ = codex.reduce(after, usage_update(160, 16))
+    _, signals, _ = codex.reduce(after, completed("u3"))
+    [next_end] = [s for s in signals if isinstance(s, TurnEnded)]
+    assert run_total.plus(next_end.usage) == Usage(160, 16, 0, 0, 0)
     saved(signals, checkpoints)
-    assert codex.baseline(checkpoints)[1] == Usage()
+    assert codex.baseline(checkpoints, run_total.plus(next_end.usage))[1] == Usage()

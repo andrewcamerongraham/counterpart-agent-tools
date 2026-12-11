@@ -24,12 +24,12 @@ from counterpart_delegate.settings import (
     config_path,
     load_settings,
 )
+from counterpart_delegate.vendors import codex
 from counterpart_delegate.vendors.claude import (
     ClaudeLaunch,
     ClaudeSession,
     version_warning,
 )
-from counterpart_delegate.vendors import codex
 from counterpart_delegate.vendors.codex import CodexLaunch, CodexSession
 from counterpart_delegate.vendors.pipe import VendorStartError
 from counterpart_delegate.vendors.port import (
@@ -145,6 +145,7 @@ def open_session(
                 effort=config.effort,
                 ask_approvals=ask,
                 checkpoints=run.state().checkpoints,
+                accounted=run.state().usage_total,
             )
             return CodexSession(codex_launch), version, warning
         case _:
