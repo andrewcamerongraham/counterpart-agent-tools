@@ -6,9 +6,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+from counterpart_delegate import caller
 from counterpart_delegate.records.mailbox import read_after
 from counterpart_delegate.records.run import PendingRequest, Run, RunConfig
 from fake_claude import ECHO_CLAUDE, dg, fake_env
+
+NOT_PENDING = 5
 
 WAIT = "20"
 DIED = 9
@@ -135,3 +139,15 @@ def test_a_resume_cancels_open_requests(tmp_path: Path) -> None:
     assert state.restarts == 1
     kinds = [(r["kind"], r.get("qid")) for r in read_after(run.events_path, 0)]
     assert kinds[-2:] == [("request_cancelled", "q1"), ("request_cancelled", "q2")]
+
+
+def test_a_helper_of_another_run_cannot_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A helper in any run is refused, and the request stays pending."""
+    run = Run.create(tmp_path / "r1", RunConfig("r1", "claude", "hi", "."), 0.0)
+    run.ask(PendingRequest(qid="q1", kind="approval", origin="vendor", text="ls"))
+    monkeypatch.setenv("DG_RUN", "unrelated-helper")
+    outcome = caller.answer(run, "q1", "allow")
+    assert outcome.code == NOT_PENDING
+    assert "q1" in run.state().pending

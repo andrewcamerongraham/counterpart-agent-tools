@@ -13,9 +13,19 @@ from counterpart_delegate.vendors.claude import (
     ClaudeSession,
     ProcessTransport,
 )
-from counterpart_delegate.vendors.port import Prompt
+from counterpart_delegate.vendors.port import Exited, Prompt, Written
 
 NEVER_READS = "import time; time.sleep(60)"
+CHILD_KEEPS_WRITING = """\
+import subprocess, sys
+subprocess.Popen([sys.executable, "-c",
+    "import sys, time\\n"
+    "while True:\\n"
+    "    sys.stdout.write('{\\\"type\\\": \\\"noise\\\"}\\\\n')\\n"
+    "    sys.stdout.flush()\\n"
+    "    time.sleep(0.01)\\n"])
+"""
+EXIT_LIMIT = 5.0
 CLOSES_OUTPUT = "import os, time; os.close(1); time.sleep(60)"
 MESSAGES = 4
 MEGABYTE = 1024 * 1024
@@ -37,7 +47,9 @@ def test_a_vendor_that_never_reads_does_not_block_sends(tmp_path: Path) -> None:
     )
     try:
         began = time.monotonic()
-        sent = [transport.send({"text": "x" * MEGABYTE}) for _ in range(MESSAGES)]
+        sent = [
+            transport.send({"text": "x" * MEGABYTE}, str(n)) for n in range(MESSAGES)
+        ]
         assert time.monotonic() - began < PROMPT_LIMIT
         assert sent == [True] * MESSAGES
     finally:
@@ -58,7 +70,28 @@ def test_closed_output_from_a_live_process_does_not_block(tmp_path: Path) -> Non
     try:
         for _ in range(3):
             began = time.monotonic()
-            assert session.next_signal(WAIT) is None
+            signal = session.next_signal(WAIT)
+            assert signal is None or isinstance(signal, Written)
             assert time.monotonic() - began < PROMPT_LIMIT
+    finally:
+        session.close()
+
+
+def test_an_exit_is_seen_while_a_child_keeps_writing(tmp_path: Path) -> None:
+    """A vendor that exits while its child floods its output is seen to exit."""
+    launch = ClaudeLaunch(
+        executable=_program(tmp_path, CHILD_KEEPS_WRITING),
+        folder=tmp_path,
+        cwd=tmp_path,
+        env={**os.environ, "CLAUDE_CODE_OAUTH_TOKEN": "fake"},
+    )
+    session = ClaudeSession(launch)
+    session.open(Prompt("hi"))
+    deadline = time.monotonic() + EXIT_LIMIT
+    try:
+        signal = session.next_signal(WAIT)
+        while not isinstance(signal, Exited) and time.monotonic() < deadline:
+            signal = session.next_signal(WAIT)
+        assert isinstance(signal, Exited)
     finally:
         session.close()

@@ -112,7 +112,14 @@ class Exited:
     code: int
 
 
-type Signal = Started | TurnEnded | Asked | Progress | Checkpoint | Exited
+@dataclass(frozen=True, slots=True)
+class Written:
+    """The vendor's input took the message sent with this tag."""
+
+    tag: str
+
+
+type Signal = Started | TurnEnded | Asked | Progress | Checkpoint | Exited | Written
 
 
 class VendorSession(Protocol):
@@ -121,11 +128,18 @@ class VendorSession(Protocol):
     def open(self, opening: Opening) -> None:
         """Start the vendor process and its session."""
 
-    def deliver(self, text: str) -> bool:
-        """Hand the helper a message; return whether the vendor accepted it."""
+    def deliver(self, text: str, tag: str) -> bool:
+        """Queue a message for the helper without blocking.
 
-    def reply(self, handle: str, decision: Decision | Timeout) -> None:
-        """Answer one of the vendor's own requests; this is never a new message."""
+        A Written signal with `tag` follows once the vendor's input takes it.
+        Returns False when the vendor's input is closed.
+        """
+
+    def reply(self, handle: str, decision: Decision | Timeout, tag: str) -> bool:
+        """Queue an answer to one of the vendor's own requests, as `deliver` does.
+
+        This is never a new message to the helper.
+        """
 
     def interrupt(self) -> None:
         """Ask the vendor to end its current turn."""

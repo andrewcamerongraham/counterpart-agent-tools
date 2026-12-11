@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from counterpart_delegate import proctree
@@ -46,6 +46,7 @@ from counterpart_delegate.vendors.port import (
     Timeout,
     TurnEnded,
     VendorSession,
+    Written,
 )
 
 TICK = 0.2
@@ -148,6 +149,24 @@ def decision(request: PendingRequest, reply: str) -> Decision:
     return Deny(reply.strip() or REFUSED)
 
 
+@dataclass(frozen=True, slots=True)
+class InboxWrite:
+    """An inbox message queued for the vendor, and whether the helper was busy."""
+
+    seq: int
+    while_busy: bool
+
+
+@dataclass(frozen=True, slots=True)
+class AnswerWrite:
+    """A caller's answer queued for the vendor; its request is still in the record."""
+
+    qid: str
+
+
+type QueuedWrite = InboxWrite | AnswerWrite
+
+
 @dataclass(slots=True)
 class Supervisor:
     """The loop that connects one run's records to its vendor session."""
@@ -158,6 +177,7 @@ class Supervisor:
     version: str | None
     resume: bool
     resume_reported: bool = False
+    writes: dict[str, QueuedWrite] = field(default_factory=dict)
 
     def handle(self, signal: Signal) -> bool:
         """Record one signal; return whether the vendor has exited."""
@@ -183,6 +203,8 @@ class Supervisor:
                 self.run.ask(pending)
             case Checkpoint(data):
                 self.run.checkpoint(data)
+            case Written(tag):
+                self.written(tag)
             case Progress():
                 pass
             case Exited(code):
@@ -194,17 +216,33 @@ class Supervisor:
                 return True
         return False
 
+    def written(self, tag: str) -> None:
+        """Record that the vendor's input took a queued message or answer.
+
+        Until then the message stays undelivered and the answer stays in the
+        record, so a crash before the write loses neither.
+        """
+        match self.writes.pop(tag, None):
+            case InboxWrite(seq, busy):
+                self.run.delivered(seq, while_busy=busy)
+            case AnswerWrite(qid):
+                self.run.take_answer(qid)
+            case None:
+                pass
+
     def deliver(self, state: RunState) -> None:
-        """Hand the vendor every inbox message it has not accepted yet."""
+        """Queue for the vendor every inbox message not yet delivered or queued."""
+        queued = {w.seq for w in self.writes.values() if isinstance(w, InboxWrite)}
         for message in mailbox.read_after(self.run.inbox_path, state.delivered):
             seq = message.get("seq")
             said = message.get("text")
-            if not isinstance(seq, int) or not isinstance(said, str):
+            if not isinstance(seq, int) or not isinstance(said, str) or seq in queued:
                 continue
             busy = self.run.begin_delivery(seq, said)
-            if not self.session.deliver(said):
+            tag = uuid.uuid4().hex
+            if not self.session.deliver(said, tag):
                 return
-            self.run.delivered(seq, while_busy=busy)
+            self.writes[tag] = InboxWrite(seq, busy)
 
     def settle(self, state: RunState) -> None:
         """Pass answers to the vendor, and refuse requests past their time.
@@ -212,18 +250,19 @@ class Supervisor:
         The run record is the only list of requests: an answer that wins a race
         with the time limit is in the record's answers on the next pass.
         """
+        queued = {w.qid for w in self.writes.values() if isinstance(w, AnswerWrite)}
         for qid, request in state.answers.items():
-            if request.origin != "vendor":
+            if request.origin != "vendor" or request.reply is None or qid in queued:
                 continue
-            answered = self.run.take_answer(qid)
-            if answered is not None and answered.reply is not None:
-                reply = decision(answered, answered.reply)
-                self.session.reply(answered.handle or "", reply)
+            tag = uuid.uuid4().hex
+            reply = decision(request, request.reply)
+            if self.session.reply(request.handle or "", reply, tag):
+                self.writes[tag] = AnswerWrite(qid)
         limit = time.time() - self.config.approval_timeout
         for qid, request in state.pending.items():
             late = request.origin == "vendor" and request.asked_at < limit
             if late and self.run.withdraw(qid):
-                self.session.reply(request.handle or "", Timeout())
+                self.session.reply(request.handle or "", Timeout(), uuid.uuid4().hex)
 
     def loop(self) -> None:
         """Run until the vendor exits or a caller stops the run."""
