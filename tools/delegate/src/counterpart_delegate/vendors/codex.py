@@ -450,7 +450,11 @@ def _close_turn(state: CodexState, said: str, error: str) -> Step:
     every carried turn's reply, error and usage. Ending it earlier would show
     the helper idle while Codex still works. Every refusal on the way stays in
     the error, and its message counts as written only after the turn ends,
-    so a restart sends it again rather than losing it. The turn's end comes
+    so a restart sends it again rather than losing it. Once a later queued
+    message is written, the run's delivery count passes the refused one, and
+    a restart can no longer send it again. It stays among the messages of
+    the turn in flight, though, which the resume note quotes for the helper
+    to act on, so it still reaches the helper. The turn's end comes
     first among the signals, so the caller records it before it hands over
     another message.
     """
