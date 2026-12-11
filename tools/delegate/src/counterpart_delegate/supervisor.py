@@ -27,9 +27,9 @@ from counterpart_delegate.settings import (
 from counterpart_delegate.vendors.claude import (
     ClaudeLaunch,
     ClaudeSession,
-    VendorStartError,
     version_warning,
 )
+from counterpart_delegate.vendors.pipe import VendorStartError
 from counterpart_delegate.vendors.port import (
     Allow,
     Answer,
