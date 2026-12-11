@@ -191,6 +191,17 @@ def running(state: CodexState) -> CodexState:
     return state
 
 
+def async_question(title: str) -> JsonObject:
+    """Return Codex asking the user `title` in a message marked for later."""
+    item: JsonObject = {
+        "id": "q1",
+        "type": "agentMessage",
+        "delivery": "async",
+        "questions": [{"title": title, "options": ["red", "blue"]}],
+    }
+    return {"method": "item/completed", "params": {"item": item}}
+
+
 def approval_request(command: str) -> JsonObject:
     """Return Codex asking to run ."""
     return {
@@ -309,6 +320,28 @@ def test_a_refusal_reason_codex_never_took_is_sent_after_a_restart() -> None:
     _, signals, _ = codex.reduce(resumed, started)
     saved(signals, checkpoints)
     assert checkpoints[codex.REASONS_KEY] == []
+
+
+def test_an_answer_reaches_a_waiting_turn_past_queued_messages() -> None:
+    """A refused reason waits for the turn to end; a later answer does not.
+
+    The turn waits for the answer, so queueing it behind the reason would
+    stop both. The refusal itself goes once Codex refuses its reason.
+    """
+    state = running(start_state(ask=True, opening=Prompt("hi")))
+    state, [asked], _ = codex.reduce(state, approval_request("rm -rf build"))
+    assert isinstance(asked, Asked)
+    state, _, [(steer, _)] = codex.reply(state, asked.handle, Deny("no"), "t")
+    busy: JsonObject = {"id": steer.get("id"), "error": {"message": "busy"}}
+    state, _, [(decline, _)] = codex.reduce(state, busy)
+    assert obj(decline.get("result")) == {"decision": "decline"}
+    state, [question], _ = codex.reduce(state, async_question("Which colour?"))
+    assert isinstance(question, Asked)
+    state, _, [(answer, _)] = codex.reply(state, question.handle, Answer("red"), "a")
+    assert answer.get("method") == "turn/steer"
+    assert "red" in json.dumps(answer)
+    _, signals, _ = codex.reduce(state, {"id": answer.get("id"), "result": {}})
+    assert signals == [Written("a")]
 
 
 def test_messages_reach_codex_one_at_a_time_and_in_order() -> None:
