@@ -24,6 +24,7 @@ from counterpart_delegate.vendors.port import (
     Signal,
     Started,
     TurnEnded,
+    Written,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures" / "claude"
@@ -54,19 +55,20 @@ class RecordingTransport:
         self.sent: list[JsonObject] = []
         self._left = list(messages)
 
-    def send(self, message: JsonObject) -> bool:
-        """Keep the message."""
+    def send(self, message: JsonObject, tag: str) -> bool:
+        """Keep the message; the write report is not needed here."""
+        del tag
         self.sent.append(message)
         return True
 
-    def receive(self, timeout: float) -> JsonObject | EndOfOutput | None:
+    def receive(self, timeout: float) -> JsonObject | EndOfOutput | Written | None:
         """Return the next recorded message, then the end of output."""
         del timeout
         return self._left.pop(0) if self._left else EndOfOutput()
 
-    def exit_code(self) -> int:
-        """Report that the recording ended normally."""
-        return 0
+    def exit_code(self) -> int | None:
+        """Report Claude running until the recording has been played."""
+        return None if self._left else 0
 
     def close(self) -> None:
         """Nothing to end."""
@@ -131,7 +133,7 @@ def test_recorded_runs_translate(tmp_path: Path) -> None:
     session, transport = session_over("turn_with_approval", tmp_path)
     assert transport.sent[0]["message"] == {"role": "user", "content": "Do the task."}
     request = next_asked(session)
-    session.reply(request.handle, Allow())
+    session.reply(request.handle, Allow(), "t1")
     response = obj(transport.sent[-1]["response"])
     assert transport.sent[-1]["type"] == "control_response"
     assert response["request_id"] == request.handle
@@ -139,7 +141,7 @@ def test_recorded_runs_translate(tmp_path: Path) -> None:
 
     session, transport = session_over("question_tool", tmp_path)
     request = next_asked(session)
-    session.reply(request.handle, Answer("Blue"))
+    session.reply(request.handle, Answer("Blue"), "t2")
     body = obj(obj(transport.sent[-1]["response"])["response"])
     answers = obj(obj(body["updatedInput"])["answers"])
     assert answers == {"Which colour do you prefer?": "Blue"}
