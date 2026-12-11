@@ -90,6 +90,7 @@ class Call:
     tag: str = ""
     said: str = ""
     turn: str = ""
+    answer: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,14 +180,31 @@ def deliver(state: CodexState, said: str, tag: str) -> Step:
     if not state.thread or state.starting or state.steering or state.waiting:
         return replace(state, waiting=(*state.waiting, (said, tag))), [], []
     if state.turn:
-        params: JsonObject = {
-            "threadId": state.thread,
-            "expectedTurnId": state.turn,
-            "input": _input(said),
-        }
-        call = Call("turn/steer", tag, said, state.turn)
-        return _request(replace(state, steering=True), "turn/steer", params, call)
+        return _steer(replace(state, steering=True), said, tag)
     return _start_turn(state, said, tag)
+
+
+def _steer(state: CodexState, said: str, tag: str, *, answer: bool = False) -> Step:
+    params: JsonObject = {
+        "threadId": state.thread,
+        "expectedTurnId": state.turn,
+        "input": _input(said),
+    }
+    call = Call("turn/steer", tag, said, state.turn, answer)
+    return _request(state, "turn/steer", params, call)
+
+
+def _answer(state: CodexState, said: str, tag: str) -> Step:
+    """Hand the running turn an answer it waits for, ahead of queued messages.
+
+    Only the caller's messages need their order: the run counts them up to
+    the highest one written, while an answer is tracked on its own. So an
+    answer steers a running turn at once, since the turn may be waiting on
+    it, and otherwise queues like a message.
+    """
+    if state.thread and state.turn and not state.starting:
+        return _steer(state, said, tag, answer=True)
+    return deliver(state, said, tag)
 
 
 def _flush(state: CodexState) -> Step:
@@ -269,7 +287,8 @@ def _on_steer(state: CodexState, call: Call, message: JsonObject) -> Step:
     for it; the reason then keeps the caller's tag, so the caller's answer
     counts as written only once Codex takes the reason.
     """
-    state = replace(state, steering=False)
+    if not call.answer:
+        state = replace(state, steering=False)
     if "error" not in message:
         return _then((state, [Written(call.tag)], []), _flush(state))
     step: Step = state, [], []
@@ -610,12 +629,14 @@ def reply(
     Codex's refusal carries no reason, so the caller's reason goes first as
     input and is saved until Codex takes it, so a restart sends it again. The
     refusal is held until Codex has the reason, since a model given the
-    refusal first answers before the reason arrives; if the reason must wait,
-    the refusal goes at once, because the turn waits for it, and the reason
-    keeps the caller's tag. Either way the caller's answer counts as written
-    once both have gone. A refusal for a request this process never saw, such
-    as one from before a restart, still sends the reason; any other answer to
-    such a request is reported written at once, since nothing waits for it.
+    refusal first answers before the reason arrives, and the caller's answer
+    counts as written once the refusal has gone. Holding it also keeps the
+    refusal behind the checkpoint that saves the reason: the supervisor
+    handles that checkpoint before it reads Codex's reply to the reason.
+
+    A refusal for a request this process never saw, such as one from before
+    a restart, still sends the reason; any other answer to such a request is
+    reported written at once, since nothing waits for it.
     """
     entry = state.requests.get(handle)
     if entry is None:
@@ -626,25 +647,19 @@ def reply(
     state = replace(state, requests=remaining)
     params = obj(entry.get("params"))
     if entry.get("method") == ASYNC_QUESTION:
-        return deliver(state, _answer_text(params, decision), tag)
+        return _answer(state, _answer_text(params, decision), tag)
     response = _respond(entry.get("id"), _decision_result(entry, decision))
     if isinstance(decision, Deny) and entry.get("method") != USER_INPUT:
         hold = f"{HELD_PREFIX}{handle}"
-        step = _reason(state, _refusal(decision), hold)
-        if (_refusal(decision), hold) not in step[0].waiting:
-            return replace(
-                step[0], held={**step[0].held, hold: (response, tag)}
-            ), *step[1:]
-        state = _retag(step[0], hold, tag)
-        waiting = tuple((s, tag if t == hold else t) for s, t in state.waiting)
-        return replace(state, waiting=waiting), step[1], [*step[2], (response, RPC_TAG)]
+        state = replace(state, held={**state.held, hold: (response, tag)})
+        return _reason(state, _refusal(decision), hold)
     return state, [], [(response, tag)]
 
 
 def _reason(state: CodexState, said: str, tag: str) -> Step:
     """Save a refusal reason for a restart, then send it as input."""
     state = replace(state, reasons={**state.reasons, tag: said})
-    return _then((state, [_saving(state)], []), deliver(state, said, tag))
+    return _then((state, [_saving(state)], []), _answer(state, said, tag))
 
 
 @dataclass(frozen=True, slots=True)
