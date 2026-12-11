@@ -55,6 +55,7 @@ UNREPORTED_KEY = "codex_unreported"
 ACCOUNTED_KEY = "codex_accounted"
 HELD_PREFIX = "refusal:"
 REASONS_KEY = "codex_reasons"
+CARRIED_KEY = "codex_carried"
 REPLAY_PREFIX = "reason:"
 METHOD_NOT_FOUND = -32601
 CLIENT: JsonObject = {"name": "counterpart-delegate", "version": "1"}
@@ -384,10 +385,21 @@ def saved_reasons(checkpoints: JsonObject) -> dict[str, str]:
 
 
 def restore(state: CodexState, checkpoints: JsonObject) -> CodexState:
-    """Queue the refusal reasons a restarted session must still send."""
+    """Queue the refusal reasons a restarted session must still send.
+
+    A turn carried on into a queued message's turn keeps its reply and error,
+    so the caller still gets them when the next turn ends.
+    """
     reasons = saved_reasons(checkpoints)
     waiting = tuple((said, tag) for tag, said in reasons.items())
-    return replace(state, reasons=reasons, waiting=waiting)
+    carried = obj(checkpoints.get(CARRIED_KEY))
+    return replace(
+        state,
+        reasons=reasons,
+        waiting=waiting,
+        carried=text(carried.get("text")) or "",
+        carried_error=text(carried.get("error")) or "",
+    )
 
 
 def _saving(state: CodexState) -> Checkpoint:
@@ -446,17 +458,26 @@ def _close_turn(state: CodexState, said: str, error: str) -> Step:
     caller sees that as one turn, as a message given to a busy helper is: the
     turn ends only when no queued input starts another, and its result joins
     every carried turn's reply, error and usage. Ending it earlier would show
-    the helper idle while Codex still works.
+    the helper idle while Codex still works. The carried reply and error are
+    saved before anything else is reported, so a restart keeps them.
     """
     said = "\n\n".join(part for part in (state.carried, said) if part)
     error = error or state.carried_error
     state = replace(state, turn="", said="", error="")
     after, signals, outgoing = _flush(state)
     if after.starting:
-        return replace(after, carried=said, carried_error=error), signals, outgoing
+        after = replace(after, carried=said, carried_error=error)
+        if not said and not error:
+            return after, signals, outgoing
+        saved = Checkpoint({CARRIED_KEY: {"text": said, "error": error}})
+        return after, [saved, *signals], outgoing
     accounted = state.accounted.plus(state.used)
     cleared = Checkpoint(
-        {UNREPORTED_KEY: Usage().to_json(), ACCOUNTED_KEY: accounted.to_json()}
+        {
+            UNREPORTED_KEY: Usage().to_json(),
+            ACCOUNTED_KEY: accounted.to_json(),
+            CARRIED_KEY: {},
+        }
     )
     ended = TurnEnded(said, state.used, error)
     after = replace(
