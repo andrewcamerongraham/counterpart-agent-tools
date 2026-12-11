@@ -362,6 +362,43 @@ def test_a_refusal_never_leaves_with_the_checkpoint_saving_its_reason() -> None:
     assert signals == [Written("m1")]
 
 
+def reply_text(said: str) -> JsonObject:
+    """Return Codex reporting the helper's reply `said`."""
+    item: JsonObject = {"id": said, "type": "agentMessage", "text": said}
+    return {"method": "item/completed", "params": {"item": item}}
+
+
+@pytest.mark.parametrize("refused_after_end", [False, True])
+def test_a_refused_message_carries_the_turn_on(refused_after_end: bool) -> None:
+    """A message Codex refused runs in a new turn that the caller sees as one.
+
+    The turn ends for the caller only after the carried message's turn, with
+    both replies, so the run never shows the helper idle while Codex works.
+    This holds whether Codex refuses the steer before or after the turn ends.
+    """
+    state = running(start_state(ask=False, opening=Prompt("hi")))
+    state, _, [(steer, _)] = codex.deliver(state, "also this", "m1")
+    state, _, _ = codex.reduce(state, reply_text("first reply"))
+    refused: JsonObject = {"id": steer.get("id"), "error": {"message": "busy"}}
+    if refused_after_end:
+        state, signals, _ = codex.reduce(state, completed("u1"))
+        assert signals == []
+        state, signals, [(start, _)] = codex.reduce(state, refused)
+    else:
+        state, _, _ = codex.reduce(state, refused)
+        state, signals, [(start, _)] = codex.reduce(state, completed("u1"))
+    assert signals == []
+    assert "also this" in json.dumps(start)
+    started: JsonObject = {"id": start.get("id"), "result": {"turn": {"id": "u2"}}}
+    state, signals, _ = codex.reduce(state, started)
+    assert signals == [Written("m1")]
+    state, _, _ = codex.reduce(state, reply_text("second reply"))
+    _, signals, _ = codex.reduce(state, completed("u2"))
+    ended = signals[0]
+    assert isinstance(ended, TurnEnded)
+    assert ended.text == "first reply\n\nsecond reply"
+
+
 def test_messages_reach_codex_one_at_a_time_and_in_order() -> None:
     """A later message waits until Codex has taken every earlier one.
 
@@ -397,7 +434,7 @@ def test_a_refused_start_steers_a_running_turn_or_reports_the_refusal() -> None:
     refused: JsonObject = {"id": start.get("id"), "error": {"message": "bad input"}}
     _, signals, outgoing = codex.reduce(pending, refused)
     assert outgoing == []
-    [ended_turn, written] = signals
+    [ended_turn, _, written] = signals
     assert written == Written("m1")
     assert isinstance(ended_turn, TurnEnded)
     assert "never saw" in ended_turn.error
