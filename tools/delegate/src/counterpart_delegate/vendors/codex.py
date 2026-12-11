@@ -120,6 +120,9 @@ class CodexState:
     accounted: Usage = field(default_factory=Usage)
     held: dict[str, tuple[JsonObject, str]] = field(default_factory=dict)
     reasons: dict[str, str] = field(default_factory=dict)
+    carried: str = ""
+    carried_error: str = ""
+    ending: tuple[str, str] | None = None
 
 
 type Step = tuple[CodexState, list[Signal], Outgoing]
@@ -175,9 +178,16 @@ def deliver(state: CodexState, said: str, tag: str) -> Step:
     """Hand the helper a message: steer the running turn, or start one.
 
     Messages go one at a time and in order: until the thread is open, while
-    another message is on its way, or while earlier messages wait, it waits.
+    another message is on its way, while earlier messages wait, or while an
+    ended turn waits for Codex's replies to its steers, it waits.
     """
-    if not state.thread or state.starting or state.steering or state.waiting:
+    if (
+        not state.thread
+        or state.starting
+        or state.steering
+        or state.waiting
+        or state.ending is not None
+    ):
         return replace(state, waiting=(*state.waiting, (said, tag))), [], []
     if state.turn:
         return _steer(replace(state, steering=True), said, tag)
@@ -269,14 +279,20 @@ def _on_turn_start(state: CodexState, call: Call, message: JsonObject) -> Step:
     error = (
         f"codex refused the message, so the helper never saw it: {_error_text(message)}"
     )
-    state = replace(state, interrupt_wanted=False)
-    refused: list[Signal] = [TurnEnded("", Usage(), error), Written(call.tag)]
-    return _then((state, refused, []), _after_start(state))
+    state = replace(state, starting=False, interrupt_wanted=False)
+    state, signals, outgoing = _close_turn(state, "", error)
+    return state, [*signals, Written(call.tag)], outgoing
 
 
 def _first(state: CodexState, said: str, tag: str) -> CodexState:
     """Put a message back at the front of the queue, ahead of later ones."""
     return replace(state, waiting=((said, tag), *state.waiting))
+
+
+def _steers_out(state: CodexState, turn: str) -> bool:
+    return any(
+        c.method == "turn/steer" and c.turn == turn for c in state.calls.values()
+    )
 
 
 def _on_steer(state: CodexState, call: Call, message: JsonObject) -> Step:
@@ -285,23 +301,33 @@ def _on_steer(state: CodexState, call: Call, message: JsonObject) -> Step:
     A message refused while its turn still runs waits for that turn to end.
     A refusal held for this steer's reason goes at once, since the turn waits
     for it; the reason then keeps the caller's tag, so the caller's answer
-    counts as written only once Codex takes the reason.
+    counts as written only once Codex takes the reason. A turn that ended
+    while this steer was out ends for the caller once its last steer is
+    answered, so a refused message carries the turn on.
     """
     if not call.answer:
         state = replace(state, steering=False)
+    signals: list[Signal] = []
+    outgoing: Outgoing = []
     if "error" not in message:
-        return _then((state, [Written(call.tag)], []), _flush(state))
-    step: Step = state, [], []
-    if call.tag in state.held:
-        held = dict(state.held)
-        response, caller_tag = held.pop(call.tag)
-        state = _retag(replace(state, held=held), call.tag, caller_tag)
-        step = state, [], [(response, RPC_TAG)]
-        call = replace(call, tag=caller_tag)
-    state = _first(state, call.said, call.tag)
-    if state.turn and state.turn == call.turn:
-        return state, step[1], step[2]
-    return _then((state, step[1], step[2]), _flush(state))
+        signals.append(Written(call.tag))
+    else:
+        if call.tag in state.held:
+            held = dict(state.held)
+            response, caller_tag = held.pop(call.tag)
+            state = _retag(replace(state, held=held), call.tag, caller_tag)
+            outgoing.append((response, RPC_TAG))
+            call = replace(call, tag=caller_tag)
+        state = _first(state, call.said, call.tag)
+        if state.turn and state.turn == call.turn:
+            return state, signals, outgoing
+    if state.ending is None:
+        return _then((state, signals, outgoing), _flush(state))
+    if _steers_out(state, call.turn):
+        return state, signals, outgoing
+    said, error = state.ending
+    state = replace(state, ending=None)
+    return _then((state, signals, outgoing), _close_turn(state, said, error))
 
 
 def _on_response(state: CodexState, message: JsonObject) -> Step:
@@ -407,15 +433,36 @@ def _on_turn_completed(state: CodexState, params: JsonObject) -> Step:
     if text(turn.get("status")) == "failed":
         reported = text(obj(turn.get("error")).get("message"))
         error = reported or state.error or "failed"
-    ended = TurnEnded(state.said, state.used, error)
+    if _steers_out(state, state.turn):
+        ending = (state.said, error)
+        return replace(state, turn="", said="", error="", ending=ending), [], []
+    return _close_turn(state, state.said, error)
+
+
+def _close_turn(state: CodexState, said: str, error: str) -> Step:
+    """End the turn for the caller, or carry it on into a queued input's turn.
+
+    A message that waited for the turn to end starts a new turn at once. The
+    caller sees that as one turn, as a message given to a busy helper is: the
+    turn ends only when no queued input starts another, and its result joins
+    every carried turn's reply, error and usage. Ending it earlier would show
+    the helper idle while Codex still works.
+    """
+    said = "\n\n".join(part for part in (state.carried, said) if part)
+    error = error or state.carried_error
+    state = replace(state, turn="", said="", error="")
+    after, signals, outgoing = _flush(state)
+    if after.starting:
+        return replace(after, carried=said, carried_error=error), signals, outgoing
     accounted = state.accounted.plus(state.used)
     cleared = Checkpoint(
         {UNREPORTED_KEY: Usage().to_json(), ACCOUNTED_KEY: accounted.to_json()}
     )
-    state = replace(
-        state, turn="", said="", error="", used=Usage(), accounted=accounted
+    ended = TurnEnded(said, state.used, error)
+    after = replace(
+        after, used=Usage(), accounted=accounted, carried="", carried_error=""
     )
-    return _then((state, [ended, cleared], []), _flush(state))
+    return after, [ended, cleared, *signals], outgoing
 
 
 def _on_async_question(state: CodexState, item: JsonObject) -> Step:
