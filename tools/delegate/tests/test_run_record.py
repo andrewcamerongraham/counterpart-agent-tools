@@ -155,6 +155,23 @@ def test_a_helper_of_another_run_cannot_answer(
     assert "q1" in run.state().pending
 
 
+def test_only_an_ancestor_helper_may_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A grandparent run answers its grandchild; the run itself cannot."""
+    Run.create(tmp_path / "top", RunConfig("top", "claude", "hi", "."), 0.0)
+    middle = RunConfig("mid", "codex", "hi", ".", parent="top", depth=1)
+    Run.create(tmp_path / "mid", middle, 0.0)
+    low = RunConfig("low", "opencode", "hi", ".", parent="mid", depth=2)
+    run = Run.create(tmp_path / "low", low, 0.0)
+    run.ask(PendingRequest(qid="q1", kind="question", origin="helper", text="?"))
+    monkeypatch.setenv("DG_RUN", "low")
+    assert caller.answer(run, "q1", "self").code == NOT_PENDING
+    monkeypatch.setenv("DG_RUN", "top")
+    assert caller.answer(run, "q1", "from above").code == 0
+    assert run.state().answers["q1"].reply == "from above"
+
+
 def test_an_answer_in_the_last_wait_reaches_the_helper(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

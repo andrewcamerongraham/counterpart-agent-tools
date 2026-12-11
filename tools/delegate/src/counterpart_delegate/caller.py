@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from counterpart_delegate import proctree
+from counterpart_delegate import nested, proctree
 from counterpart_delegate.jsonv import JsonObject, integer, text
 from counterpart_delegate.records import events, mailbox
 from counterpart_delegate.records.run import NotPendingError, Run, RunConfig, RunState
@@ -80,6 +80,7 @@ class StartRequest:
     approval_timeout: float | None = None
     idle_notice: float | None = None
     labels: dict[str, str] = field(default_factory=dict)
+    notify: bool = True
 
 
 @contextmanager
@@ -99,8 +100,16 @@ def _first[T](*values: T | None, default: T) -> T:
     return default
 
 
-def resolve(request: StartRequest, settings: Settings, caller: str) -> RunConfig | str:
-    """Return the run configuration a start asks for, or why it is invalid."""
+def resolve(
+    request: StartRequest,
+    settings: Settings,
+    caller: str,
+    parent: RunConfig | None = None,
+) -> RunConfig | str:
+    """Return the run configuration a start asks for, or why it is invalid.
+
+    A start from inside a run names that run as its parent, one level deeper.
+    """
     preset = settings.presets.get(request.preset) if request.preset else None
     if request.preset and preset is None:
         return f"unknown preset {request.preset}"
@@ -132,15 +141,20 @@ def resolve(request: StartRequest, settings: Settings, caller: str) -> RunConfig
         ),
         caller=caller,
         created=time.time(),
+        parent=parent.run_id if parent else None,
+        depth=parent.depth + 1 if parent else 0,
+        notify=request.notify,
     )
 
 
-def admit(config: RunConfig, settings: Settings) -> str | None:
+def admit(
+    config: RunConfig, settings: Settings, parent_labels: dict[str, str]
+) -> str | None:
     """Run the admission command; return the refusal reason, or None."""
     if not settings.admission_command:
         return None
     request = {k: v for k, v in config.to_json().items() if k != "prompt"}
-    request["parent_labels"] = {}
+    request["parent_labels"] = dict(parent_labels)
     try:
         done = subprocess.run(
             settings.admission_command,
@@ -183,18 +197,61 @@ def start(
     The start lock is held from the admission command until the run's state
     is written, so each admission sees every run admitted before it.
     """
-    resolved = resolve(request, settings, caller)
+    parent = current_parent(root)
+    if isinstance(parent, str):
+        return refused(2, parent)
+    resolved = resolve(request, settings, caller, parent)
     if isinstance(resolved, str):
         return refused(2, resolved)
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     prune(root, settings.retention_days)
-    with _flock(root.with_name(root.name + ".start.lock")):
-        reason = admit(resolved, settings)
+    with _flock(_start_lock(root)):
+        stopping = _stopping_above(root, parent)
+        if stopping is not None:
+            return refused(4, f"the run {stopping} above this start is stopping")
+        reason = admit(resolved, settings, parent.labels if parent else {})
         if reason is not None:
             return refused(4, reason)
         run = Run.create(root / resolved.run_id, resolved, launching_at=time.time())
     spawn_supervisor(run, resume=False)
     return Outcome(0, {"run": run.id})
+
+
+def _start_lock(root: Path) -> Path:
+    return root.with_name(root.name + ".start.lock")
+
+
+def _stopping_above(root: Path, parent: RunConfig | None) -> str | None:
+    """Return the first run, from the parent up, that is stopping or ended.
+
+    A run whose folder is gone was pruned, so it ended.
+    """
+    if parent is None:
+        return None
+    above = Run(root / parent.run_id)
+    for run_id in [parent.run_id, *nested.ancestors(above)]:
+        run = Run(root / run_id)
+        if not run.state_path.is_file():
+            return run_id
+        state = run.state()
+        if state.finished or state.stop_requested:
+            return run_id
+    return None
+
+
+def current_parent(root: Path) -> RunConfig | str | None:
+    """Return the configuration of the run this process works in, if any.
+
+    Returns:
+        None outside every run; the reason when `$DG_RUN` names no run here.
+    """
+    run_id = os.environ.get("DG_RUN")
+    if not run_id:
+        return None
+    run = find(root, run_id)
+    if run is None:
+        return f"the parent run {run_id} is not under {root}"
+    return run.config()
 
 
 def find(root: Path, run_id: str) -> Run | None:
@@ -271,11 +328,12 @@ def send(run: Run, message: str, sender: str) -> Outcome:
 def answer(run: Run, qid: str, reply: str) -> Outcome:
     """Answer a pending question or approval of the run.
 
-    Only a caller outside every run may answer: a helper, of this run or any
-    other, is refused until nested helpers bring caller ancestry (#68).
+    A caller outside every run may answer any run. A helper may answer only
+    runs below it, so no helper answers its own requests or a stranger's.
     """
-    if os.environ.get("DG_RUN"):
-        return refused(5, "a helper cannot answer requests (nested helpers: #68)")
+    asker = os.environ.get("DG_RUN")
+    if asker and asker not in nested.ancestors(run):
+        return refused(5, f"run {run.id} is not below run {asker}, so it cannot answer")
     try:
         run.answer(qid, reply)
     except NotPendingError as exc:
@@ -284,8 +342,36 @@ def answer(run: Run, qid: str, reply: str) -> Outcome:
 
 
 def stop(run: Run) -> Outcome:
-    """Stop the run, its vendor and every process the vendor started."""
-    state = run.request_stop()
+    """Stop the run and everything below it, if this caller may.
+
+    A helper may stop only runs below it. Stopping its own run, or one above
+    it, would end the helper partway through, leaving the rest running.
+    """
+    asker = os.environ.get("DG_RUN")
+    if asker and asker not in nested.ancestors(run):
+        return refused(
+            2, f"run {run.id} is not below run {asker}, so it cannot stop it"
+        )
+    return _stop_tree(run)
+
+
+def _stop_tree(run: Run) -> Outcome:
+    """Stop the run, its vendor, every process the vendor started and its helpers.
+
+    The run's own helpers are stopped first, deepest first, so none of them is
+    left running without its parent. The stop request is written under the
+    start lock, and a nested start refuses once it is written, so a helper
+    started meanwhile is found by the second pass.
+    """
+    first = nested.children(run)
+    for child in first:
+        _stop_tree(child)
+    with _flock(_start_lock(run.folder.parent)):
+        state = run.request_stop()
+    stopped = {child.id for child in first}
+    for child in nested.children(run):
+        if child.id not in stopped:
+            _stop_tree(child)
     deadline = time.monotonic() + STOP_LIMIT
     while not state.finished and supervisor_alive(state):
         if time.monotonic() >= deadline:
@@ -337,22 +423,32 @@ def listing(root: Path, *, every: bool) -> Outcome:
                 "status": state.status,
                 "vendor": config.vendor,
                 "labels": dict(config.labels),
-                "parent": None,
+                "parent": config.parent,
             }
         )
     return Outcome(0, {"runs": list(shown)})
 
 
 def prune(root: Path, older_than_days: float) -> Outcome:
-    """Delete finished runs whose state last changed before the limit."""
+    """Delete finished runs whose state last changed before the limit.
+
+    A run above an unfinished run is kept, so a live helper's parent stays.
+    """
     limit = time.time() - older_than_days * 86400
     removed: list[str] = []
-    for run in runs(root):
+    every = runs(root)
+    kept = {
+        run_id
+        for run in every
+        if not run.state().finished
+        for run_id in nested.ancestors(run)
+    }
+    for run in every:
         try:
             changed = run.state_path.stat().st_mtime
         except FileNotFoundError:
             continue
-        if run.state().finished and changed < limit:
+        if run.state().finished and changed < limit and run.id not in kept:
             shutil.rmtree(run.folder, ignore_errors=True)
             removed.append(run.id)
     return Outcome(0, {"pruned": list(removed)})
