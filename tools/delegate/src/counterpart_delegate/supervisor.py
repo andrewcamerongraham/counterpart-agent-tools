@@ -15,7 +15,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from counterpart_delegate import proctree
+from counterpart_delegate import nested, proctree
 from counterpart_delegate.records import events, mailbox
 from counterpart_delegate.records.run import PendingRequest, Run, RunConfig, RunState
 from counterpart_delegate.settings import (
@@ -220,6 +220,17 @@ class Supervisor:
     resume: bool
     resume_reported: bool = False
     writes: dict[str, QueuedWrite] = field(default_factory=dict)
+    events_size: int = -1
+
+    def forward(self) -> None:
+        """Forward new events to the parent, when the event file has grown."""
+        try:
+            size = self.run.events_path.stat().st_size
+        except FileNotFoundError:
+            size = 0
+        if size != self.events_size:
+            nested.forward(self.run)
+            self.events_size = size
 
     def handle(self, signal: Signal) -> bool:
         """Record one signal; return whether the vendor has exited."""
@@ -327,6 +338,7 @@ class Supervisor:
             if state.vendor_pid is not None:
                 self.deliver(state)
             self.settle(state)
+            self.forward()
 
 
 def supervise(folder: Path, *, resume: bool) -> int:
@@ -351,8 +363,12 @@ def supervise(folder: Path, *, resume: bool) -> int:
         session.open(opening)
     except (VendorStartError, ConfigError, OSError) as exc:
         run.finish("error", events.RunError(str(exc)))
+        nested.forward(run)
         return 1
-    Supervisor(run, config, session, version, resume).loop()
+    try:
+        Supervisor(run, config, session, version, resume).loop()
+    finally:
+        nested.forward(run)
     return 0
 
 
