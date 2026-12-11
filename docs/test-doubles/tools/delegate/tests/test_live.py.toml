@@ -13,3 +13,9 @@ replaced = "The installed dg command, when it refuses to stop a run"
 by = "A temporary shell script that prints 'stop refused' on stderr and exits 1"
 real = "The live check's cleanup, which runs the script as a subprocess and reads its exit status"
 reason = "Offline proof that a refused stop is reported needs a stop that refuses on demand"
+
+[[substitution]]
+replaced = "The installed dg command, when its wait crashes, prints nothing, or times out"
+by = "A temporary shell script that prints a fixed line (or nothing) and exits with a fixed status"
+real = "The live check's wait parsing, which runs the script as a subprocess and reads its output and exit status"
+reason = "Offline proof that a failed wait stops the check needs a wait that fails on demand"
