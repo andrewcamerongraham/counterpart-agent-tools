@@ -387,7 +387,7 @@ def test_a_refused_message_carries_the_turn_on(refused_after_end: bool) -> None:
     else:
         state, _, _ = codex.reduce(state, refused)
         state, signals, [(start, _)] = codex.reduce(state, completed("u1"))
-    assert signals == []
+    assert not any(isinstance(signal, TurnEnded) for signal in signals)
     assert "also this" in json.dumps(start)
     started: JsonObject = {"id": start.get("id"), "result": {"turn": {"id": "u2"}}}
     state, signals, _ = codex.reduce(state, started)
@@ -397,6 +397,37 @@ def test_a_refused_message_carries_the_turn_on(refused_after_end: bool) -> None:
     ended = signals[0]
     assert isinstance(ended, TurnEnded)
     assert ended.text == "first reply\n\nsecond reply"
+
+
+def test_a_refused_start_survives_a_restart_while_the_next_message_waits() -> None:
+    """A refused message counts as written only once its refusal is saved.
+
+    The next message then starts its own turn, so the refusal waits for that
+    turn's end. A crash first must not lose it: the restarted session reports
+    the refusal when the message sent again ends its turn.
+    """
+    state = running(start_state(ask=False, opening=Prompt("hi")))
+    state, _, _ = codex.reduce(state, completed("u1"))
+    state, _, [(start, _)] = codex.deliver(state, "first", "m1")
+    state, _, _ = codex.deliver(state, "second", "m2")
+    refused: JsonObject = {"id": start.get("id"), "error": {"message": "bad input"}}
+    _, signals, _ = codex.reduce(state, refused)
+    assert Written("m1") in signals
+    checkpoints: JsonObject = {}
+    saved(signals[: signals.index(Written("m1"))], checkpoints)
+    resumed = codex.restore(start_state(ask=False, opening=Resume("t1")), checkpoints)
+    resumed, _, _ = codex.begin(resumed)
+    resumed, _, _ = codex.reduce(resumed, {"id": 1, "result": {}})
+    opened: JsonObject = {"id": 2, "result": {"thread": {"id": "t1"}}}
+    resumed, _, _ = codex.reduce(resumed, opened)
+    resumed, _, [(again, _)] = codex.deliver(resumed, "second", "m2")
+    started: JsonObject = {"id": again.get("id"), "result": {"turn": {"id": "u2"}}}
+    resumed, _, _ = codex.reduce(resumed, started)
+    _, signals, _ = codex.reduce(resumed, completed("u2"))
+    ended = signals[0]
+    assert isinstance(ended, TurnEnded)
+    assert "never saw" in ended.error
+    assert "bad input" in ended.error
 
 
 def test_messages_reach_codex_one_at_a_time_and_in_order() -> None:
