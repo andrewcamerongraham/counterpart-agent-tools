@@ -38,19 +38,12 @@ from counterpart_delegate.vendors.port import (
     VendorRequest,
     Written,
 )
+from counterpart_delegate.vendors.wording import APPROVAL_OPTIONS, CHILD_NOTE, NO_ANSWER
 
 TESTED_VERSION = "2.1"
 OPENING_TAG = "opening"
 INTERRUPT_TAG = "interrupt"
 QUESTION_TOOL = "AskUserQuestion"
-APPROVAL_OPTIONS = ["allow", "deny <reason>"]
-NO_ANSWER = "The caller gave no answer in time, so this was refused."
-CHILD_NOTE = (
-    "You are a helper started by counterpart-delegate. To ask your caller a "
-    'question and wait for the answer, run `dg ask "<question>"` in the shell. '
-    'To report progress without ending your turn, run `dg note "<text>"`. Your '
-    "final message of each turn is returned to the caller."
-)
 
 
 @dataclass(frozen=True, slots=True)
