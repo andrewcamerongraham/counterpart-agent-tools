@@ -77,6 +77,10 @@ class RecordingTransport:
         """Note the request; nothing runs."""
         self.ended = True
 
+    def writes_settled(self) -> bool:
+        """Report no write in flight; this double reports none."""
+        return True
+
     def close(self) -> None:
         """Nothing to end."""
 
@@ -160,12 +164,18 @@ type Item = JsonObject | EndOfOutput | Written | None
 class ScriptedTransport:
     """Plays a script of output items; None stands for a read that times out."""
 
-    def __init__(self, items: list[Item], exit_code: int | None) -> None:
-        """Queue the items; the process reports `exit_code` throughout."""
+    def __init__(
+        self, items: list[Item], exit_code: int | None, *, writing: str = ""
+    ) -> None:
+        """Queue the items; the process reports `exit_code` throughout.
+
+        A write tagged `writing` is in flight until its Written item is read.
+        """
         self.pid = 42
         self.ended = False
         self._items = list(items)
         self._exit = exit_code
+        self._writing = writing
 
     def send(self, message: JsonObject, tag: str) -> bool:
         """Accept the message without a write report."""
@@ -174,7 +184,10 @@ class ScriptedTransport:
     def receive(self, timeout: float) -> Item:
         """Return the next item; an empty script times out."""
         del timeout
-        return self._items.pop(0) if self._items else None
+        item = self._items.pop(0) if self._items else None
+        if item == Written(self._writing):
+            self._writing = ""
+        return item
 
     def exit_code(self) -> int | None:
         """Report the scripted exit status."""
@@ -183,6 +196,10 @@ class ScriptedTransport:
     def end_processes(self) -> None:
         """Note the request."""
         self.ended = True
+
+    def writes_settled(self) -> bool:
+        """Report whether the scripted write is still in flight."""
+        return not self._writing
 
     def close(self) -> None:
         """Nothing to end."""
@@ -247,3 +264,11 @@ def test_output_held_open_ends_children_then_reports_it_cut(
     found = signals_until_exit(scripted(transport, tmp_path))
     assert found == [Exited(0, output_complete=False)]
     assert transport.ended
+
+
+def test_a_write_report_late_after_exit_comes_before_exited(tmp_path: Path) -> None:
+    """A write whose report lags behind the end of output is reported before Exited."""
+    items: list[Item] = [EndOfOutput(), None, None, None, Written("t1")]
+    transport = ScriptedTransport(items, exit_code=0, writing="t1")
+    found = signals_until_exit(scripted(transport, tmp_path))
+    assert found == [Written("t1"), Exited(0)]
