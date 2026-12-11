@@ -13,7 +13,7 @@ from counterpart_delegate.live.client import Dg
 from counterpart_delegate.live.concurrency import delivery_checks
 from counterpart_delegate.live.context import Context, Vendor, load_settings
 from counterpart_delegate.live.results import Json, Result, judge
-from counterpart_delegate.live.scenarios import Group
+from counterpart_delegate.live.scenarios import Group, replacements_ok
 
 EXPECTED = ("S1_result", "S2_busy_correction", "S3_child_question")
 
@@ -109,7 +109,7 @@ def test_cleanup_kills_an_orphan_even_when_every_stop_fails(tmp_path: Path) -> N
         state = folder / "state.json"
         state.write_text(json.dumps({"vendor_pid": orphan.pid}), encoding="utf-8")
         dg = Dg(tmp_path / "runs", tmp_path / "c.json", stop_settle=0.5)
-        dg.track("r1")
+        dg.track()
         state.write_text("{}", encoding="utf-8")
         dg.executable = str(tmp_path / "no-such-dg")
         cleanup = dg.stop_all()
@@ -120,3 +120,65 @@ def test_cleanup_kills_an_orphan_even_when_every_stop_fails(tmp_path: Path) -> N
     finally:
         orphan.kill()
         orphan.wait()
+
+
+def _run_folder(root: Path, name: str, state: dict[str, Json]) -> Path:
+    folder = root / name
+    folder.mkdir(parents=True)
+    (folder / "config.json").write_text("{}", encoding="utf-8")
+    (folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    return folder
+
+
+def test_stopping_a_parent_records_its_helpers_processes(tmp_path: Path) -> None:
+    """A helper's process seen when its parent stops is killed at final cleanup."""
+    orphan = subprocess.Popen(["sleep", "60"])
+    try:
+        root = tmp_path / "runs"
+        _run_folder(root, "parent", {})
+        helper = _run_folder(root, "helper", {"vendor_pid": orphan.pid})
+        dg = Dg(root, tmp_path / "c.json", stop_settle=0.5)
+        dg.executable = str(tmp_path / "no-such-dg")
+        with pytest.raises(FileNotFoundError):
+            dg.stop("parent")
+        (helper / "state.json").write_text("{}", encoding="utf-8")
+        cleanup = dg.stop_all()
+        assert orphan.wait(timeout=10) == -signal.SIGKILL
+        assert cleanup.killed == (orphan.pid,)
+    finally:
+        orphan.kill()
+        orphan.wait()
+
+
+def test_a_refused_stop_is_not_clean(tmp_path: Path) -> None:
+    """A dg stop that exits nonzero is a cleanup failure, and cleanup goes on."""
+    root = tmp_path / "runs"
+    _run_folder(root, "r1", {})
+    _run_folder(root, "r2", {})
+    refuse = tmp_path / "dg"
+    refuse.write_text("#!/bin/sh\necho stop refused >&2\nexit 1\n", encoding="utf-8")
+    refuse.chmod(0o755)
+    dg = Dg(root, tmp_path / "c.json", stop_settle=0.1)
+    dg.executable = str(refuse)
+    cleanup = dg.stop_all()
+    assert not cleanup.clean
+    assert [e.split(":")[0] for e in cleanup.stop_errors] == ["r1", "r2"]
+    assert all("stop refused" in e for e in cleanup.stop_errors)
+
+
+@pytest.mark.parametrize(
+    ("seconds", "stale", "ok"),
+    [
+        (["q2"], [5], True),
+        (["q2", "q3"], [5, 5], True),
+        ([], [], False),
+        (["q1"], [5], False),
+        (["q2", "q1"], [5, 5], False),
+        (["q2", "q3"], [5, 0], False),
+    ],
+)
+def test_every_replacement_approval_is_checked(
+    seconds: list[str], stale: list[int], ok: bool
+) -> None:
+    """S16 fails if any later approval reuses the first id or accepts a stale answer."""
+    assert replacements_ok("q1", seconds, stale) is ok

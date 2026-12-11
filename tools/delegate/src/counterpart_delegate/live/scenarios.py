@@ -459,6 +459,20 @@ def _first_approval(ctx: Context, run: str) -> Event:
             return event
 
 
+def replacements_ok(first: str, seconds: list[str], stale: list[int]) -> bool:
+    """Return whether every request asked after the restart replaced the first.
+
+    Each replacement must have a new request id, and each answer to the
+    cancelled first request must be refused as stale.
+    """
+    return (
+        bool(seconds)
+        and all(qid != first for qid in seconds)
+        and len(stale) == len(seconds)
+        and all(code == EXIT_REFUSED_ANSWER for code in stale)
+    )
+
+
 def s_crash_approval(ctx: Context) -> None:
     """S16: the supervisor dies while an approval is pending.
 
@@ -497,9 +511,7 @@ def s_crash_approval(ctx: Context) -> None:
     final, kinds = ctx.until_end(run, 600, answer)
     ok = (
         "request_cancelled" in kinds
-        and bool(seconds)
-        and seconds[0] != first.qid
-        and stale[:1] == [EXIT_REFUSED_ANSWER]
+        and replacements_ok(first.qid, seconds, stale)
         and (d / "approved.txt").exists()
     )
     ctx.report(
