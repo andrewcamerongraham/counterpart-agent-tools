@@ -1,7 +1,12 @@
 # SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
 # SPDX-License-Identifier: MPL-2.0
-"""Test helpers: a fake Claude executable and a `dg` runner."""
+"""Test helpers: a fake Claude executable and a `dg` runner.
 
+Every run a test starts through `fake_env` is ended when the test process
+exits, so no supervisor or fake vendor outlives the test session.
+"""
+
+import atexit
 import json
 import os
 import subprocess
@@ -9,6 +14,11 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+
+from counterpart_delegate.jsonv import integer, obj
+from counterpart_delegate.proctree import command_line, end_tree
+
+ROOTS: list[Path] = []
 
 ECHO_CLAUDE = """\
 import json
@@ -44,6 +54,7 @@ def fake_env(tmp_path: Path, program: str) -> dict[str, str]:
         json.dumps({"vendors": {"claude": {"executable": str(launcher)}}}),
         encoding="utf-8",
     )
+    ROOTS.append(tmp_path)
     clean = {k: v for k, v in os.environ.items() if not k.startswith("DG_")}
     return {
         **clean,
@@ -77,3 +88,24 @@ def until[T](probe: Callable[[], T | None], limit: float = 20.0) -> T:
         time.sleep(0.05)
     msg = f"nothing within {limit} s"
     raise AssertionError(msg)
+
+
+def end_runs(root: Path) -> None:
+    """End the supervisor and vendor of every run under `root`/runs."""
+    for state in root.glob("runs/*/state.json"):
+        try:
+            raw = obj(json.loads(state.read_text(encoding="utf-8")))
+        except OSError, ValueError:
+            continue
+        for key in ("supervisor_pid", "vendor_pid"):
+            pid = integer(raw.get(key))
+            if pid is not None and str(root) in command_line(pid):
+                end_tree(pid, 1.0)
+
+
+def _end_test_runs() -> None:
+    for root in ROOTS:
+        end_runs(root)
+
+
+atexit.register(_end_test_runs)
