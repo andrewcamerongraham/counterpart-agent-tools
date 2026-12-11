@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tests/test_dg_skill.py"
+
+[[substitution]]
+replaced = "The external vendor claude executable"
+by = "The temporary Python program named claude that tests/test_adversarial_skills.py writes: it speaks stream-json, records its argv and first input message, and replies with one fixed result event"
+real = "The skill's own start-and-wait command block runs through sh, with the real dg console script and its detached supervisor"
+reason = "Offline skill proof needs no vendor CLI, network or credential; a live model's answer is outside the claim"
