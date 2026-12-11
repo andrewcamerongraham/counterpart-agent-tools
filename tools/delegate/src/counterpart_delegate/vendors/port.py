@@ -58,7 +58,9 @@ class VendorRequest:
     """A permission request or question from the vendor itself.
 
     `content` is the vendor's own request: for an approval, the tool and its
-    input. With `cwd` it identifies the action an approval allows.
+    input. With `cwd` it identifies the action an approval allows. `reusable`
+    is False when the content does not say what the action changes, so a
+    re-run of it cannot be told from another action.
     """
 
     kind: Literal["approval", "question"]
@@ -66,6 +68,7 @@ class VendorRequest:
     options: list[str] = field(default_factory=list)
     content: JsonObject = field(default_factory=dict)
     cwd: str = ""
+    reusable: bool = True
 
 
 @dataclass(frozen=True, slots=True)

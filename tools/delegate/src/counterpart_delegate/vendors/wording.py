@@ -13,8 +13,3 @@ CHILD_NOTE = (
     "arrive as a new message, so you may end your turn meanwhile. Your final "
     "message of each turn is returned to the caller."
 )
-
-
-def refusal(reason: str) -> str:
-    """Return what the helper is told when the caller refuses its request."""
-    return f"The caller refused that request: {reason}"
