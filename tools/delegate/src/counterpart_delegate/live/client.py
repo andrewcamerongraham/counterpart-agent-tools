@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: MPL-2.0
 """Drive the installed `dg` through its command line and read its run folders."""
 
+import contextlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import time
 from dataclasses import dataclass
@@ -16,10 +18,14 @@ TERMINAL = frozenset({"turn_done", "exited", "error", "timeout", "stopped"})
 _CALL_GRACE = 30.0
 _STOP_SETTLE = 30.0
 _POLL = 0.5
+_START_FIELD = 19
 
 
 class LiveError(Exception):
     """The live check could not drive `dg` as it needs to."""
+
+
+FAILURES = (LiveError, OSError, ValueError, subprocess.TimeoutExpired)
 
 
 def as_object(value: Json) -> dict[str, Json]:
@@ -211,16 +217,38 @@ class Dg:
             p.name for p in self.root.iterdir() if (p / "config.json").is_file()
         )
 
-    def stop_all(self) -> None:
-        """Stop every run in the root and wait until their supervisors have exited."""
+    def stop_all(self) -> list[int]:
+        """Stop every run in the root and make sure its processes have exited.
+
+        Each run's supervisor and vendor process trees are recorded first. After
+        `dg stop` and a grace period, any recorded process that is still the same
+        process (same start time) is sent SIGKILL.
+
+        Returns:
+            The processes that had to be killed; empty when `dg stop` was enough.
+        """
         runs = self.runs()
+        tracked = {p for run in runs for p in self.process_ids(run)}
         for run in runs:
             self.stop(run)
         deadline = time.monotonic() + _STOP_SETTLE
-        while time.monotonic() < deadline and any(
-            self.supervisor_alive(r) for r in runs
-        ):
+        while time.monotonic() < deadline and any(alive(p.pid) for p in tracked):
             time.sleep(_POLL)
+        survivors = sorted(p.pid for p in tracked if p.still_running())
+        for pid in survivors:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        return survivors
+
+    def process_ids(self, run: str) -> list[Process]:
+        """Return the run's supervisor and vendor processes and their descendants."""
+        try:
+            state = self.state(run)
+        except OSError, ValueError:
+            return []
+        roots = [int_of(state, k) for k in ("supervisor_pid", "vendor_pid")]
+        pids = {p for root in roots if root is not None for p in process_tree(root)}
+        return [proc for pid in pids if (proc := Process.of(pid)) is not None]
 
     def supervisor_alive(self, run: str) -> bool:
         """Return whether the run's supervisor process is still running."""
@@ -229,6 +257,33 @@ class Dg:
         except OSError, ValueError:
             return False
         return pid is not None and alive(pid)
+
+
+@dataclass(frozen=True, slots=True)
+class Process:
+    """A process, identified by its id and start time so a reused id is not it."""
+
+    pid: int
+    started: str
+
+    @classmethod
+    def of(cls, pid: int) -> Process | None:
+        """Return the running process with this id, or None when there is none."""
+        started = _start_time(pid)
+        return None if started is None else cls(pid, started)
+
+    def still_running(self) -> bool:
+        """Return whether this same process is still running."""
+        return alive(self.pid) and _start_time(self.pid) == self.started
+
+
+def _start_time(pid: int) -> str | None:
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    fields = stat.rsplit(")", 1)[1].split()
+    return fields[19] if len(fields) > _START_FIELD else None
 
 
 def alive(pid: int) -> bool:
