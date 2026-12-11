@@ -128,19 +128,34 @@ def test_state_transitions_are_atomic(tmp_path: Path) -> None:
     _concurrent_appends_get_consecutive_seqs(tmp_path)
 
 
-def test_a_resume_cancels_open_requests(tmp_path: Path) -> None:
-    """A resumed supervisor voids the old vendor's requests and cut-off turn."""
+def test_a_resume_asks_open_requests_again(tmp_path: Path) -> None:
+    """A resume asks unanswered requests again and tells the helper the rest.
+
+    The cut-off turn gets the interrupted note, quoting its messages, and an
+    answered approval is kept as preapproved.
+    """
     run = Run.create(tmp_path / "r1", RunConfig("r1", "claude", "hi", "."), 0.0)
+    run.vendor_started(1, "s1", None, resume=False)
     run.ask(PendingRequest(qid="q1", kind="approval", origin="vendor", text="ls"))
-    run.ask(PendingRequest(qid="q2", kind="approval", origin="vendor", text="pwd"))
+    pwd = PendingRequest(qid="q2", kind="approval", origin="vendor", text="pwd")
+    run.ask(pwd)
     run.answer("q2", "allow")
     state = run.supervisor_started(1, resume=True)
-    assert state.pending == {}
+    [again] = state.pending.values()
+    assert (again.replaces, again.handle, again.text) == ("q1", None, "ls")
     assert state.answers == {}
+    assert state.preapproved == [pwd.action()]
     assert state.in_flight == []
     assert state.restarts == 1
     kinds = [(r["kind"], r.get("qid")) for r in read_after(run.events_path, 0)]
-    assert kinds[-2:] == [("request_cancelled", "q1"), ("request_cancelled", "q2")]
+    assert kinds[-3:] == [
+        ("request_cancelled", "q1"),
+        ("approval", again.qid),
+        ("interrupted", None),
+    ]
+    note, told = [str(m["text"]) for m in read_after(run.inbox_path, 0)]
+    assert "> hi" in note
+    assert "pwd" in told
 
 
 def test_a_helper_of_another_run_cannot_answer(

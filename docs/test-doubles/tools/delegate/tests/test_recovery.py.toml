@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/delegate/tests/test_recovery.py"
+
+[[substitution]]
+replaced = "The real claude executable and its stream-json session"
+by = "A temporary Python program named claude (built by fake_env in tests/fake_claude.py) that asks one Bash approval for touch made.txt, keeps every message it is sent, and records the command as run when it is allowed"
+real = "The dg command line, the detached supervisor, its SIGKILL, the heal lock, the resumed supervisor, the run folder, dg answer, dg status and the inbox delivery all run for real"
+reason = "Offline proof needs no vendor CLI, network or subscription; the claim is what the delegate does when its supervisor dies, not Claude's own reasoning"
+
+[[substitution]]
+replaced = "The vendor session the supervisor replies to"
+by = "RecordingSession (tests/test_supervisor.py), which keeps every reply it is given"
+real = "The supervisor's request handling, the run record, its state lock and the preapproval it consumes run for real; the concurrent users are real processes"
+reason = "The claim is which approvals the supervisor lets through; a recording session shows each reply without a vendor process"
+
+[[substitution]]
+replaced = "The mailbox write, mailbox.append, for one answer or one recovery's events"
+by = "A function that raises InboxDownError, as a process that dies before the write would leave the record"
+real = "The answer, the state save, the state lock and every later inbox write run for real"
+reason = "A crash at one exact point cannot be timed with a real kill; failing that one write leaves the same files a crash there leaves"
+
+[[substitution]]
+replaced = "The settings load, the vendor executable lookup, the stale-vendor kill and the vendor session start in supervise"
+by = "Functions that return no settings and the name claude, register one helper question where the kill would run, and refuse to start a vendor"
+real = "supervise's order of claim, kill and recovery, the run record, its state lock and the events it writes run for real"
+reason = "The claim is that recovery reads the requests only after the old process tree has ended; a question registered where the kill runs is the race a real dying dg ask would cause, with no vendor needed"
+
+[[substitution]]
+replaced = "Run.publish_unshown, the event write after a vendor request is registered"
+by = "A function that raises InboxDownError, as a supervisor that dies right after the state change would leave the record"
+real = "The withdrawal of the recovered request, the registration of the vendor's request, the state save and the next recovery run for real"
+reason = "A crash between the state change and its event cannot be timed with a real kill; failing that one step leaves the same files a crash there leaves"
