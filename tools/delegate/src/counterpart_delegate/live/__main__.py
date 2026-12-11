@@ -135,15 +135,20 @@ def main(argv: list[str] | None = None) -> int:
     except FAILURES as exc:
         ctx.report(label, False, error=repr(exc)[:300])
     finally:
-        killed = ctx.dg.stop_all()
-        if killed:
-            pids: list[Json] = list(killed)
-            ctx.report("cleanup", False, killed=pids, kept=str(work))
-        elif not args.keep:
-            shutil.rmtree(work, ignore_errors=True)
-        verdict = judge(expected, ctx.results)
-        summary = write_report(args.reports, label, ctx.results, verdict)
-        sys.stdout.write(f"{verdict.summary()}\nreport: {summary}\n")
+        try:
+            cleanup = ctx.dg.stop_all()
+            if not cleanup.clean:
+                killed: list[Json] = list(cleanup.killed)
+                errors: list[Json] = list(cleanup.stop_errors)
+                ctx.report(
+                    "cleanup", False, killed=killed, stop_errors=errors, kept=str(work)
+                )
+            elif not args.keep:
+                shutil.rmtree(work, ignore_errors=True)
+        finally:
+            verdict = judge(expected, ctx.results)
+            summary = write_report(args.reports, label, ctx.results, verdict)
+            sys.stdout.write(f"{verdict.summary()}\nreport: {summary}\n")
     return verdict.exit_code()
 
 

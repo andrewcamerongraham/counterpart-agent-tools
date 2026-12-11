@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MPL-2.0
 """Offline tests of the live check's result judging; no vendor runs."""
 
+import json
+import signal
 import subprocess
 from pathlib import Path
 
@@ -95,3 +97,26 @@ def test_a_timed_out_command_is_reported_as_a_failing_result(tmp_path: Path) -> 
     assert verdict.exit_code() != 0
     assert "slow" in verdict.summary()
     assert "S1_result" in verdict.summary()
+
+
+def test_cleanup_kills_an_orphan_even_when_every_stop_fails(tmp_path: Path) -> None:
+    """A process seen at an earlier stop is killed though its run can no longer stop."""
+    orphan = subprocess.Popen(["sleep", "60"])
+    try:
+        folder = tmp_path / "runs" / "r1"
+        folder.mkdir(parents=True)
+        (folder / "config.json").write_text("{}", encoding="utf-8")
+        state = folder / "state.json"
+        state.write_text(json.dumps({"vendor_pid": orphan.pid}), encoding="utf-8")
+        dg = Dg(tmp_path / "runs", tmp_path / "c.json", stop_settle=0.5)
+        dg.track("r1")
+        state.write_text("{}", encoding="utf-8")
+        dg.executable = str(tmp_path / "no-such-dg")
+        cleanup = dg.stop_all()
+        assert orphan.wait(timeout=10) == -signal.SIGKILL
+        assert cleanup.killed == (orphan.pid,)
+        assert len(cleanup.stop_errors) == 1
+        assert cleanup.stop_errors[0].startswith("r1:")
+    finally:
+        orphan.kill()
+        orphan.wait()
