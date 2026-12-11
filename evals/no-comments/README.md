@@ -18,7 +18,7 @@ Create a new temporary git repository. Make a base commit on a branch named
 
 Run the `no-comments` skill there with a real vendor CLI. The skill writes its
 prompt file from `skills/no-comments/reviewer.md`, then the scope, then the
-history, and launches the reviewer through `counterpart-delegate`.
+history, and launches the reviewer through `dg`.
 
 ## Expected result
 
