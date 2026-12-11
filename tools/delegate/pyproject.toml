@@ -4,7 +4,7 @@
 [project]
 name = "counterpart-delegate"
 version = "0.0.0"
-description = "Run one vendor coding-agent CLI with a prompt file and a hard timeout"
+description = "Run a vendor coding agent as a helper that a caller can message and wait on"
 readme = "README.md"
 requires-python = ">=3.14"
 license = "MPL-2.0"
@@ -12,6 +12,7 @@ dependencies = []
 
 [project.scripts]
 counterpart-delegate = "counterpart_delegate.cli:main"
+dg = "counterpart_delegate.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.12.13,<0.13"]

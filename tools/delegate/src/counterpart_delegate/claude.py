@@ -1,293 +1,273 @@
 # SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
 # SPDX-License-Identifier: MPL-2.0
-"""The Claude adapter for the delegate core."""
+"""Claude Code held open on `claude -p` with stream-json input.
+
+The unmodified CLI runs on the subscription token. In ask mode,
+`--permission-prompt-tool stdio` turns every permission check and every
+AskUserQuestion into a `can_use_tool` control request that the caller answers.
+"""
 
 import json
-import signal
-from collections.abc import Callable, Mapping
-from typing import cast
+import subprocess
+import threading
+import uuid
+from dataclasses import replace
 
-from counterpart_delegate.adapter import Transport
-from counterpart_delegate.domain import (
-    Capabilities,
-    Deadline,
-    LaunchMode,
-    NotSupported,
-    ProcessHandle,
-    ProgressEvent,
-    ProgressStream,
-    RawEvent,
-    RunRequest,
-    RunStatus,
-    StdinMode,
-    SteerRoute,
+from counterpart_delegate.adapter import (
+    APPROVAL_OPTIONS,
+    CHILD_NOTE,
+    Adapter,
+    VendorError,
+    verdict,
 )
+from counterpart_delegate.jsonv import Json, JsonObject, items, loads_object, obj, text
+from counterpart_delegate.settings import Settings
+from counterpart_delegate.store import Run, RunConfig, usage_of
 
-__all__ = ["ClaudeAdapter"]
+TOKEN_VARIABLE = "CLAUDE_CODE_OAUTH_TOKEN"
+SUMMARY_CHARS = 300
+QUESTION_CHARS = 500
+NO_ANSWER_DENIAL = "The caller did not answer; use your best judgement."
 
-_PRINT = LaunchMode.claude_print
-_STREAM = LaunchMode.claude_stream_json
 
+class ClaudeAdapter(Adapter):
+    """Drive Claude Code over stream-json."""
 
-class ClaudeAdapter:
-    """The Claude Code CLI in its print and stream-json modes."""
+    def __init__(self, run: Run, config: RunConfig, settings: Settings) -> None:
+        """Prepare the adapter; start() launches Claude."""
+        super().__init__(run, config, settings)
+        self.background_tasks = 0
+        self.write_lock = threading.Lock()
 
-    name: str = "claude"
-    executable: str = "claude"
-    modes: tuple[LaunchMode, ...] = (_PRINT, _STREAM)
-    default_mode: LaunchMode = _PRINT
+    def start(self, prompt: str | None, *, resume: bool) -> None:
+        """Launch `claude -p` and start the first turn.
 
-    def capabilities(self, mode: LaunchMode) -> Capabilities:
-        """Return the declared abilities in one launch mode."""
-        if mode == _PRINT:
-            return Capabilities(
-                prompt_stdin_closed=True,
-                steer=False,
-                interrupt=False,
-                progress_stream=True,
-                served_model=True,
-                served_effort=False,
+        Raises:
+            VendorError: No subscription token is available.
+        """
+        env = self.child_env()
+        config_dir = self.run.dir / "claude-config"
+        config_dir.mkdir(exist_ok=True)
+        env["CLAUDE_CONFIG_DIR"] = str(config_dir)
+        env["CLAUDE_CODE_SAFE_MODE"] = "1"
+        env.pop("ANTHROPIC_API_KEY", None)
+        if not env.get(TOKEN_VARIABLE):
+            msg = (
+                f"{TOKEN_VARIABLE} is not set; set it, or name a command that "
+                f"prints it under vendors.claude.env_commands.{TOKEN_VARIABLE}"
             )
-        if mode == _STREAM:
-            return Capabilities(
-                prompt_stdin_closed=False,
-                steer=True,
-                interrupt=True,
-                progress_stream=True,
-                served_model=True,
-                served_effort=False,
+            raise VendorError(msg)
+        with (self.run.dir / "vendor.stderr").open("a", encoding="utf-8") as err:
+            proc = subprocess.Popen(
+                self._argv(resume=resume),
+                cwd=self.config.cwd,
+                start_new_session=True,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=err,
+                text=True,
+                bufsize=1,
+                env=env,
             )
-        raise NotSupported(self.name, mode, "capabilities")
+        self.attach(proc)
+        threading.Thread(target=self._read, daemon=True).start()
+        if prompt is not None:
+            self.deliver(prompt)
 
-    def stdin_mode(self, mode: LaunchMode) -> StdinMode:
-        """Return how Claude receives the prompt in one launch mode."""
-        if mode == _PRINT:
-            return StdinMode.closed
-        if mode == _STREAM:
-            return StdinMode.stream_json
-        raise NotSupported(self.name, mode, "stdin")
-
-    def steer_route(self, mode: LaunchMode) -> SteerRoute | None:
-        """Return the steering route in one launch mode, or None."""
-        if mode == _PRINT:
-            return None
-        if mode == _STREAM:
-            return SteerRoute.stream_json
-        raise NotSupported(self.name, mode, "steer")
-
-    def build_command(self, request: RunRequest) -> list[str]:
-        """Build the Claude argv for the request's mode."""
-        mode = request.mode if request.mode is not None else self.default_mode
-        prompt = request.prompt.decode("utf-8")
-        if mode == _PRINT:
-            command = [
-                self.executable,
-                "-p",
-                prompt,
-                "--output-format",
-                "stream-json",
-                "--verbose",
-                "--include-partial-messages",
-            ]
-        elif mode == _STREAM:
-            command = [
-                self.executable,
-                "--input-format",
-                "stream-json",
-                "--output-format",
-                "stream-json",
-                "--verbose",
-                "--replay-user-messages",
+    def _argv(self, *, resume: bool) -> list[str]:
+        argv = [
+            self.executable(),
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--append-system-prompt",
+            CHILD_NOTE,
+        ]
+        if self.config.model:
+            argv += ["--model", self.config.model]
+        if self.ask_mode:
+            argv += [
+                "--permission-mode",
+                "default",
+                "--permission-prompt-tool",
+                "stdio",
+                "--allowedTools",
+                "Bash(dg:*)",
             ]
         else:
-            raise NotSupported(self.name, mode, "command")
-        if request.requested_model is not None:
-            command.extend(["--model", request.requested_model])
-        if request.requested_effort is not None:
-            command.extend(["--effort", request.requested_effort])
-        return command
+            argv += ["--permission-mode", "bypassPermissions"]
+        if self.config.effort:
+            argv += ["--effort", self.config.effort]
+        session = self.run.state().session_id
+        if resume and session:
+            argv += ["--resume", session]
+        return argv
 
-    def build_environment(
-        self, base: Mapping[str, str], state: object | None
-    ) -> dict[str, str]:
-        """Return the core allowlist unchanged."""
-        return dict(base)
+    def _write(self, message: JsonObject) -> None:
+        stdin = self.require_proc().stdin
+        if stdin is None:
+            msg = "claude has no input pipe"
+            raise VendorError(msg)
+        with self.write_lock:
+            stdin.write(json.dumps(message) + "\n")
+            stdin.flush()
 
-    def environment_names(self) -> tuple[str, ...]:
-        """Return the allowlisted names the core copies from the request."""
-        return ("ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR")
+    def deliver(self, message: str) -> None:
+        """Send one user message; Claude queues it behind a running turn."""
+        self.set_busy(busy=True)
+        content: JsonObject = {"role": "user", "content": message}
+        self._write({"type": "user", "message": content, "parent_tool_use_id": None})
 
-    def start_run(self, request: RunRequest) -> object | None:
-        """Return None: the Claude modes keep no per-run adapter state."""
-        return None
-
-    def generated_secrets(self, state: object | None) -> tuple[str, ...]:
-        """Return an empty tuple: Claude generates no secret value."""
-        return ()
-
-    def parse_progress(self, event: RawEvent) -> ProgressEvent | None:
-        """Parse one newline-delimited Claude stream-json event."""
-        if event.line is None:
-            return None
-        line = event.line.strip()
-        if not line:
-            return None
+    def interrupt(self) -> None:
+        """Send Claude's interrupt control request."""
+        request: JsonObject = {"subtype": "interrupt"}
         try:
-            decoded: object = json.loads(line)
-        except json.JSONDecodeError:
-            return None
-        if not isinstance(decoded, dict):
-            return None
-        payload = cast("dict[str, object]", decoded)
-        event_type = payload.get("type")
-        kind = event_type if isinstance(event_type, str) else ""
-        subtype = payload.get("subtype")
-        if isinstance(subtype, str) and subtype:
-            kind = f"{kind}/{subtype}" if kind else subtype
-        model = payload.get("model")
-        model_text = model if isinstance(model, str) and model else None
-        return ProgressEvent(
-            source=event.source,
-            kind=kind,
-            text=self._event_text(payload),
-            session_id=None,
-            thread_id=None,
-            turn_id=None,
-            model=model_text,
-            effort=None,
-            raw=payload,
+            self._write(
+                {
+                    "type": "control_request",
+                    "request_id": uuid.uuid4().hex,
+                    "request": request,
+                }
+            )
+        except OSError, VendorError:
+            return
+
+    def _reply(self, request_id: str, response: JsonObject) -> None:
+        body: JsonObject = {
+            "subtype": "success",
+            "request_id": request_id,
+            "response": response,
+        }
+        self._write({"type": "control_response", "response": body})
+
+    def _on_can_use_tool(self, request_id: str, request: JsonObject) -> None:
+        tool = text(request.get("tool_name")) or ""
+        tool_input = obj(request.get("input"))
+        if tool == "AskUserQuestion":
+            self._ask_question(request_id, tool_input)
+        else:
+            self._ask_permission(request_id, tool, tool_input, request)
+
+    def _ask_question(self, request_id: str, tool_input: JsonObject) -> None:
+        questions = items(tool_input.get("questions"))
+        question = obj(questions[0]) if questions else {}
+        question_text = text(question.get("question")) or ""
+
+        def on_answer(answer: str | None) -> None:
+            if answer is None:
+                self._reply(
+                    request_id,
+                    {
+                        "behavior": "deny",
+                        "message": NO_ANSWER_DENIAL,
+                    },
+                )
+                return
+            answers: JsonObject = {question_text: answer}
+            updated: JsonObject = {**tool_input, "answers": answers}
+            self._reply(request_id, {"behavior": "allow", "updatedInput": updated})
+
+        labels = [
+            text(obj(option).get("label")) or ""
+            for option in items(question.get("options"))
+        ]
+        shown = question_text or json.dumps(tool_input)[:QUESTION_CHARS]
+        self.relay("question", shown, on_answer, options=labels)
+
+    def _ask_permission(
+        self, request_id: str, tool: str, tool_input: JsonObject, request: JsonObject
+    ) -> None:
+        summary = (
+            text(tool_input.get("command"))
+            or text(tool_input.get("file_path"))
+            or json.dumps(tool_input)[:SUMMARY_CHARS]
         )
 
-    def final_answer(self, events: ProgressStream) -> str | None:
-        """Return the result string of the last result event, or None."""
-        result = self._last_result(events)
-        if result is None:
-            return None
-        value = result.get("result")
-        if isinstance(value, str) and value:
-            return value
-        return None
+        def on_answer(answer: str | None) -> None:
+            if verdict(answer) == "deny":
+                why = f": {answer}" if answer else " (no answer)."
+                self._reply(
+                    request_id,
+                    {
+                        "behavior": "deny",
+                        "message": f"The caller refused this {tool} call{why}",
+                    },
+                )
+                return
+            self._reply(request_id, {"behavior": "allow", "updatedInput": tool_input})
 
-    def served_model(self, events: ProgressStream) -> str | None:
-        """Return the model from the first system/init event, or None."""
-        for event in events.events:
-            if event.raw.get("type") != "system" or event.raw.get("subtype") != "init":
-                continue
-            model = event.raw.get("model")
-            if isinstance(model, str) and model:
-                return model
-        return None
+        detail: JsonObject = {
+            "tool": tool,
+            "input": tool_input,
+            "blocked_path": request.get("blocked_path"),
+        }
+        self.relay(
+            "approval",
+            f"{tool}: {summary}",
+            on_answer,
+            options=list(APPROVAL_OPTIONS),
+            detail=detail,
+        )
 
-    def served_effort(self, events: ProgressStream) -> str | None:
-        """Return None: the vendor documents no served-effort field."""
-        return None
-
-    def steer(self, handle: ProcessHandle, text: str) -> None:
-        """Write one stream-json user message to the running child."""
-        if handle.mode != _STREAM or handle.stdin is None:
-            raise NotSupported(self.name, handle.mode, "steer")
-        payload = _user_line(text)
-        handle.stdin.write(payload)
-        handle.stdin.flush()
-
-    def interrupt(self, handle: ProcessHandle) -> None:
-        """Ask the core to send SIGINT to the child process group."""
-        if handle.mode != _STREAM or handle.signal_group is None:
-            raise NotSupported(self.name, handle.mode, "interrupt")
-        handle.signal_group(signal.SIGINT)
-
-    def normalize_status(
-        self,
-        exit_code: int | None,
-        signal: int | None,
-        events: ProgressStream,
-    ) -> RunStatus:
-        """Map Claude exit evidence and events to one run status."""
-        if exit_code is not None and exit_code != 0:
-            return RunStatus.launch_failure
-        result = self._last_result(events)
-        if result is not None and result.get("is_error") is True:
-            return RunStatus.launch_failure
-        if self.final_answer(events) is None:
-            return RunStatus.empty_answer
-        return RunStatus.ok
-
-    def secret_names(self) -> tuple[str, ...]:
-        """Return the allowlisted names whose values the core redacts."""
-        return ("ANTHROPIC_API_KEY",)
-
-    def initial_input(self, request: RunRequest) -> bytes | None:
-        """Return the stream-json user line for the stream mode."""
-        if request.mode != _STREAM:
-            return None
-        return _user_line(request.prompt.decode("utf-8"))
-
-    def next_input(
-        self,
-        handle: ProcessHandle,
-        events: ProgressStream,
-        sent: int,
-    ) -> bytes | None:
-        """Return None: Claude sends only its initial input."""
-        return None
-
-    def input_done(self, events: ProgressStream) -> bool:
-        """Return true after the first result event."""
-        return any(event.raw.get("type") == "result" for event in events.events)
-
-    def open_transport(
-        self,
-        handle: ProcessHandle,
-        events: ProgressStream,
-        deadline: Deadline,
-        cancelled: Callable[[], bool],
-    ) -> Transport | None:
-        """Return None: Claude uses no transport."""
-        return None
-
-    def run_complete(self, events: ProgressStream) -> bool:
-        """Return False: Claude ends when the child exits."""
-        return False
-
-    def stop_after_interrupt(self, mode: LaunchMode) -> bool:
-        """Return False: the Claude modes wait for the child to exit."""
-        return False
-
-    def vendor_error(self, events: ProgressStream) -> str | None:
-        """Return the vendor-error text when the last result reports one."""
-        result = self._last_result(events)
-        if result is not None and result.get("is_error") is True:
-            return "vendor error result"
-        return None
-
-    def _last_result(self, events: ProgressStream) -> Mapping[str, object] | None:
-        for event in reversed(events.events):
-            if event.raw.get("type") == "result":
-                return event.raw
-        return None
-
-    def _event_text(self, payload: Mapping[str, object]) -> str | None:
-        result = payload.get("result")
-        if isinstance(result, str):
-            return result
-        content = payload.get("content")
-        if isinstance(content, list):
-            for item in content:
-                if not isinstance(item, dict):
+    def _read(self) -> None:
+        proc = self.require_proc()
+        stdout = proc.stdout
+        if stdout is None:
+            return
+        with (self.run.dir / "vendor.jsonl").open("a", encoding="utf-8") as log:
+            for line in stdout:
+                log.write(line)
+                log.flush()
+                try:
+                    event = loads_object(line)
+                except ValueError:
                     continue
-                block = cast("dict[str, object]", item)
-                text = block.get("text")
-                if isinstance(text, str):
-                    return text
-        return None
+                self._on_event(event)
+        self.closed = True
+        self.run.emit("exited", code=proc.wait())
 
+    def _on_event(self, event: JsonObject) -> None:
+        kind = text(event.get("type"))
+        subtype = text(event.get("subtype"))
+        request = obj(event.get("request"))
+        match (kind, subtype):
+            case ("system", "init"):
+                session = text(event.get("session_id"))
+                self.run.update_state(lambda s: replace(s, session_id=session))
+                self.set_busy(busy=True)
+            case ("control_request", _) if request.get("subtype") == "can_use_tool":
+                self._on_can_use_tool(text(event.get("request_id")) or "", request)
+            case ("system", "task_started"):
+                self.background_tasks += 1
+            case ("system", "task_notification"):
+                self.background_tasks = max(0, self.background_tasks - 1)
+            case ("result", _):
+                self._on_result(event, subtype)
+            case _:
+                return
 
-def _user_line(text: str) -> bytes:
-    message = {
-        "type": "user",
-        "message": {
-            "role": "user",
-            "content": [{"type": "text", "text": text}],
-        },
-    }
-    return (json.dumps(message, separators=(",", ":")) + "\n").encode("utf-8")
+    def _on_result(self, event: JsonObject, subtype: str | None) -> None:
+        usage = obj(event.get("usage"))
+        details = obj(usage.get("output_tokens_details"))
+        self.add_usage(
+            usage_of(
+                usage.get("input_tokens"),
+                usage.get("output_tokens"),
+                usage.get("cache_read_input_tokens"),
+                usage.get("cache_creation_input_tokens"),
+                details.get("thinking_tokens"),
+            )
+        )
+        result = text(event.get("result"))
+        error: Json = None
+        if event.get("is_error"):
+            error = result or subtype or "error"
+        self.finish_turn(
+            result or "",
+            background_tasks=self.background_tasks,
+            cost_usd=event.get("total_cost_usd"),
+            error=error,
+        )
