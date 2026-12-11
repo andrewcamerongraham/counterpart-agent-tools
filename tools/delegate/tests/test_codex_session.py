@@ -394,7 +394,7 @@ def test_a_refused_message_carries_the_turn_on(refused_after_end: bool) -> None:
     assert signals == [Written("m1")]
     state, _, _ = codex.reduce(state, reply_text("second reply"))
     _, signals, _ = codex.reduce(state, completed("u2"))
-    ended = signals[0]
+    ended = next(s for s in signals if isinstance(s, TurnEnded))
     assert isinstance(ended, TurnEnded)
     assert ended.text == "first reply\n\nsecond reply"
 
@@ -424,10 +424,42 @@ def test_a_refused_start_survives_a_restart_while_the_next_message_waits() -> No
     started: JsonObject = {"id": again.get("id"), "result": {"turn": {"id": "u2"}}}
     resumed, _, _ = codex.reduce(resumed, started)
     _, signals, _ = codex.reduce(resumed, completed("u2"))
-    ended = signals[0]
+    ended = next(s for s in signals if isinstance(s, TurnEnded))
     assert isinstance(ended, TurnEnded)
     assert "never saw" in ended.error
     assert "bad input" in ended.error
+
+
+def test_each_refused_message_keeps_its_error_and_none_is_reported_twice() -> None:
+    """Refusals in a row all reach the caller, once, even across a restart.
+
+    A restart after the turn ended must not report the carried turns again,
+    so their saved record is cleared before the turn's end is reported.
+    """
+    state = running(start_state(ask=False, opening=Prompt("hi")))
+    state, _, _ = codex.reduce(state, completed("u1"))
+    state, _, [(first, _)] = codex.deliver(state, "one", "m1")
+    state, _, _ = codex.deliver(state, "two", "m2")
+    state, _, _ = codex.deliver(state, "three", "m3")
+    checkpoints: JsonObject = {}
+    refusal: JsonObject = {"id": first.get("id"), "error": {"message": "FIRST NO"}}
+    state, signals, [(second, _)] = codex.reduce(state, refusal)
+    saved(signals, checkpoints)
+    refusal = {"id": second.get("id"), "error": {"message": "SECOND NO"}}
+    state, signals, [(third, _)] = codex.reduce(state, refusal)
+    saved(signals, checkpoints)
+    restored = codex.restore(start_state(ask=False, opening=Resume("t1")), checkpoints)
+    assert "FIRST NO" in restored.carried_error
+    assert "SECOND NO" in restored.carried_error
+    started: JsonObject = {"id": third.get("id"), "result": {"turn": {"id": "u2"}}}
+    state, _, _ = codex.reduce(state, started)
+    _, signals, _ = codex.reduce(state, completed("u2"))
+    ended = next(s for s in signals if isinstance(s, TurnEnded))
+    assert "FIRST NO" in ended.error
+    assert "SECOND NO" in ended.error
+    saved(signals[: signals.index(ended)], checkpoints)
+    restored = codex.restore(start_state(ask=False, opening=Resume("t1")), checkpoints)
+    assert (restored.carried, restored.carried_error) == ("", "")
 
 
 def test_messages_reach_codex_one_at_a_time_and_in_order() -> None:
