@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tests/test_codex_caller_verify.py"
+
+[[substitution]]
+replaced = "The run folder that a live dg run leaves under DG_ROOT"
+by = "A temporary run folder with a config.json and an events.jsonl written in dg's documented record shape"
+real = "The verifier module, loaded from its file as codex-caller.sh runs it"
+reason = "The live exchange spends vendor usage and needs the operator's Codex; the verifier's decision on each record is what this test fixes"
