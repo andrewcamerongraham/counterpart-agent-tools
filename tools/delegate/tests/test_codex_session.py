@@ -13,7 +13,10 @@ from pathlib import Path
 
 import pytest
 from counterpart_delegate.jsonv import JsonObject, items, obj, text
+from counterpart_delegate.records import mailbox
 from counterpart_delegate.records.events import Usage
+from counterpart_delegate.records.run import Run, RunConfig
+from counterpart_delegate.supervisor import Supervisor
 from counterpart_delegate.vendors import codex
 from counterpart_delegate.vendors.codex import CodexLaunch, CodexState, Step
 from counterpart_delegate.vendors.port import (
@@ -23,6 +26,7 @@ from counterpart_delegate.vendors.port import (
     Checkpoint,
     Decision,
     Deny,
+    Progress,
     Prompt,
     Resume,
     Signal,
@@ -399,83 +403,68 @@ def test_a_refused_message_carries_the_turn_on(refused_after_end: bool) -> None:
     assert ended.text == "first reply\n\nsecond reply"
 
 
-def test_a_refused_start_survives_a_restart_while_the_next_message_waits() -> None:
-    """A refused message counts as written only once its refusal is saved.
+def test_refused_messages_count_as_written_only_when_their_turn_ends() -> None:
+    """Refusals in a row all reach the caller, and only then count as written.
 
-    The next message then starts its own turn, so the refusal waits for that
-    turn's end. A crash first must not lose it: the restarted session reports
-    the refusal when the message sent again ends its turn.
-    """
-    state = running(start_state(ask=False, opening=Prompt("hi")))
-    state, _, _ = codex.reduce(state, completed("u1"))
-    state, _, [(start, _)] = codex.deliver(state, "first", "m1")
-    state, _, _ = codex.deliver(state, "second", "m2")
-    refused: JsonObject = {"id": start.get("id"), "error": {"message": "bad input"}}
-    _, signals, _ = codex.reduce(state, refused)
-    assert Written("m1") in signals
-    checkpoints: JsonObject = {}
-    saved(signals[: signals.index(Written("m1"))], checkpoints)
-    resumed = codex.restore(start_state(ask=False, opening=Resume("t1")), checkpoints)
-    resumed, _, _ = codex.begin(resumed)
-    resumed, _, _ = codex.reduce(resumed, {"id": 1, "result": {}})
-    opened: JsonObject = {"id": 2, "result": {"thread": {"id": "t1"}}}
-    resumed, _, _ = codex.reduce(resumed, opened)
-    resumed, _, [(again, _)] = codex.deliver(resumed, "second", "m2")
-    started: JsonObject = {"id": again.get("id"), "result": {"turn": {"id": "u2"}}}
-    resumed, _, _ = codex.reduce(resumed, started)
-    _, signals, _ = codex.reduce(resumed, completed("u2"))
-    ended = next(s for s in signals if isinstance(s, TurnEnded))
-    assert isinstance(ended, TurnEnded)
-    assert "never saw" in ended.error
-    assert "bad input" in ended.error
-
-
-def test_each_refused_message_keeps_its_error_and_none_is_reported_twice() -> None:
-    """Refusals in a row all reach the caller, once, even across a restart.
-
-    A restart after the turn ended must not report the carried turns again,
-    so their saved record is cleared before the turn's end is reported.
+    Each refused message carries the turn on into the next queued message's
+    turn. Until that turn ends, the refused messages stay unwritten, so a
+    restart sends them again rather than losing their errors. The turn's end
+    comes first, so the caller records it before it hands over anything else.
     """
     state = running(start_state(ask=False, opening=Prompt("hi")))
     state, _, _ = codex.reduce(state, completed("u1"))
     state, _, [(first, _)] = codex.deliver(state, "one", "m1")
     state, _, _ = codex.deliver(state, "two", "m2")
     state, _, _ = codex.deliver(state, "three", "m3")
-    checkpoints: JsonObject = {}
     refusal: JsonObject = {"id": first.get("id"), "error": {"message": "FIRST NO"}}
     state, signals, [(second, _)] = codex.reduce(state, refusal)
-    saved(signals, checkpoints)
+    assert signals == []
     refusal = {"id": second.get("id"), "error": {"message": "SECOND NO"}}
     state, signals, [(third, _)] = codex.reduce(state, refusal)
-    saved(signals, checkpoints)
-    restored = codex.restore(start_state(ask=False, opening=Resume("t1")), checkpoints)
-    assert "FIRST NO" in restored.carried_error
-    assert "SECOND NO" in restored.carried_error
+    assert signals == []
     started: JsonObject = {"id": third.get("id"), "result": {"turn": {"id": "u2"}}}
-    state, _, _ = codex.reduce(state, started)
+    state, signals, _ = codex.reduce(state, started)
+    assert signals == [Written("m3")]
     _, signals, _ = codex.reduce(state, completed("u2"))
-    ended = next(s for s in signals if isinstance(s, TurnEnded))
+    ended = signals[0]
+    assert isinstance(ended, TurnEnded)
     assert "FIRST NO" in ended.error
     assert "SECOND NO" in ended.error
-    saved(signals[: signals.index(ended)], checkpoints)
-    restored = codex.restore(start_state(ask=False, opening=Resume("t1")), checkpoints)
-    assert (restored.carried, restored.carried_error) == ("", "")
+    assert signals[2:] == [Written("m1"), Written("m2")]
 
 
-class PlayedTransport:
-    """Plays Codex's replies in order and records what the session sends."""
+class CodexDouble:
+    """Answers the session as Codex would, refusing every steer as too late."""
 
-    def __init__(self, replies: list[JsonObject]) -> None:
-        """Queue `replies`; a read with none left times out."""
+    def __init__(self) -> None:
+        """Start with nothing to say."""
         self.pid = PID
-        self.sent: list[JsonObject] = []
-        self._replies = list(replies)
+        self.turns = 0
+        self._replies: list[JsonObject] = []
 
     def send(self, message: JsonObject, tag: str) -> bool:
-        """Record the message."""
+        """Queue Codex's answer to a request."""
         del tag
-        self.sent.append(message)
+        ask = message.get("id")
+        match message.get("method"):
+            case "initialize":
+                self._replies.append({"id": ask, "result": {}})
+            case "thread/start":
+                self._replies.append({"id": ask, "result": {"thread": {"id": "t1"}}})
+            case "turn/start":
+                self.turns += 1
+                turn: JsonObject = {"turn": {"id": f"u{self.turns}"}}
+                self._replies.append({"id": ask, "result": turn})
+            case "turn/steer":
+                self._replies.append({"id": ask, "error": {"message": "too late"}})
+            case _:
+                pass
         return True
+
+    def finish(self, said: str) -> None:
+        """Have the running turn reply `said` and complete."""
+        self._replies.append(reply_text(said))
+        self._replies.append(completed(f"u{self.turns}"))
 
     def receive(self, timeout: float) -> JsonObject | None:
         """Return the next reply, or None once there are none."""
@@ -497,42 +486,53 @@ class PlayedTransport:
         """Nothing to close."""
 
 
-def test_a_message_waits_until_every_reported_signal_is_taken(tmp_path: Path) -> None:
-    """A message sent between two signals of one reply waits for the second.
+def test_a_message_sent_as_a_carried_turn_ends_keeps_the_helper_busy(
+    tmp_path: Path,
+) -> None:
+    """The supervisor records a turn's end before it hands over another message.
 
-    The end of a turn reports a cleared record and then the turn's end. A
-    message that started a turn between them would be marked idle by the old
-    turn's end, so Codex gets it only once the caller has taken both.
+    A refused message carries the turn on. A new message that arrives while
+    the carried turn ends must leave the run busy with that message in
+    flight, never idle while Codex works on it.
     """
-    transport = PlayedTransport(
-        [
-            {"id": 1, "result": {}},
-            {"id": 2, "result": {"thread": {"id": "t1"}}},
-            {"id": 3, "result": {"turn": {"id": "u1"}}},
-            completed("u1"),
-        ]
-    )
+    double = CodexDouble()
 
     def start(
         argv: list[str], env: dict[str, str], cwd: Path, folder: Path
-    ) -> PlayedTransport:
+    ) -> CodexDouble:
         del argv, env, cwd, folder
-        return transport
+        return double
 
-    launch = CodexLaunch("codex", tmp_path, tmp_path, {})
-    session = codex.CodexSession(launch, start)
+    config = RunConfig("r1", "codex", "hi", ".")
+    run = Run.create(tmp_path / "r1", config, 0.0)
+    session = codex.CodexSession(CodexLaunch("codex", tmp_path, tmp_path, {}), start)
+    supervisor = Supervisor(run, config, session, None, resume=False)
+    late: list[str] = []
+
+    def drain() -> None:
+        while (signal := session.next_signal(0)) is not None:
+            supervisor.handle(signal)
+            if late and not isinstance(signal, Progress):
+                mailbox.append(run.inbox_path, {"text": late.pop(), "sender": "c"})
+            supervisor.deliver(run.state())
+
     session.open(Prompt("hi"))
-    signal = session.next_signal(0)
-    while not isinstance(signal, TurnEnded):
-        signal = session.next_signal(0)
-    session.deliver("next", "m1")
-    starts = [m for m in transport.sent if m.get("method") == "turn/start"]
-    assert len(starts) == 1
-    rest = session.next_signal(0)
-    assert rest is not None
-    assert session.next_signal(0) is None
-    [_, after] = [m for m in transport.sent if m.get("method") == "turn/start"]
-    assert "next" in json.dumps(after)
+    drain()
+    mailbox.append(run.inbox_path, {"text": "carry on", "sender": "c"})
+    supervisor.deliver(run.state())
+    drain()
+    double.finish("first reply")
+    drain()
+    late.append("one more")
+    double.finish("second reply")
+    drain()
+    state = run.state()
+    assert state.status == "busy"
+    assert "one more" in state.in_flight
+    double.finish("third reply")
+    drain()
+    state = run.state()
+    assert (state.status, state.in_flight) == ("idle", [])
 
 
 def test_messages_reach_codex_one_at_a_time_and_in_order() -> None:
