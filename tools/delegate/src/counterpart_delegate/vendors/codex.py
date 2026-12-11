@@ -1,0 +1,646 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+"""Codex as a vendor session: `codex app-server` over JSON-RPC on stdio.
+
+A run is one Codex thread. A message starts a turn with `turn/start` when the
+helper is idle and joins the running turn with `turn/steer` when it is busy.
+Codex's approval and question requests are JSON-RPC requests, answered with
+JSON-RPC responses.
+
+`reduce` and the functions beside it are pure: each takes the reducer's state
+and returns the new state, the signals, and the messages to send. The session
+owns the process and the pipes.
+"""
+
+import shlex
+import subprocess
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+from counterpart_delegate.jsonv import Json, JsonObject, integer, items, obj, text
+from counterpart_delegate.records.events import Usage
+from counterpart_delegate.vendors.pipe import (
+    ProcessTransport,
+    Pump,
+    Transport,
+    TransportFactory,
+    VendorStartError,
+)
+from counterpart_delegate.vendors.port import (
+    Allow,
+    Answer,
+    Asked,
+    Checkpoint,
+    Decision,
+    Deny,
+    Opening,
+    Progress,
+    Prompt,
+    Resume,
+    Signal,
+    Started,
+    Timeout,
+    TurnEnded,
+    VendorRequest,
+    Written,
+)
+from counterpart_delegate.vendors.wording import APPROVAL_OPTIONS, CHILD_NOTE, NO_ANSWER
+
+TESTED_VERSION = "0.164"
+RPC_TAG = "codex-rpc"
+OPENING_TAG = "opening"
+REFUSAL_TAG = "refusal"
+SANDBOX = "danger-full-access"
+USAGE_KEY = "codex_usage"
+METHOD_NOT_FOUND = -32601
+CLIENT: JsonObject = {"name": "counterpart-delegate", "version": "1"}
+SHELLS = frozenset({"bash", "sh", "zsh"})
+OWN_COMMANDS = frozenset({"ask", "note"})
+OPERATORS = frozenset(";&|<>()")
+WRAPPED = 3
+OWN_WORDS = 2
+COMMAND_APPROVAL = "item/commandExecution/requestApproval"
+FILE_APPROVAL = "item/fileChange/requestApproval"
+PERMISSIONS_APPROVAL = "item/permissions/requestApproval"
+USER_INPUT = "item/tool/requestUserInput"
+ELICITATION = "mcpServer/elicitation/request"
+ASYNC_QUESTION = "asyncQuestion"
+
+type Outgoing = list[tuple[JsonObject, str]]
+
+
+@dataclass(frozen=True, slots=True)
+class Call:
+    """A request we sent and are waiting on.
+
+    A message's `tag` and text travel with its `turn/start` or `turn/steer`,
+    so the reply can report it written, or start a turn with it instead.
+    """
+
+    method: str
+    tag: str = ""
+    said: str = ""
+    turn: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class CodexState:
+    """What the reducer remembers about the thread, its turn and open requests."""
+
+    pid: int
+    cwd: str
+    opening: Opening
+    thread_settings: JsonObject
+    effort: str | None = None
+    ask_approvals: bool = False
+    thread: str = ""
+    turn: str = ""
+    starting: bool = False
+    interrupt_wanted: bool = False
+    failed: bool = False
+    next_id: int = 0
+    calls: dict[int, Call] = field(default_factory=dict)
+    waiting: tuple[tuple[str, str], ...] = ()
+    requests: dict[str, JsonObject] = field(default_factory=dict)
+    said: str = ""
+    error: str = ""
+    mark: Usage = field(default_factory=Usage)
+    used: Usage = field(default_factory=Usage)
+
+
+type Step = tuple[CodexState, list[Signal], Outgoing]
+
+
+def _request(state: CodexState, method: str, params: JsonObject, call: Call) -> Step:
+    request_id = state.next_id + 1
+    message: JsonObject = {
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "method": method,
+        "params": params,
+    }
+    calls = {**state.calls, request_id: call}
+    return replace(state, next_id=request_id, calls=calls), [], [(message, RPC_TAG)]
+
+
+def _then(first: Step, more: Step) -> Step:
+    """Join two steps: `more` was computed from the state `first` returned."""
+    return more[0], first[1] + more[1], first[2] + more[2]
+
+
+def begin(state: CodexState) -> Step:
+    """Open the connection; the thread opens once Codex has initialized."""
+    return _request(state, "initialize", {"clientInfo": CLIENT}, Call("initialize"))
+
+
+def _open_thread(state: CodexState) -> Step:
+    notice: JsonObject = {"jsonrpc": "2.0", "method": "initialized"}
+    match state.opening:
+        case Resume(session):
+            params: JsonObject = {**state.thread_settings, "threadId": session}
+            step = _request(state, "thread/resume", params, Call("thread/resume"))
+        case Prompt():
+            params = dict(state.thread_settings)
+            step = _request(state, "thread/start", params, Call("thread/start"))
+    return step[0], step[1], [(notice, RPC_TAG), *step[2]]
+
+
+def _input(said: str) -> list[Json]:
+    return [{"type": "text", "text": said}]
+
+
+def _start_turn(state: CodexState, said: str, tag: str) -> Step:
+    params: JsonObject = {"threadId": state.thread, "input": _input(said)}
+    if state.effort:
+        params["effort"] = state.effort
+    state = replace(state, starting=True)
+    return _request(state, "turn/start", params, Call("turn/start", tag, said))
+
+
+def deliver(state: CodexState, said: str, tag: str) -> Step:
+    """Hand the helper a message: steer the running turn, or start one.
+
+    Until the thread is open, or while a turn is starting, the message waits.
+    """
+    if not state.thread or state.starting:
+        return replace(state, waiting=(*state.waiting, (said, tag))), [], []
+    if state.turn:
+        params: JsonObject = {
+            "threadId": state.thread,
+            "expectedTurnId": state.turn,
+            "input": _input(said),
+        }
+        call = Call("turn/steer", tag, said, state.turn)
+        return _request(state, "turn/steer", params, call)
+    return _start_turn(state, said, tag)
+
+
+def _flush(state: CodexState) -> Step:
+    """Deliver the messages that waited; each one waits again if it must."""
+    held = state.waiting
+    step: Step = replace(state, waiting=()), [], []
+    for said, tag in held:
+        step = _then(step, deliver(step[0], said, tag))
+    return step
+
+
+def interrupt(state: CodexState) -> Step:
+    """Ask Codex to end the running turn, or the turn that is starting."""
+    if state.turn:
+        params: JsonObject = {"threadId": state.thread, "turnId": state.turn}
+        return _request(state, "turn/interrupt", params, Call("turn/interrupt"))
+    if state.starting:
+        return replace(state, interrupt_wanted=True), [], []
+    return state, [], []
+
+
+def _error_text(message: JsonObject) -> str:
+    error = obj(message.get("error"))
+    return text(error.get("message")) or str(error) or "unknown error"
+
+
+def _on_thread(state: CodexState, message: JsonObject) -> Step:
+    if "error" in message:
+        error = f"codex could not open the thread: {_error_text(message)}"
+        return replace(state, failed=True), [TurnEnded("", Usage(), error)], []
+    thread = text(obj(obj(message.get("result")).get("thread")).get("id")) or ""
+    state = replace(state, thread=thread)
+    step: Step = state, [Started(state.pid, thread)], []
+    if isinstance(state.opening, Prompt):
+        step = _then(step, _start_turn(state, state.opening.text, OPENING_TAG))
+    return _then(step, _flush(step[0]))
+
+
+def _after_start(state: CodexState) -> Step:
+    state = replace(state, starting=False)
+    step: Step = state, [], []
+    if state.interrupt_wanted and state.turn:
+        step = interrupt(replace(state, interrupt_wanted=False))
+    return _then(step, _flush(step[0]))
+
+
+def _on_turn_start(state: CodexState, call: Call, message: JsonObject) -> Step:
+    if "error" in message:
+        error = f"codex refused the message: {_error_text(message)}"
+        state = replace(state, interrupt_wanted=False)
+        refused: list[Signal] = [Written(call.tag), TurnEnded("", Usage(), error)]
+        return _then((state, refused, []), _after_start(state))
+    turn = text(obj(obj(message.get("result")).get("turn")).get("id")) or ""
+    state = replace(state, turn=state.turn or turn)
+    return _then((state, [Written(call.tag)], []), _after_start(state))
+
+
+def _on_steer(state: CodexState, call: Call, message: JsonObject) -> Step:
+    if "error" not in message:
+        return state, [Written(call.tag)], []
+    if state.turn and state.turn == call.turn:
+        return replace(state, waiting=(*state.waiting, (call.said, call.tag))), [], []
+    return deliver(state, call.said, call.tag)
+
+
+def _on_response(state: CodexState, message: JsonObject) -> Step:
+    request_id = integer(message.get("id"))
+    call = state.calls.get(request_id) if request_id is not None else None
+    if call is None or request_id is None:
+        return state, [], []
+    state = replace(
+        state, calls={k: v for k, v in state.calls.items() if k != request_id}
+    )
+    match call.method:
+        case "initialize":
+            return _open_thread(state)
+        case "thread/start" | "thread/resume":
+            return _on_thread(state, message)
+        case "turn/start":
+            return _on_turn_start(state, call, message)
+        case "turn/steer":
+            return _on_steer(state, call, message)
+        case _:
+            return state, [], []
+
+
+def _usage(total: JsonObject) -> Usage:
+    cached = integer(total.get("cachedInputTokens")) or 0
+    return Usage(
+        input=(integer(total.get("inputTokens")) or 0) - cached,
+        output=integer(total.get("outputTokens")) or 0,
+        cache_read=cached,
+        cache_write=integer(total.get("cacheWriteInputTokens")) or 0,
+        thinking=integer(total.get("reasoningOutputTokens")) or 0,
+    )
+
+
+def _minus(after: Usage, before: Usage) -> Usage:
+    return Usage(
+        after.input - before.input,
+        after.output - before.output,
+        after.cache_read - before.cache_read,
+        after.cache_write - before.cache_write,
+        after.thinking - before.thinking,
+    )
+
+
+def baseline(checkpoints: JsonObject) -> Usage:
+    """Return the thread's running usage that a resumed thread starts from.
+
+    A new thread, or one with no recorded usage, starts from zero.
+    """
+    recorded = checkpoints.get(USAGE_KEY)
+    return Usage() if recorded is None else Usage.from_json(recorded)
+
+
+def _on_usage(state: CodexState, params: JsonObject) -> Step:
+    total = _usage(obj(obj(params.get("tokenUsage")).get("total")))
+    used = state.used.plus(_minus(total, state.mark))
+    state = replace(state, mark=total, used=used)
+    return state, [Checkpoint({USAGE_KEY: total.to_json()})], []
+
+
+def _on_turn_completed(state: CodexState, params: JsonObject) -> Step:
+    turn = obj(params.get("turn"))
+    error = ""
+    if text(turn.get("status")) == "failed":
+        reported = text(obj(turn.get("error")).get("message"))
+        error = reported or state.error or "failed"
+    ended = TurnEnded(state.said, state.used, error)
+    state = replace(state, turn="", said="", error="", used=Usage())
+    return _then((state, [ended], []), _flush(state))
+
+
+def _on_async_question(state: CodexState, item: JsonObject) -> Step:
+    """Ask the caller a question Codex put to the user.
+
+    Codex asks with a message marked for later delivery and then waits; the
+    answer goes back to it as input to the running turn.
+    """
+    asked = [obj(q) for q in items(item.get("questions"))]
+    wording = "\n".join(text(q.get("title")) or "" for q in asked)
+    labels = [text(o) or "" for o in items(asked[0].get("options"))]
+    handle = f"{state.pid}:{text(item.get('id')) or ''}"
+    entry: JsonObject = {"method": ASYNC_QUESTION, "params": {"questions": list(asked)}}
+    content: JsonObject = {"method": ASYNC_QUESTION, "item": item}
+    request = VendorRequest("question", wording, labels, content, state.cwd)
+    state = replace(state, requests={**state.requests, handle: entry})
+    return state, [Asked(handle, request)], []
+
+
+def _on_notification(state: CodexState, method: str, params: JsonObject) -> Step:
+    match method:
+        case "turn/started":
+            turn = text(obj(params.get("turn")).get("id")) or ""
+            return replace(state, turn=state.turn or turn), [Progress()], []
+        case "turn/completed":
+            return _on_turn_completed(state, params)
+        case "item/completed":
+            item = obj(params.get("item"))
+            if item.get("type") != "agentMessage":
+                return state, [Progress()], []
+            if item.get("delivery") == "async" and items(item.get("questions")):
+                return _on_async_question(state, item)
+            return replace(state, said=text(item.get("text")) or ""), [Progress()], []
+        case "thread/tokenUsage/updated":
+            return _on_usage(state, params)
+        case "error" if params.get("willRetry") is not True:
+            reported = text(obj(params.get("error")).get("message")) or ""
+            return replace(state, error=reported or state.error), [Progress()], []
+        case _:
+            return state, [Progress()], []
+
+
+def own_command(command: str) -> bool:
+    """Return whether a shell command is one plain `dg ask` or `dg note` call.
+
+    A shell wrapper such as `bash -lc '...'` is looked through. Any shell
+    operator, command substitution or second command makes it not plain.
+    """
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    if (
+        len(words) == WRAPPED
+        and Path(words[0]).name in SHELLS
+        and words[1] in {"-c", "-lc"}
+    ):
+        command = words[2]
+    if "`" in command or "$(" in command:
+        return False
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        words = list(lexer)
+    except ValueError:
+        return False
+    if any(word and set(word) <= OPERATORS for word in words):
+        return False
+    return len(words) >= OWN_WORDS and words[0] == "dg" and words[1] in OWN_COMMANDS
+
+
+def _respond(request_id: Json, result: JsonObject) -> JsonObject:
+    return {"jsonrpc": "2.0", "id": request_id, "result": result}
+
+
+def _shown_command(params: JsonObject) -> str:
+    return text(params.get("command")) or ""
+
+
+def _vendor_request(
+    state: CodexState, method: str, params: JsonObject
+) -> VendorRequest:
+    content: JsonObject = {"method": method, "params": params}
+    cwd = text(params.get("cwd")) or state.cwd
+    options = list(APPROVAL_OPTIONS)
+    match method:
+        case "item/commandExecution/requestApproval":
+            shown = f"shell: {_shown_command(params)}"
+        case "item/fileChange/requestApproval":
+            shown = f"file change: {text(params.get('reason')) or ''}".rstrip()
+        case "item/permissions/requestApproval":
+            reason = text(params.get("reason")) or ""
+            shown = f"extra permissions: {reason}".rstrip()
+        case _:
+            asked = [obj(q) for q in items(params.get("questions"))]
+            wording = "\n".join(text(q.get("question")) or "" for q in asked)
+            first = asked[0] if asked else {}
+            labels = [
+                text(obj(o).get("label")) or "" for o in items(first.get("options"))
+            ]
+            return VendorRequest("question", wording, labels, content, cwd)
+    return VendorRequest("approval", shown, options, content, cwd)
+
+
+def _on_server_request(
+    state: CodexState, request_id: Json, method: str, params: JsonObject
+) -> Step:
+    if method == ELICITATION:
+        return state, [], [(_respond(request_id, {"action": "decline"}), RPC_TAG)]
+    if method == COMMAND_APPROVAL and own_command(_shown_command(params)):
+        return state, [], [(_respond(request_id, {"decision": "accept"}), RPC_TAG)]
+    if method not in {
+        COMMAND_APPROVAL,
+        FILE_APPROVAL,
+        PERMISSIONS_APPROVAL,
+        USER_INPUT,
+    }:
+        error: JsonObject = {
+            "code": METHOD_NOT_FOUND,
+            "message": f"counterpart-delegate does not handle {method}",
+        }
+        refusal: JsonObject = {"jsonrpc": "2.0", "id": request_id, "error": error}
+        return state, [], [(refusal, RPC_TAG)]
+    handle = f"{state.pid}:{request_id}"
+    entry: JsonObject = {"id": request_id, "method": method, "params": params}
+    state = replace(state, requests={**state.requests, handle: entry})
+    return state, [Asked(handle, _vendor_request(state, method, params))], []
+
+
+def reduce(state: CodexState, message: JsonObject) -> Step:
+    """Translate one JSON-RPC message from Codex into signals and replies."""
+    method = text(message.get("method"))
+    if method is None:
+        return _on_response(state, message) if "id" in message else (state, [], [])
+    params = obj(message.get("params"))
+    if "id" in message:
+        return _on_server_request(state, message.get("id"), method, params)
+    return _on_notification(state, method, params)
+
+
+def _answers(params: JsonObject, said: str) -> JsonObject:
+    answers: JsonObject = {}
+    for question in items(params.get("questions")):
+        given: list[Json] = [said]
+        answers[text(obj(question).get("id")) or ""] = {"answers": given}
+    return {"answers": answers}
+
+
+def _decision_result(entry: JsonObject, decision: Decision | Timeout) -> JsonObject:
+    method = entry.get("method")
+    params = obj(entry.get("params"))
+    if method == USER_INPUT:
+        match decision:
+            case Answer(said) | Deny(said):
+                return _answers(params, said)
+            case Allow():
+                return _answers(params, "allow")
+            case Timeout():
+                return _answers(params, NO_ANSWER)
+    allowed = isinstance(decision, Allow)
+    if method == PERMISSIONS_APPROVAL:
+        granted: Json = params.get("permissions") if allowed else {}
+        return {"permissions": granted}
+    return {"decision": "accept" if allowed else "decline"}
+
+
+def _answer_text(params: JsonObject, decision: Decision | Timeout) -> str:
+    match decision:
+        case Answer(said) | Deny(said):
+            given = said
+        case Allow():
+            given = "allow"
+        case Timeout():
+            return NO_ANSWER
+    asked = [text(obj(q).get("title")) or "" for q in items(params.get("questions"))]
+    return f"The user answered your question ({' / '.join(asked)}): {given}"
+
+
+def reply(
+    state: CodexState, handle: str, decision: Decision | Timeout, tag: str
+) -> Step:
+    """Answer one of Codex's requests; Written(tag) follows once Codex has it.
+
+    A JSON-RPC request gets a response. A question Codex asked in a message
+    gets its answer as input to the turn. Codex's refusal carries no reason,
+    so the caller's reason follows it as input. A request not open in this process
+    is reported written at once, since nothing waits for it.
+    """
+    entry = state.requests.get(handle)
+    if entry is None:
+        return state, [Written(tag)], []
+    remaining = {h: r for h, r in state.requests.items() if h != handle}
+    state = replace(state, requests=remaining)
+    params = obj(entry.get("params"))
+    if entry.get("method") == ASYNC_QUESTION:
+        return deliver(state, _answer_text(params, decision), tag)
+    response = _respond(entry.get("id"), _decision_result(entry, decision))
+    step: Step = state, [], [(response, tag)]
+    if isinstance(decision, Deny) and entry.get("method") != USER_INPUT:
+        reason = f"The caller refused that request: {decision.reason}"
+        step = _then(step, deliver(state, reason, REFUSAL_TAG))
+    return step
+
+
+@dataclass(frozen=True, slots=True)
+class CodexLaunch:
+    """How to start Codex for one run."""
+
+    executable: str
+    folder: Path
+    cwd: Path
+    env: dict[str, str]
+    model: str | None = None
+    effort: str | None = None
+    ask_approvals: bool = False
+    checkpoints: JsonObject = field(default_factory=dict)
+
+
+def thread_settings(launch: CodexLaunch) -> JsonObject:
+    """Return the settings a thread opens with.
+
+    The sandbox is the same in both approval modes; only the approval policy
+    follows the run's `--approvals` setting.
+    """
+    settings: JsonObject = {
+        "cwd": str(launch.cwd),
+        "approvalPolicy": "untrusted" if launch.ask_approvals else "never",
+        "sandbox": SANDBOX,
+        "developerInstructions": CHILD_NOTE,
+    }
+    if launch.model:
+        settings["model"] = launch.model
+    return settings
+
+
+def version_warning(executable: str) -> tuple[str | None, str | None]:
+    """Return Codex's version and a warning when it is outside the tested set."""
+    try:
+        done = subprocess.run(
+            [executable, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return None, f"cannot read the version of {executable}"
+    words = done.stdout.strip().split()
+    found = words[-1] if words else None
+    if found is None or not found.startswith(TESTED_VERSION + "."):
+        return found, f"Codex {found} is outside the tested version {TESTED_VERSION}"
+    return found, None
+
+
+class CodexSession:
+    """A Codex thread that implements the vendor port."""
+
+    def __init__(
+        self, launch: CodexLaunch, start: TransportFactory = ProcessTransport
+    ) -> None:
+        """Prepare a session; nothing runs until `open`."""
+        self._launch = launch
+        self._start = start
+        self._transport: Transport | None = None
+        self._pump: Pump | None = None
+        self._state = CodexState(
+            pid=0,
+            cwd=str(launch.cwd),
+            opening=Prompt(""),
+            thread_settings=thread_settings(launch),
+            effort=launch.effort,
+            ask_approvals=launch.ask_approvals,
+            mark=baseline(launch.checkpoints),
+        )
+
+    def _pipe(self) -> Transport:
+        if self._transport is None:
+            msg = "the session is not open"
+            raise VendorStartError(msg)
+        return self._transport
+
+    def _apply(self, step: Step) -> list[Signal]:
+        self._state, signals, outgoing = step
+        pipe = self._pipe()
+        for message, tag in outgoing:
+            pipe.send(message, tag)
+        if self._state.failed:
+            pipe.close()
+        return signals
+
+    def _queue(self, signals: list[Signal]) -> None:
+        if self._pump is not None:
+            for signal in signals:
+                self._pump.add(signal)
+
+    def open(self, opening: Opening) -> None:
+        """Start the app server; the thread and first turn follow its replies."""
+        launch = self._launch
+        argv = [launch.executable, "app-server"]
+        self._transport = self._start(argv, launch.env, launch.cwd, launch.folder)
+        self._pump = Pump(self._transport, self._take)
+        self._state = replace(self._state, pid=self._transport.pid, opening=opening)
+        self._queue(self._apply(begin(self._state)))
+
+    def deliver(self, said: str, tag: str) -> bool:
+        """Hand the helper a message; Written(tag) follows once Codex takes it."""
+        if self._pipe().writes_settled() and self._pipe().exit_code() is not None:
+            return False
+        self._queue(self._apply(deliver(self._state, said, tag)))
+        return True
+
+    def reply(self, handle: str, decision: Decision | Timeout, tag: str) -> bool:
+        """Queue the answer to Codex's request; Written(tag) follows once sent."""
+        self._queue(self._apply(reply(self._state, handle, decision, tag)))
+        return True
+
+    def interrupt(self) -> None:
+        """Ask Codex to end its turn."""
+        self._queue(self._apply(interrupt(self._state)))
+
+    def close(self) -> None:
+        """End Codex and its process tree."""
+        if self._transport is not None:
+            self._transport.close()
+
+    def next_signal(self, timeout: float) -> Signal | None:
+        """Return the next signal from Codex, waiting at most `timeout`.
+
+        The pump reads Codex's output to the end before reporting its exit.
+        """
+        if self._pump is None:
+            msg = "the session is not open"
+            raise VendorStartError(msg)
+        return self._pump.next_signal(timeout)
+
+    def _take(self, received: JsonObject | Written) -> list[Signal]:
+        if isinstance(received, Written):
+            return [] if received.tag == RPC_TAG else [received]
+        return self._apply(reduce(self._state, received))
