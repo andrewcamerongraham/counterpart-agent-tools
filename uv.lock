@@ -245,7 +245,7 @@ source = { editable = "tools/credentials" }
 
 [[package]]
 name = "counterpart-delegate"
-version = "0.0.0"
+version = "0.0.1"
 source = { editable = "tools/delegate" }
 
 [[package]]
