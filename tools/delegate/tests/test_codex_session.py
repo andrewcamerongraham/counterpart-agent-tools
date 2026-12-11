@@ -344,6 +344,24 @@ def test_an_answer_reaches_a_waiting_turn_past_queued_messages() -> None:
     assert signals == [Written("a")]
 
 
+def test_a_refusal_never_leaves_with_the_checkpoint_saving_its_reason() -> None:
+    """While a message is on its way, a refusal still waits for its reason.
+
+    The supervisor stores a step's checkpoint after the step's messages are
+    sent, so a refusal sent in that step could reach Codex with no reason
+    saved for a restart.
+    """
+    state = running(start_state(ask=True, opening=Prompt("hi")))
+    state, _, [(message, _)] = codex.deliver(state, "also this", "m1")
+    state, [asked], _ = codex.reduce(state, approval_request("rm -rf build"))
+    assert isinstance(asked, Asked)
+    state, signals, outgoing = codex.reply(state, asked.handle, Deny("no"), "t")
+    assert signals == [reasons("The caller refused that request: no")]
+    assert [m.get("method") for m, _ in outgoing] == ["turn/steer"]
+    _, signals, _ = codex.reduce(state, {"id": message.get("id"), "result": {}})
+    assert signals == [Written("m1")]
+
+
 def test_messages_reach_codex_one_at_a_time_and_in_order() -> None:
     """A later message waits until Codex has taken every earlier one.
 
