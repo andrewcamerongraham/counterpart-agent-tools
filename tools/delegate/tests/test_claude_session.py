@@ -8,15 +8,14 @@ from pathlib import Path
 import pytest
 from counterpart_delegate.jsonv import JsonObject, obj
 from counterpart_delegate.records.events import Usage
-from counterpart_delegate.vendors import claude
+from counterpart_delegate.vendors import pipe
 from counterpart_delegate.vendors.claude import (
     ClaudeLaunch,
     ClaudeSession,
     ClaudeState,
-    EndOfOutput,
-    Transport,
     reduce,
 )
+from counterpart_delegate.vendors.pipe import EndOfOutput, Transport
 from counterpart_delegate.vendors.port import (
     Allow,
     Answer,
@@ -258,8 +257,8 @@ def test_output_held_open_ends_children_then_reports_it_cut(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Output held open after exit ends the children, then Exited says it was cut."""
-    monkeypatch.setattr(claude, "EXIT_GRACE", 0.0)
-    monkeypatch.setattr(claude, "OUTPUT_LIMIT", 0.05)
+    monkeypatch.setattr(pipe, "EXIT_GRACE", 0.0)
+    monkeypatch.setattr(pipe, "OUTPUT_LIMIT", 0.05)
     transport = ScriptedTransport([], exit_code=0)
     found = signals_until_exit(scripted(transport, tmp_path))
     assert found == [Exited(0, output_complete=False)]
