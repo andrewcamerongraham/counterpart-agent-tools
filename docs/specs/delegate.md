@@ -55,7 +55,7 @@ resumes the vendor session; a turn the crash cut off is not resumed.
 | File | Content |
 | --- | --- |
 | `config.json` | The start request: vendor, model, effort, preset, cwd, prompt, parent, depth, notify, labels, approvals, approval timeout. Written once. |
-| `state.json` | Live state: status, supervisor and vendor pids, session id, vendor version, busy, pending requests, preapproved commands, delivered inbox sequence, messages of the turn in flight, usage totals. |
+| `state.json` | Live state: status, supervisor and vendor pids, session id, vendor version, busy, pending requests, preapproved actions, recalled replies, owed messages and unwritten events, delivered inbox sequence, sequences being delivered, messages of the turn in flight, usage totals. |
 | `inbox.jsonl` | Messages to the helper, with sequence numbers. `send` appends here. |
 | `events.jsonl` | Events from the helper, with sequence numbers. |
 | `cursor.<caller>` | The last event sequence a caller has consumed. The caller name is `$DG_CALLER`, default `caller`. A parent run reads its child's events from its own inbox, not through a cursor. |
@@ -98,7 +98,7 @@ is not finished, they start a new supervisor that resumes the session.
 | `turn_done` | `text`, `usage`, `usage_total`, `error` | The helper ended a turn. A non-empty `error` is the vendor's own failure report, never taken from the answer text. When Codex refuses a message sent into a running turn, the message starts the next turn, and the caller gets one `turn_done` for both turns, with both replies. |
 | `question` | `qid`, `text`, `options`, optional `replaces` | The helper asks the caller. |
 | `approval` | `qid`, `text`, `options`, `detail`, optional `replaces` | The vendor asks permission for a tool call (with `--approvals ask`). |
-| `request_cancelled` | `qid`, `request` | A restart voided this request. It is asked again under a new id. |
+| `request_cancelled` | `qid`, `request` | A restart voided this request, or the caller gave no answer in time. After a restart it is asked again under a new id. |
 | `interrupted` | `text` | A crash cut off a turn; it was resumed with a check-before-repeating note. |
 | `resumed` | | The supervisor restarted and resumed the vendor session. |
 | `stalled` | `silent_seconds`, `text` | The helper is busy, but the vendor wrote nothing for `idle_notice_seconds`. A notice only: a long tool call can also be silent (Codex sometimes reports a running command every 5 s, so it is not silent). Emitted once per silent period. |
@@ -134,22 +134,73 @@ ancestors.
 ## Crash recovery
 
 1. The supervisor dies. The vendor child runs in its own process group and may outlive it.
-2. The next `wait`, `send` or `status` starts a new supervisor with `--resume`. It first kills
-   the old vendor process group (by the stored pid, after checking that pid still runs a
-   vendor executable).
-3. The supervisor resumes the vendor session by its stored id.
-4. Each request that was pending is emitted as `request_cancelled`, then asked again as a new
-   event whose `replaces` names the old id. The helper is told the caller's answer. An
-   approved command is remembered as *preapproved* (exact text, used once), so the helper's
-   re-run of it is not asked again.
-5. If a turn was in progress, an `interrupted` event is emitted and the helper is told that a
+2. The next `wait`, `send` or `status` starts a new supervisor with `--resume`. Only one caller
+   does so: it holds `heal.lock` and checks again under it. The new supervisor records
+   itself as the run's supervisor, then kills the old vendor process group (by the stored
+   pid, after checking that pid still runs a vendor executable), and only then reads the
+   pending requests. So a helper's `dg ask` that registers a question as it dies is still
+   handled below.
+3. The supervisor resumes the vendor session by its stored id. A run whose vendor never
+   reported a session starts again from its first prompt instead.
+4. Each request that was pending is emitted as `request_cancelled`. A vendor request is then
+   asked again as a new event whose `replaces` names the old id. Answering the old id exits 5.
+   Nobody waits for the new request's answer, so the helper is told the answer as a message,
+   or, if the request times out, that no answer came and it must go on without it.
+   A helper's own question is not asked again: the `dg ask` that waited for it died with the
+   vendor, and the helper asks again after the interrupted note if it still needs to. A request the caller
+   answered before the crash, whose answer did not reach the vendor, is not asked again: the
+   helper is told that answer.
+   If the vendor asks for the same action itself before the caller answers the request asked
+   again, that request is withdrawn with `request_cancelled`, so one answer cannot run the
+   action twice. If the caller answered it first, the answer goes to the vendor's own
+   request: an allow is kept in `preapproved` (step 5), and any other reply is kept in
+   `recalled` by the action's identity. The withdrawal and the use of a kept answer happen in
+   one change under the state lock, so the caller cannot answer in between. The same change
+   registers the vendor's own request as pending when no kept answer settles it, so a crash
+   right after the withdrawal still leaves the request to ask again. A kept answer that a
+   crash cuts off before the vendor takes it is kept again, an allow in `preapproved` and any
+   other reply in `recalled`. A Codex question's identity is its questions, not the id of
+   the message that carried them.
+5. An approved action is kept in `preapproved`, so the helper's re-run of it is not asked
+   again. Its identity is the vendor's request content (without the ids the vendor gives each
+   call) and its working folder. The shown text counts only for a request with no content,
+   because a vendor makes it from the content and may order its keys differently. The
+   supervisor consumes it under the state lock, once: a second re-run, another command or
+   another folder is asked as usual. A request whose content does not say what it changes is
+   never reused: Codex's file-change request names no files and no patch, so its re-run is
+   always asked again, and the note that tells the helper of its allow says so. OpenCode is
+   the same for every permission but a shell command or a read (`shell`, `read`, `glob`,
+   `grep`, `list`): an edit names its files, not the change. Consuming it turns it into an answer in the same change,
+   with no event, since the caller has nothing to do. The answer reaches the vendor like any
+   other, so a crash before the vendor takes it keeps the preapproval for the next restart.
+   Known limit: Claude's Bash input carries a description the model writes. A re-run whose
+   description differs is a different action and is asked again.
+6. If a turn was in progress, an `interrupted` event is emitted and the helper is told that a
    tool call may or may not have completed and to check before repeating any action that
    changes something.
-6. A vendor may not have saved a message it accepted just before the crash. Codex loses the
+7. A vendor may not have saved a message it accepted just before the crash. Codex loses the
    first prompt of a new thread this way: the resumed thread is empty. So the supervisor keeps
-   every message of the current turn in `state.in_flight` (the first prompt included) and
-   clears it at `turn_done`. The resume note quotes those messages and tells the helper to act
-   on them only if its history does not already hold them.
+   every message of the current turn in `state.in_flight` (the first prompt included). It
+   clears it at `turn_done`. A message handed over while a turn ran may have joined that
+   turn (Codex and OpenCode add it to the running turn) or may start the next one (when
+   the turn had already ended at the vendor). So `turn_done` moves such messages to
+   `state.after_turn`, which a crash quotes too. Each later `turn_done` lets go of the
+   oldest message there only, since Claude runs one turn for each queued message. A message
+   handed over while `after_turn` is not empty is kept the same way. These messages are kept by
+   inbox sequence, and the note quotes them in sequence order, each once, so two messages
+   with the same text are both quoted. The interrupted note quotes those messages and tells the helper
+   to act on them only if its history does not already hold them. The note also quotes each
+   message the crash caught between delivery and its write report, so every such message is
+   counted as delivered and is never sent again unqualified. The state keeps the sequences
+   being delivered and those the vendor took out of order, so the delivered count passes only
+   messages the vendor took.
+8. Each event a change of the run record reports, and each message a restart or an answer
+   owes the helper, is saved in the state (`unsent`, `owed`) with the change, then written
+   to `events.jsonl` or the inbox under its own id (`eid` on an event, `note` on a message).
+   After a crash between the two, the next change writes only those the file lacks. A
+   `wait` or `status` also writes them first, so a run that ended just before its
+   last event was written is still seen to end. So none
+   is lost, none is written twice, and none is written for a change that was not saved.
 
 ## Nested helpers and background jobs
 

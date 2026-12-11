@@ -19,6 +19,7 @@ from pathlib import Path
 
 from counterpart_delegate.jsonv import Json, JsonObject, integer, items, obj, text
 from counterpart_delegate.records.events import Usage
+from counterpart_delegate.records.restart import refusal
 from counterpart_delegate.vendors import tally
 from counterpart_delegate.vendors.pipe import (
     ProcessTransport,
@@ -49,7 +50,6 @@ from counterpart_delegate.vendors.wording import (
     APPROVAL_OPTIONS,
     CHILD_NOTE,
     NO_ANSWER,
-    refusal,
 )
 
 TESTED_VERSION = "0.164"
@@ -502,7 +502,7 @@ def _on_async_question(state: CodexState, item: JsonObject) -> Step:
     labels = [text(o) or "" for o in items(asked[0].get("options"))]
     handle = f"{state.pid}:{text(item.get('id')) or ''}"
     entry: JsonObject = {"method": ASYNC_QUESTION, "params": {"questions": list(asked)}}
-    content: JsonObject = {"method": ASYNC_QUESTION, "item": item}
+    content: JsonObject = {"method": ASYNC_QUESTION, "questions": list(asked)}
     request = VendorRequest("question", wording, labels, content, state.cwd)
     state = replace(state, requests={**state.requests, handle: entry})
     return state, [Asked(handle, request)], []
@@ -569,6 +569,9 @@ def _vendor_request(
             shown = f"shell: {_shown_command(params)}"
         case "item/fileChange/requestApproval":
             shown = f"file change: {text(params.get('reason')) or ''}".rstrip()
+            return VendorRequest(
+                "approval", shown, options, content, cwd, reusable=False
+            )
         case "item/permissions/requestApproval":
             reason = text(params.get("reason")) or ""
             shown = f"extra permissions: {reason}".rstrip()

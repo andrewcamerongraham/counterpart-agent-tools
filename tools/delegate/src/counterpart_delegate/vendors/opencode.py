@@ -25,6 +25,7 @@ from pathlib import Path
 
 from counterpart_delegate.jsonv import Json, JsonObject, integer, items, obj, text
 from counterpart_delegate.records.events import Usage
+from counterpart_delegate.records.restart import refusal
 from counterpart_delegate.vendors import tally
 from counterpart_delegate.vendors.opencode_server import (
     START_LIMIT,
@@ -59,7 +60,6 @@ from counterpart_delegate.vendors.wording import (
     APPROVAL_OPTIONS,
     CHILD_NOTE,
     NO_ANSWER,
-    refusal,
 )
 
 TESTED_VERSION = "2.5"
@@ -603,13 +603,27 @@ def _close(state: OpenCodeState, said: str = "") -> Step:
     return after, [TurnEnded(said, state.used, error), cleared, *written], []
 
 
+REUSABLE_ACTIONS = frozenset({"shell", "read", "glob", "grep", "list"})
+"""Permissions whose resources say all the action does: a command, or a read.
+
+An edit names only its files, not the change, so it is never reused.
+"""
+
+
 def _on_permission(state: OpenCodeState, data: JsonObject) -> Step:
     handle = text(data.get("id")) or ""
     action = text(data.get("action")) or ""
     resources = " ".join(text(r) or "" for r in items(data.get("resources")))
     shown = _join(action, resources, ": ")
     entry: JsonObject = {"kind": "permission", "session": data.get("sessionID")}
-    request = VendorRequest("approval", shown, list(APPROVAL_OPTIONS), data, state.cwd)
+    request = VendorRequest(
+        "approval",
+        shown,
+        list(APPROVAL_OPTIONS),
+        data,
+        state.cwd,
+        reusable=action in REUSABLE_ACTIONS,
+    )
     state = replace(state, requests={**state.requests, handle: entry})
     return state, [Asked(handle, request)], []
 
