@@ -269,9 +269,14 @@ def test_a_refusal_follows_its_reason() -> None:
     assert signals == []
     assert outgoing == [(decline, "t")]
     busy: JsonObject = {"id": steer.get("id"), "error": {"message": "busy"}}
-    _, signals, outgoing = codex.reduce(held, busy)
+    waiting, signals, outgoing = codex.reduce(held, busy)
     assert signals == []
-    assert outgoing == [(decline, "t")]
+    assert outgoing == [(decline, codex.RPC_TAG)]
+    waiting, _, [(again, _)] = codex.reduce(waiting, completed("u1"))
+    assert "no" in json.dumps(again)
+    started: JsonObject = {"id": again.get("id"), "result": {"turn": {"id": "u2"}}}
+    _, signals, _ = codex.reduce(waiting, started)
+    assert signals == [Written("t")]
     fresh = running(start_state(ask=True, opening=Prompt("hi")))
     _, signals, outgoing = codex.reply(fresh, "1:9", Deny("too late"), "old")
     assert signals == []
@@ -321,6 +326,10 @@ def test_a_refused_start_steers_a_running_turn_or_reports_the_refusal() -> None:
         "`printf /bin`/bash -lc 'dg note ok'",
         "/tmp/bash -lc 'dg note ok'",
         "/bin/bash -lc 'dg note <(rm -rf /)'",
+        "dg note ${x:=$'\\x60printf EXPANDED\\x60'} ${x@P}",
+        "/bin/bash -lc \"dg note ${x:=$'\\x60printf EXPANDED\\x60'} ${x@P}\"",
+        "dg note $HOME",
+        "dg note a\\;b",
     ],
 )
 def test_a_chained_dg_call_still_asks_the_caller(command: str) -> None:
