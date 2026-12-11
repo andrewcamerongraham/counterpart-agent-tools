@@ -15,7 +15,7 @@ import pytest
 from counterpart_delegate.jsonv import JsonObject, items, obj, text
 from counterpart_delegate.records import mailbox
 from counterpart_delegate.records.events import Usage
-from counterpart_delegate.records.run import Run, RunConfig
+from counterpart_delegate.records.run import PendingRequest, Run, RunConfig
 from counterpart_delegate.supervisor import Supervisor
 from counterpart_delegate.vendors import codex
 from counterpart_delegate.vendors.codex import CodexLaunch, CodexState, Step
@@ -706,6 +706,8 @@ def test_a_saved_refusal_reason_starts_no_turn_until_the_caller_sends(
 
     config = RunConfig("r1", "codex", "hi", ".")
     run = Run.create(tmp_path / "r1", config, 0.0)
+    run.vendor_started(PID, "t1", None, resume=False)
+    run.turn_ended("", Usage(), "")
     run.supervisor_started(PID, resume=True)
     saved_reason: JsonObject = {codex.REASONS_KEY: ["The caller refused: no"]}
     launch = CodexLaunch("codex", tmp_path, tmp_path, {}, checkpoints=saved_reason)
@@ -726,3 +728,40 @@ def test_a_saved_refusal_reason_starts_no_turn_until_the_caller_sends(
     assert double.turns == 1
     assert "The caller refused: no" in double.inputs[0]
     assert run.state().status == "busy"
+
+
+def test_a_file_change_approval_is_marked_not_reusable() -> None:
+    """Codex names no files in a file-change request, so it cannot be matched."""
+    state = running(start_state(ask=True, opening=Prompt("hi")))
+    request: JsonObject = {
+        "id": 9,
+        "method": codex.FILE_APPROVAL,
+        "params": {"itemId": "i1", "reason": "edit", "turnId": "u1"},
+    }
+    _, signals, _ = codex.reduce(state, request)
+    [asked] = signals
+    assert isinstance(asked, Asked)
+    assert asked.request.reusable is False
+
+
+def test_the_same_question_asked_twice_has_one_identity() -> None:
+    """Codex gives each question message its own id; the question is the same."""
+    state = running(start_state(ask=True, opening=Prompt("hi")))
+    identities: list[str] = []
+    for item_id in ("q1", "q2"):
+        asked_event = async_question("Which colour?")
+        obj(obj(asked_event["params"])["item"])["id"] = item_id
+        state, [question], _ = codex.reduce(state, asked_event)
+        assert isinstance(question, Asked)
+        request = question.request
+        identities.append(
+            PendingRequest(
+                qid=item_id,
+                kind=request.kind,
+                origin="vendor",
+                text=request.text,
+                content=dict(request.content),
+                cwd=request.cwd,
+            ).action()
+        )
+    assert identities[0] == identities[1]

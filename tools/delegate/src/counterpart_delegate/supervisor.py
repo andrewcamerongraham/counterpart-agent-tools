@@ -18,6 +18,7 @@ from pathlib import Path
 
 from counterpart_delegate import background, nested, proctree
 from counterpart_delegate.records import events, mailbox
+from counterpart_delegate.records.restart import allows
 from counterpart_delegate.records.run import PendingRequest, Run, RunConfig, RunState
 from counterpart_delegate.settings import (
     ConfigError,
@@ -49,6 +50,7 @@ from counterpart_delegate.vendors.port import (
     Started,
     Timeout,
     TurnEnded,
+    VendorRequest,
     VendorSession,
     Written,
 )
@@ -59,7 +61,6 @@ OUTPUT_CUT = (
     "so the run's last output may be missing"
 )
 REFUSED = "The caller refused this."
-ALLOW_WORDS = frozenset({"allow", "always", "yes", "y", "ok"})
 
 
 def shim(folder: Path) -> Path:
@@ -185,7 +186,7 @@ def decision(request: PendingRequest, reply: str) -> Decision:
     if request.kind == "question":
         return Answer(reply)
     first, _, rest = reply.strip().partition(" ")
-    if first.lower() in ALLOW_WORDS:
+    if allows(reply):
         return Allow()
     if first.lower() == "deny":
         return Deny(rest.strip() or REFUSED)
@@ -275,18 +276,7 @@ class Supervisor:
             case TurnEnded(said, usage, error):
                 self.run.turn_ended(said, usage, error)
             case Asked(handle, request):
-                pending = PendingRequest(
-                    qid=uuid.uuid4().hex[:12],
-                    kind=request.kind,
-                    origin="vendor",
-                    text=request.text,
-                    options=list(request.options),
-                    handle=handle,
-                    content=dict(request.content),
-                    cwd=request.cwd,
-                    asked_at=time.time(),
-                )
-                self.run.ask(pending)
+                self.asked(handle, request)
             case Checkpoint(data):
                 self.run.checkpoint(data)
             case Written(tag):
@@ -303,6 +293,27 @@ class Supervisor:
                     self.run.finish("exited", events.Exited(code))
                 return True
         return False
+
+    def asked(self, handle: str, request: VendorRequest) -> None:
+        """Let a preapproved action run once, else ask the caller.
+
+        A request asked again after a restart is withdrawn when the vendor asks
+        for the same action itself, so one answer cannot run the action twice,
+        and an answer the caller already gave it goes to the vendor.
+        """
+        pending = PendingRequest(
+            qid=uuid.uuid4().hex[:12],
+            kind=request.kind,
+            origin="vendor",
+            text=request.text,
+            options=list(request.options),
+            handle=handle,
+            content=dict(request.content),
+            cwd=request.cwd,
+            asked_at=time.time(),
+            reusable=request.reusable,
+        )
+        self.run.vendor_asked(pending)
 
     def written(self, tag: str) -> None:
         """Record that the vendor's input took a queued message or answer.
@@ -321,6 +332,7 @@ class Supervisor:
     def deliver(self, state: RunState) -> None:
         """Queue for the vendor every inbox message not yet delivered or queued."""
         queued = {w.seq for w in self.writes.values() if isinstance(w, InboxWrite)}
+        queued |= set(state.acked)
         for message in mailbox.read_after(self.run.inbox_path, state.delivered):
             seq = message.get("seq")
             said = message.get("text")
@@ -349,8 +361,8 @@ class Supervisor:
         limit = time.time() - self.config.approval_timeout
         for qid, request in state.pending.items():
             late = request.origin == "vendor" and request.asked_at < limit
-            if late and self.run.withdraw(qid):
-                self.session.reply(request.handle or "", Timeout(), uuid.uuid4().hex)
+            if late and self.run.expire(qid) and request.handle is not None:
+                self.session.reply(request.handle, Timeout(), uuid.uuid4().hex)
 
     def loop(self) -> None:
         """Run until the vendor exits or a caller stops the run."""
@@ -381,13 +393,14 @@ def supervise(folder: Path, *, resume: bool) -> int:
     """Start or resume the vendor session of a run and drive it to its end."""
     run = Run(folder)
     config = run.config()
-    state = run.supervisor_started(os.getpid(), resume=resume)
-    if state.finished:
-        return 0
+    run.claim(os.getpid())
     try:
         settings = load_settings()
         if resume:
-            end_stale_vendor(state, executable(settings, config.vendor))
+            end_stale_vendor(run.state(), executable(settings, config.vendor))
+        state = run.supervisor_started(os.getpid(), resume=resume)
+        if state.finished:
+            return 0
         session, version, warning = open_session(run, config, settings)
         if warning is not None:
             run.emit(events.RunWarning(warning))
