@@ -19,6 +19,7 @@ from pathlib import Path
 
 from counterpart_delegate.jsonv import Json, JsonObject, integer, items, obj, text
 from counterpart_delegate.records.events import Usage
+from counterpart_delegate.vendors import tally
 from counterpart_delegate.vendors.pipe import (
     ProcessTransport,
     Pump,
@@ -44,7 +45,12 @@ from counterpart_delegate.vendors.port import (
     VendorRequest,
     Written,
 )
-from counterpart_delegate.vendors.wording import APPROVAL_OPTIONS, CHILD_NOTE, NO_ANSWER
+from counterpart_delegate.vendors.wording import (
+    APPROVAL_OPTIONS,
+    CHILD_NOTE,
+    NO_ANSWER,
+    refusal,
+)
 
 TESTED_VERSION = "0.164"
 RPC_TAG = "codex-rpc"
@@ -382,11 +388,6 @@ def _minus(after: Usage, before: Usage) -> Usage:
     )
 
 
-def _recorded(checkpoints: JsonObject, key: str) -> Usage:
-    recorded = checkpoints.get(key)
-    return Usage() if recorded is None else Usage.from_json(recorded)
-
-
 def saved_reasons(checkpoints: JsonObject) -> dict[str, str]:
     """Return the refusal reasons Codex had not taken before a restart."""
     found = (text(entry) for entry in items(checkpoints.get(REASONS_KEY)))
@@ -423,10 +424,8 @@ def baseline(checkpoints: JsonObject, accounted: Usage) -> tuple[Usage, Usage]:
     different total means the turn end that reported it was recorded before a
     restart. A new thread, or one with no recorded usage, starts from zero.
     """
-    mark = _recorded(checkpoints, USAGE_KEY)
-    if _recorded(checkpoints, ACCOUNTED_KEY) != accounted:
-        return mark, Usage()
-    return mark, _recorded(checkpoints, UNREPORTED_KEY)
+    mark = tally.recorded(checkpoints, USAGE_KEY)
+    return mark, tally.carried(checkpoints, UNREPORTED_KEY, ACCOUNTED_KEY, accounted)
 
 
 def _on_usage(state: CodexState, params: JsonObject) -> Step:
@@ -478,9 +477,7 @@ def _close_turn(state: CodexState, said: str, error: str) -> Step:
         after = replace(after, carried=said, carried_error=error)
         return after, signals, outgoing
     accounted = state.accounted.plus(state.used)
-    cleared = Checkpoint(
-        {UNREPORTED_KEY: Usage().to_json(), ACCOUNTED_KEY: accounted.to_json()}
-    )
+    cleared = tally.saving(UNREPORTED_KEY, ACCOUNTED_KEY, Usage(), accounted)
     ended = TurnEnded(said, state.used, error)
     written = [Written(tag) for tag in state.carried_written]
     after = replace(
@@ -690,10 +687,6 @@ def _answer_text(params: JsonObject, decision: Decision | Timeout) -> str:
     return f"The user answered your question ({' / '.join(asked)}): {given}"
 
 
-def _refusal(decision: Deny) -> str:
-    return f"The caller refused that request: {decision.reason}"
-
-
 def reply(
     state: CodexState, handle: str, decision: Decision | Timeout, tag: str
 ) -> Step:
@@ -717,7 +710,7 @@ def reply(
     entry = state.requests.get(handle)
     if entry is None:
         if isinstance(decision, Deny):
-            return _reason(state, _refusal(decision), tag)
+            return _reason(state, refusal(decision.reason), tag)
         return state, [Written(tag)], []
     remaining = {h: r for h, r in state.requests.items() if h != handle}
     state = replace(state, requests=remaining)
@@ -728,7 +721,7 @@ def reply(
     if isinstance(decision, Deny) and entry.get("method") != USER_INPUT:
         hold = f"{HELD_PREFIX}{handle}"
         state = replace(state, held={**state.held, hold: (response, tag)})
-        return _reason(state, _refusal(decision), hold)
+        return _reason(state, refusal(decision.reason), hold)
     return state, [], [(response, tag)]
 
 
