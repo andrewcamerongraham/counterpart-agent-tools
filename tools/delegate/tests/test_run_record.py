@@ -120,3 +120,15 @@ def test_state_transitions_are_atomic(tmp_path: Path) -> None:
     _concurrent_answers_have_one_winner(env, Path(env["DG_ROOT"]))
     _lost_ask_is_pending_then_published(env)
     _concurrent_appends_get_consecutive_seqs(tmp_path)
+
+
+def test_a_resume_cancels_open_requests(tmp_path: Path) -> None:
+    """A resumed supervisor voids the old vendor's requests and cut-off turn."""
+    run = Run.create(tmp_path / "r1", RunConfig("r1", "claude", "hi", "."), 0.0)
+    run.ask(PendingRequest(qid="q1", kind="approval", origin="vendor", text="ls"))
+    state = run.supervisor_started(1, resume=True)
+    assert state.pending == {}
+    assert state.in_flight == []
+    assert state.restarts == 1
+    kinds = [(r["kind"], r.get("qid")) for r in read_after(run.events_path, 0)]
+    assert kinds[-1] == ("request_cancelled", "q1")

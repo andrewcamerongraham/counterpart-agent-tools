@@ -318,16 +318,30 @@ class Run:
             return result
 
     def supervisor_started(self, pid: int, *, resume: bool) -> RunState:
-        """Record a new supervisor; a resume counts as one more restart."""
+        """Record a new supervisor; a resume counts as one more restart.
+
+        A resume follows the end of the old vendor process, so its open
+        requests and its cut-off turn are void: each request is cancelled.
+        """
 
         def change(s: RunState) -> tuple[RunState, list[Event], RunState]:
+            if not resume or s.finished:
+                new = replace(s, supervisor_pid=pid, launching_at=None)
+                return new, [], new
             new = replace(
                 s,
                 supervisor_pid=pid,
                 launching_at=None,
-                restarts=s.restarts + 1 if resume else s.restarts,
+                restarts=s.restarts + 1,
+                pending={},
+                answers={},
+                in_flight=[],
+                delivering=None,
             )
-            return new, [], new
+            voided: list[Event] = [
+                events.RequestCancelled(r.qid, r.text) for r in s.pending.values()
+            ]
+            return new, voided, new
 
         return self._change(change)
 
@@ -338,13 +352,10 @@ class Run:
     def vendor_started(
         self, pid: int, session_id: str, version: str | None, *, resume: bool
     ) -> None:
-        """Record the vendor's process and session; a resume is reported.
-
-        A resumed session starts idle: the turn a crash cut off is not resumed.
-        """
+        """Record the vendor's process and session; a resume is reported."""
 
         def change(s: RunState) -> tuple[RunState, list[Event], None]:
-            status: Status = "busy" if s.in_flight and not resume else "idle"
+            status: Status = "busy" if s.in_flight else "idle"
             new = replace(
                 s,
                 vendor_pid=pid,
