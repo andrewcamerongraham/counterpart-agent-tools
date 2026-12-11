@@ -75,6 +75,9 @@ class RunConfig:
     idle_notice_seconds: float = 300.0
     caller: str = "caller"
     created: float = 0.0
+    parent: str | None = None
+    depth: int = 0
+    notify: bool = True
 
     def to_json(self) -> JsonObject:
         """Return the stored form."""
@@ -92,8 +95,9 @@ class RunConfig:
             "idle_notice_seconds": self.idle_notice_seconds,
             "caller": self.caller,
             "created": self.created,
-            "parent": None,
-            "depth": 0,
+            "parent": self.parent,
+            "depth": self.depth,
+            "notify": self.notify,
         }
 
     @staticmethod
@@ -113,6 +117,9 @@ class RunConfig:
             idle_notice_seconds=_float_or(raw.get("idle_notice_seconds"), 300.0),
             caller=text(raw.get("caller")) or "caller",
             created=number(raw.get("created")) or 0.0,
+            parent=text(raw.get("parent")),
+            depth=integer(raw.get("depth")) or 0,
+            notify=raw.get("notify") is not False,
         )
 
 
