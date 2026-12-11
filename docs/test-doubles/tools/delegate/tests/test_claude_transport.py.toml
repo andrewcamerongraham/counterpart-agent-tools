@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/delegate/tests/test_claude_transport.py"
+
+[[substitution]]
+replaced = "The real claude executable"
+by = "A short Python program that never reads its input, or that closes its output and keeps running"
+real = "ProcessTransport and ClaudeSession run for real: the child process, its pipes, the reader and writer threads and the process-tree cleanup"
+reason = "The claim is about stuck processes, which real Claude does not produce on demand; offline proof needs no subscription or network"

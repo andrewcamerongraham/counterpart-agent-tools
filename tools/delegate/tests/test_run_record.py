@@ -126,9 +126,12 @@ def test_a_resume_cancels_open_requests(tmp_path: Path) -> None:
     """A resumed supervisor voids the old vendor's requests and cut-off turn."""
     run = Run.create(tmp_path / "r1", RunConfig("r1", "claude", "hi", "."), 0.0)
     run.ask(PendingRequest(qid="q1", kind="approval", origin="vendor", text="ls"))
+    run.ask(PendingRequest(qid="q2", kind="approval", origin="vendor", text="pwd"))
+    run.answer("q2", "allow")
     state = run.supervisor_started(1, resume=True)
     assert state.pending == {}
+    assert state.answers == {}
     assert state.in_flight == []
     assert state.restarts == 1
     kinds = [(r["kind"], r.get("qid")) for r in read_after(run.events_path, 0)]
-    assert kinds[-1] == ("request_cancelled", "q1")
+    assert kinds[-2:] == [("request_cancelled", "q1"), ("request_cancelled", "q2")]

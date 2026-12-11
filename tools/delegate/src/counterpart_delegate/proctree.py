@@ -63,11 +63,34 @@ def _signal_all(pids: list[int], sig: signal.Signals) -> None:
             continue
 
 
+def _group(root: int) -> list[int]:
+    """Return the living processes in the group `root` leads, root or not."""
+    members: list[int] = []
+    for entry in PROC.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / "stat").read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if int(stat.rsplit(")", 1)[-1].split()[2]) == root:
+            members.append(int(entry.name))
+    return [pid for pid in members if alive(pid)]
+
+
+def _remaining(root: int) -> list[int]:
+    return sorted({*tree(root), *_group(root)})
+
+
 def end_tree(root: int, grace: float = 3.0) -> None:
-    """Send SIGTERM to a process tree, then SIGKILL to what is left after `grace`."""
-    pids = tree(root)
+    """Send SIGTERM to a process tree, then SIGKILL to what is left after `grace`.
+
+    The tree includes the process group `root` leads: a vendor starts in its own
+    session, so its children stay in that group after the vendor itself exits.
+    """
+    pids = _remaining(root)
     _signal_all(pids, signal.SIGTERM)
     deadline = time.monotonic() + grace
-    while time.monotonic() < deadline and any(alive(p) for p in pids):
+    while time.monotonic() < deadline and _remaining(root):
         time.sleep(0.05)
-    _signal_all([*pids, *[p for p in tree(root) if p not in pids]], signal.SIGKILL)
+    _signal_all(_remaining(root), signal.SIGKILL)
