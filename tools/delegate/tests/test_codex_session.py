@@ -250,30 +250,28 @@ def test_reply_answers_the_vendors_request(
     assert more == []
 
 
-def test_a_refusal_is_written_only_once_codex_has_its_reason() -> None:
-    """A refusal declines the request, then counts once the reason reaches Codex.
+def test_a_refusal_follows_its_reason() -> None:
+    """The reason reaches Codex first; the refusal goes once Codex has it.
 
-    A reason refused at turn end goes again as a new turn. A refusal for a
-    request from before a restart still sends its reason.
+    A steer refused while the turn still runs releases the refusal at once,
+    since the turn waits for it. A refusal for a request from before a
+    restart still sends its reason.
     """
     state = running(start_state(ask=True, opening=Prompt("hi")))
     state, [asked], _ = codex.reduce(state, approval_request("rm -rf build"))
     assert isinstance(asked, Asked)
-    state, signals, outgoing = codex.reply(state, asked.handle, Deny("not that"), "t")
+    decline: JsonObject = {"jsonrpc": "2.0", "id": 9, "result": {"decision": "decline"}}
+    held, signals, [(steer, _)] = codex.reply(state, asked.handle, Deny("no"), "t")
     assert signals == []
-    [(decline, decline_tag), (steer, _)] = outgoing
-    assert decline == {"jsonrpc": "2.0", "id": 9, "result": {"decision": "decline"}}
-    assert decline_tag == codex.RPC_TAG
     assert steer.get("method") == "turn/steer"
-    assert "not that" in json.dumps(steer)
-    state, _, _ = codex.reduce(state, completed("u1"))
-    refused: JsonObject = {"id": steer.get("id"), "error": {"message": "no turn"}}
-    state, signals, [(start, _)] = codex.reduce(state, refused)
+    assert "no" in json.dumps(steer)
+    _, signals, outgoing = codex.reduce(held, {"id": steer.get("id"), "result": {}})
     assert signals == []
-    assert "not that" in json.dumps(start)
-    started: JsonObject = {"id": start.get("id"), "result": {"turn": {"id": "u2"}}}
-    _, signals, _ = codex.reduce(state, started)
-    assert signals == [Written("t")]
+    assert outgoing == [(decline, "t")]
+    busy: JsonObject = {"id": steer.get("id"), "error": {"message": "busy"}}
+    _, signals, outgoing = codex.reduce(held, busy)
+    assert signals == []
+    assert outgoing == [(decline, "t")]
     fresh = running(start_state(ask=True, opening=Prompt("hi")))
     _, signals, outgoing = codex.reply(fresh, "1:9", Deny("too late"), "old")
     assert signals == []
@@ -319,6 +317,10 @@ def test_a_refused_start_steers_a_running_turn_or_reports_the_refusal() -> None:
         "/bin/bash -lc 'dg note ok\nprintf SECOND'",
         "dg note ok\rprintf SECOND",
         "dg note $(rm -rf /)",
+        "$(printf${IFS}/bin)/bash -lc 'dg note ok'",
+        "`printf /bin`/bash -lc 'dg note ok'",
+        "/tmp/bash -lc 'dg note ok'",
+        "/bin/bash -lc 'dg note <(rm -rf /)'",
     ],
 )
 def test_a_chained_dg_call_still_asks_the_caller(command: str) -> None:
