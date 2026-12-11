@@ -305,8 +305,12 @@ def test_a_refusal_follows_its_reason() -> None:
     assert ["too late" in json.dumps(m) for m, _ in outgoing] == [True]
 
 
-def test_a_refusal_reason_codex_never_took_is_sent_after_a_restart() -> None:
-    """A crash before Codex takes a reason sends it again once the thread opens."""
+def test_a_refusal_reason_codex_never_took_goes_with_the_next_message() -> None:
+    """A crash before Codex takes a reason sends it again after a restart.
+
+    The reason waits for the caller's next message, so it never starts a turn
+    the run does not count as busy.
+    """
     state = running(start_state(ask=True, opening=Prompt("hi")))
     state, [asked], _ = codex.reduce(state, approval_request("rm -rf build"))
     assert isinstance(asked, Asked)
@@ -317,13 +321,17 @@ def test_a_refusal_reason_codex_never_took_is_sent_after_a_restart() -> None:
     resumed, _, _ = codex.begin(resumed)
     resumed, _, _ = codex.reduce(resumed, {"id": 1, "result": {}})
     opened: JsonObject = {"id": 2, "result": {"thread": {"id": "t1"}}}
-    resumed, _, [(start, _)] = codex.reduce(resumed, opened)
+    resumed, _, sent = codex.reduce(resumed, opened)
+    assert sent == []
+    resumed, _, [(start, _)] = codex.deliver(resumed, "next", "m1")
     assert start.get("method") == "turn/start"
     assert "not that" in json.dumps(start)
     started: JsonObject = {"id": start.get("id"), "result": {"turn": {"id": "u2"}}}
-    _, signals, _ = codex.reduce(resumed, started)
+    resumed, signals, [(steer, _)] = codex.reduce(resumed, started)
     saved(signals, checkpoints)
     assert checkpoints[codex.REASONS_KEY] == []
+    assert steer.get("method") == "turn/steer"
+    assert "next" in json.dumps(steer)
 
 
 def test_an_answer_reaches_a_waiting_turn_past_queued_messages() -> None:
@@ -440,6 +448,7 @@ class CodexDouble:
         """Start with nothing to say."""
         self.pid = PID
         self.turns = 0
+        self.inputs: list[str] = []
         self._replies: list[JsonObject] = []
 
     def send(self, message: JsonObject, tag: str) -> bool:
@@ -449,9 +458,10 @@ class CodexDouble:
         match message.get("method"):
             case "initialize":
                 self._replies.append({"id": ask, "result": {}})
-            case "thread/start":
+            case "thread/start" | "thread/resume":
                 self._replies.append({"id": ask, "result": {"thread": {"id": "t1"}}})
             case "turn/start":
+                self.inputs.append(json.dumps(message))
                 self.turns += 1
                 turn: JsonObject = {"turn": {"id": f"u{self.turns}"}}
                 self._replies.append({"id": ask, "result": turn})
@@ -676,3 +686,43 @@ def test_usage_survives_a_restart_without_loss_or_double_count() -> None:
     assert run_total.plus(next_end.usage) == Usage(160, 16, 0, 0, 0)
     saved(signals, checkpoints)
     assert codex.baseline(checkpoints, run_total.plus(next_end.usage))[1] == Usage()
+
+
+def test_a_saved_refusal_reason_starts_no_turn_until_the_caller_sends(
+    tmp_path: Path,
+) -> None:
+    """A reason saved before a restart starts no turn the run cannot see.
+
+    The run stays idle with no turn running until the caller's next message,
+    and the reason then reaches Codex in that message's turn.
+    """
+    double = CodexDouble()
+
+    def start(
+        argv: list[str], env: dict[str, str], cwd: Path, folder: Path
+    ) -> CodexDouble:
+        del argv, env, cwd, folder
+        return double
+
+    config = RunConfig("r1", "codex", "hi", ".")
+    run = Run.create(tmp_path / "r1", config, 0.0)
+    run.supervisor_started(PID, resume=True)
+    saved_reason: JsonObject = {codex.REASONS_KEY: ["The caller refused: no"]}
+    launch = CodexLaunch("codex", tmp_path, tmp_path, {}, checkpoints=saved_reason)
+    session = codex.CodexSession(launch, start)
+    supervisor = Supervisor(run, config, session, None, resume=True)
+
+    def drain() -> None:
+        while (signal := session.next_signal(0)) is not None:
+            supervisor.handle(signal)
+            supervisor.deliver(run.state())
+
+    session.open(Resume("t1"))
+    drain()
+    assert (double.turns, run.state().status) == (0, "idle")
+    mailbox.append(run.inbox_path, {"text": "go on", "sender": "c"})
+    supervisor.deliver(run.state())
+    drain()
+    assert double.turns == 1
+    assert "The caller refused: no" in double.inputs[0]
+    assert run.state().status == "busy"
