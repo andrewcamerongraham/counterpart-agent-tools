@@ -42,7 +42,7 @@ long-lived control channel.
 | Release gate | 8 | The live scenario set on all three vendors, the soak, and the Codex bypass caller (HITL). |
 
 The core rebuild (andrewcamerongraham/counterpart-agent-tools#65) ships Claude, and #66 adds
-Codex on the same vendor port. OpenCode returns in #67. A helper's own helpers return in
+Codex on the same vendor port, and #67 adds OpenCode. A helper's own helpers return in
 #68, `dg bg` in #69, the stall notice in #70, and `dg resume` with full crash recovery in #71.
 Until #71, a supervisor that dies is restarted on the next `wait`, `send` or `status`, and it
 resumes the vendor session; a turn the crash cut off is not resumed.
@@ -121,6 +121,10 @@ Codex asks with a message and then waits, so its answer goes back as input to th
 turn. Codex's refusal carries no reason, so a `deny` reason follows the refusal the same way.
 A Codex helper runs with its `danger-full-access` sandbox in both modes; `--approvals ask`
 sets its approval policy to `untrusted` and `allow` sets it to `never`.
+An OpenCode helper opens its session with permission rules: `allow` permits everything, and
+`--approvals ask` asks before everything except reading, its own questions and to-do list,
+and the helper's `dg ask` and `dg note` calls. A `deny` reason goes back with OpenCode's own
+refusal. A question form gets the caller's answer in each of its fields.
 `answer` is accepted only for a pending id, and only from the run's caller or one of its
 ancestors.
 
@@ -176,7 +180,22 @@ interpreter (`sys.executable`). It never relies on the caller's PATH or `python3
 The supervisor runs `<executable> --version` before the start. It refuses OpenCode other than
 2.x or 3.x (the 1.x server has no steer delivery), and emits a `warning` for a version outside the tested set (Claude 2.1, Codex
 0.164, OpenCode 2.5). `opencode serve` that prints no password within `start_timeout`
-(default 20 s) is killed and retried once.
+(default 20 s), or ends first, is killed and retried once.
+
+An OpenCode run has its own `opencode serve` on a free loopback port. Each message goes to
+the session inbox as a steer, and counts as written when OpenCode reports it delivered. A
+message that an interrupt leaves in the inbox, or that arrives as the work ends, starts new
+work, and the caller's turn goes on until that work ends. A message OpenCode refuses ends
+the turn with an error that says the helper never saw it. If OpenCode will not start work on
+a left message, the session is resumed. An answer OpenCode refuses is sent once more. If
+the resume or the second answer fails, or a request gets no reply at all, the server is
+ended: the run ends as exited, and the messages and answers it carried stay in the run
+record as not yet delivered. Usage comes from OpenCode's running total for each session on
+the run's server, so the helper's own subagents count, and so does a call outside the steps,
+such as the one that names the session. The totals already counted are saved with the run,
+so a restart counts nothing twice. A resumed session reads its own total and those of its
+subagents before it counts as started, so usage from while no supervisor ran still counts.
+A subagent list that OpenCode refuses twice ends the server.
 
 ## The Counterpart wrapper (`cpart agent`, tickets 10 and 11)
 
