@@ -218,6 +218,9 @@ class Transport(Protocol):
     def end_processes(self) -> None:
         """End every process the vendor started, leaving its output readable."""
 
+    def writes_settled(self) -> bool:
+        """Return whether every queued write has been reported or has failed."""
+
     def close(self) -> None:
         """End the process and every process it started."""
 
@@ -252,6 +255,8 @@ class ProcessTransport:
         self._lines: queue.Queue[JsonObject | EndOfOutput | Written] = queue.Queue()
         self._outbox: queue.Queue[tuple[str, str]] = queue.Queue()
         self._input_closed = threading.Event()
+        self._unsettled = 0
+        self._count = threading.Lock()
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._write, daemon=True).start()
 
@@ -279,6 +284,8 @@ class ProcessTransport:
             except OSError, ValueError:
                 break
             self._lines.put(Written(tag))
+            with self._count:
+                self._unsettled -= 1
         self._input_closed.set()
 
     def send(self, message: JsonObject, tag: str) -> bool:
@@ -289,8 +296,18 @@ class ProcessTransport:
         """
         if self._input_closed.is_set():
             return False
+        with self._count:
+            self._unsettled += 1
         self._outbox.put((json.dumps(message) + "\n", tag))
         return True
+
+    def writes_settled(self) -> bool:
+        """Return whether every queued write has been reported or has failed.
+
+        A Written report is queued before its write counts as settled.
+        """
+        with self._count:
+            return self._input_closed.is_set() or self._unsettled == 0
 
     def receive(self, timeout: float) -> JsonObject | EndOfOutput | Written | None:
         """Return the next output line or write report, or None after `timeout`."""
@@ -451,8 +468,9 @@ class ClaudeSession:
     def next_signal(self, timeout: float) -> Signal | None:
         """Return the next signal from Claude, waiting at most `timeout`.
 
-        Once Claude's process has ended, its output is read to the end before
-        Exited follows, so a final result is never lost. A child that still
+        Once Claude's process has ended, its output is read to the end and
+        every queued write is reported or failed before Exited follows, so
+        neither a final result nor a write report is lost. A child that still
         holds the output open after EXIT_GRACE is ended; if the output is still
         open after OUTPUT_LIMIT, Exited reports the output as incomplete.
         """
@@ -479,7 +497,7 @@ class ClaudeSession:
             self._exit_seen = time.monotonic()
             return None
         waited = time.monotonic() - self._exit_seen
-        if self._output_closed:
+        if self._output_closed and self._pipe().writes_settled():
             self._take_waiting()
             return Exited(self._exit_code)
         if waited >= OUTPUT_LIMIT:
