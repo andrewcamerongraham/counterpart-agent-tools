@@ -96,9 +96,11 @@ def append(path: Path, record: JsonObject) -> JsonObject:
     with path.open("a+", encoding="utf-8") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         handle.seek(0)
-        seq = sum(1 for _ in handle) + 1
+        lines = handle.readlines()
+        seq = len(lines) + 1
         stored: JsonObject = {"seq": seq, "ts": now(), **record}
-        handle.write(json.dumps(stored) + "\n")
+        torn = bool(lines) and not lines[-1].endswith("\n")
+        handle.write(("\n" if torn else "") + json.dumps(stored) + "\n")
         handle.flush()
         os.fsync(handle.fileno())
     return stored
