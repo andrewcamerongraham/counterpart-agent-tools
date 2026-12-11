@@ -271,7 +271,12 @@ def supervisor_alive(state: RunState) -> bool:
 
 
 def heal(run: Run) -> None:
-    """Start a resuming supervisor when an unfinished run has none."""
+    """Start a resuming supervisor when an unfinished run has none.
+
+    Events and messages a dead supervisor saved but did not write are written
+    first, so a run that finished before its last event is still seen to end.
+    """
+    run.flush()
     state = run.state()
     if state.finished or supervisor_alive(state):
         return

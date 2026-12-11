@@ -808,3 +808,23 @@ def test_a_delivery_after_a_refusal_waits_for_the_turn_end() -> None:
     _, signals, _ = opencode.reduce(state, event("session.execution.succeeded", state))
     assert isinstance(signals[0], TurnEnded)
     assert signals[-2:] == [Written("m1"), Written("m2")]
+
+
+def test_only_a_permission_that_names_its_whole_action_is_reusable() -> None:
+    """An edit names its files but not the change, so it is never reused."""
+    state = opened(start_state(ask=True, opening=Prompt("go")))
+    found: dict[str, bool] = {}
+    for action, resource in (("shell", "make"), ("edit", "config.json")):
+        asked_event: JsonObject = {
+            "type": "permission.asked",
+            "data": {
+                "id": f"per_{action}",
+                "sessionID": state.session,
+                "action": action,
+                "resources": [resource],
+            },
+        }
+        state, [request], _ = opencode.reduce(state, asked_event)
+        assert isinstance(request, Asked)
+        found[action] = request.request.reusable
+    assert found == {"shell": True, "edit": False}

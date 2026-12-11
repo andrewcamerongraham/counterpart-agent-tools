@@ -225,3 +225,21 @@ def test_a_failed_job_post_is_retried_by_the_next_pass(
     assert senders == ["bg:j1"]
     assert not (jobs / "j1.pid").exists()
     assert not (jobs / "j1.done").exists()
+
+
+def test_a_message_acknowledged_early_is_not_sent_again(tmp_path: Path) -> None:
+    """When the vendor takes the second message first, it is still sent only once."""
+    config = RunConfig("r1", "claude", "hi", ".")
+    run = Run.create(tmp_path / "r1", config, 0.0)
+    seqs = [
+        mailbox.append(run.inbox_path, {"text": said, "sender": "caller"})
+        for said in ("one", "two")
+    ]
+    session = RecordingSession()
+    supervisor = Supervisor(run, config, session, None, resume=False)
+    supervisor.deliver(run.state())
+    supervisor.handle(Written(session.tags[1]))
+    supervisor.deliver(run.state())
+    assert len(session.tags) == len(seqs)
+    supervisor.handle(Written(session.tags[0]))
+    assert run.state().delivered == seqs[-1]
