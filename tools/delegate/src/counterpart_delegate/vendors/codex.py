@@ -61,9 +61,9 @@ SHELLS = frozenset(
     for folder in ("", "/bin/", "/usr/bin/")
     for shell in ("bash", "sh", "zsh")
 )
-SUBSTITUTIONS = ("`", "$(", "<(", ">(", "\n", "\r")
+NOT_LITERAL = frozenset("$`\\;&|<>(){}\n\r")
 OWN_COMMANDS = frozenset({"ask", "note"})
-OPERATORS = frozenset(";&|<>()")
+WRAP_FLAGS = frozenset({"-c", "-lc"})
 WRAPPED = 3
 OWN_WORDS = 2
 COMMAND_APPROVAL = "item/commandExecution/requestApproval"
@@ -255,15 +255,18 @@ def _on_turn_start(state: CodexState, call: Call, message: JsonObject) -> Step:
 def _on_steer(state: CodexState, call: Call, message: JsonObject) -> Step:
     """Report a steer written, or send its message again once it can go.
 
-    A refusal held for this steer's reason goes at once: the turn waits for
-    it, so holding it longer would stop the turn.
+    A refusal held for this steer's reason goes at once, since the turn waits
+    for it. The reason then keeps the caller's tag, so the caller's answer
+    counts as written only once Codex takes the reason.
     """
     if "error" not in message:
         return state, [Written(call.tag)], []
     step: Step = state, [], []
     if call.tag in state.held:
         held = dict(state.held)
-        step = replace(state, held=held), [], [held.pop(call.tag)]
+        response, caller_tag = held.pop(call.tag)
+        step = replace(state, held=held), [], [(response, RPC_TAG)]
+        call = replace(call, tag=caller_tag)
     state = step[0]
     if state.turn and state.turn == call.turn:
         waiting = (*state.waiting, (call.said, call.tag))
@@ -404,26 +407,18 @@ def _on_notification(state: CodexState, method: str, params: JsonObject) -> Step
 def own_command(command: str) -> bool:
     """Return whether a shell command is one plain `dg ask` or `dg note` call.
 
-    A wrapper such as `/bin/bash -lc '...'` is looked through when its shell
-    is one of the known shell paths. Any substitution or line break anywhere
-    in the whole command, or any shell operator or second command inside it,
-    makes it not plain.
+    Only literal words count: the command may hold no character that lets the
+    shell expand, substitute, redirect or join commands, so a word that needs
+    any of them asks the caller. A wrapper such as `/bin/bash -lc '...'` is
+    looked through when its shell is one of the known shell paths.
     """
-    if any(mark in command for mark in SUBSTITUTIONS):
+    if any(mark in NOT_LITERAL for mark in command):
         return False
     try:
         words = shlex.split(command)
+        if len(words) == WRAPPED and words[0] in SHELLS and words[1] in WRAP_FLAGS:
+            words = shlex.split(words[2])
     except ValueError:
-        return False
-    if len(words) == WRAPPED and words[0] in SHELLS and words[1] in {"-c", "-lc"}:
-        command = words[2]
-    try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        words = list(lexer)
-    except ValueError:
-        return False
-    if any(word and set(word) <= OPERATORS for word in words):
         return False
     return len(words) >= OWN_WORDS and words[0] == "dg" and words[1] in OWN_COMMANDS
 
