@@ -14,9 +14,10 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import NoReturn
 
-from counterpart_delegate import caller, helper
+from counterpart_delegate import background, caller, helper
 from counterpart_delegate.caller import Outcome, StartRequest, refused
 from counterpart_delegate.jsonv import JsonObject
+from counterpart_delegate.records.run import Run
 from counterpart_delegate.settings import (
     APPROVALS,
     VENDORS,
@@ -103,6 +104,8 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("--timeout", type=float, default=helper.DEFAULT_ASK_TIMEOUT)
     n = sub.add_parser("note", help="(helper) report progress")
     n.add_argument("text")
+    b = sub.add_parser("bg", help="(helper) run a shell command in the background")
+    b.add_argument("words", nargs=argparse.REMAINDER, help="the command, after --")
     return top
 
 
@@ -155,8 +158,31 @@ def _helper(command: str, args: argparse.Namespace) -> int:
     if command == "ask":
         sys.stdout.write(helper.ask(run, str(args.text), float(args.timeout)) + "\n")
         return 0
+    if command == "bg":
+        return _background(run, list(args.words))
     helper.note(run, str(args.text))
     return _emit(Outcome(0, {"noted": True}))
+
+
+def _background(run: Run, words: list[str]) -> int:
+    """Start a background job; the words are joined into one shell command."""
+    if words[:1] == ["--"]:
+        words = words[1:]
+    if not words:
+        return _emit(refused(USAGE_ERROR, "dg bg: give the command after --"))
+    job = background.start(run, " ".join(words))
+    if isinstance(job, str):
+        return _emit(refused(USAGE_ERROR, f"dg bg: {job}"))
+    return _emit(
+        Outcome(
+            0,
+            {
+                "job": job.job_id,
+                "output": str(job.output),
+                "note": "its end arrives as a message; you may end your turn",
+            },
+        )
+    )
 
 
 def _on_run(command: str, args: argparse.Namespace, root: Path, who: str) -> int:
@@ -187,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
         match command:
             case "start":
                 return _start(args, root, who)
-            case "ask" | "note":
+            case "ask" | "note" | "bg":
                 return _helper(command, args)
             case "list":
                 return _emit(caller.listing(root, every=bool(args.all)))

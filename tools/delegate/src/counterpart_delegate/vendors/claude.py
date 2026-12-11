@@ -215,7 +215,8 @@ def argv(launch: ClaudeLaunch, opening: Opening) -> list[str]:
             "--permission-prompt-tool",
             "stdio",
             "--allowedTools",
-            "Bash(dg:*)",
+            "Bash(dg ask:*)",
+            "Bash(dg note:*)",
         ]
     else:
         args += ["--permission-mode", "bypassPermissions"]

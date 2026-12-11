@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from counterpart_delegate import nested, proctree
+from counterpart_delegate import background, nested, proctree
 from counterpart_delegate.jsonv import JsonObject, integer, text
 from counterpart_delegate.records import events, mailbox
 from counterpart_delegate.records.run import NotPendingError, Run, RunConfig, RunState
@@ -383,6 +383,7 @@ def _stop_tree(run: Run) -> Outcome:
             if pid is not None and proctree.alive(pid):
                 proctree.end_tree(pid)
         run.finish("stopped", events.Stopped())
+    background.end_all(run)
     return Outcome(0, {"run": run.id, "status": run.state().status})
 
 

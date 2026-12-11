@@ -164,17 +164,14 @@ def s_rejoin(ctx: Context) -> None:
 
 
 def s_background(ctx: Context) -> None:
-    """S7: the child starts a background job, ends its turn, and the job's end wakes it.
-
-    Needs the vendor's own background-job notification.
-    """
+    """S7: the child starts a `dg bg` job, ends its turn, and the job's end wakes it."""
     d = ctx.workdir("bg")
     t0 = time.time()
     run = ctx.start(
-        "Start the shell command `sleep 30; echo BGDONE` as a background job, so that "
-        "you are told when it finishes. Reply 'started' and end your turn now. When "
-        "the "
-        "job finishes, report its output.",
+        "Start the shell command `sleep 30; echo BGDONE` as a background job with "
+        '`dg bg -- "sleep 30; echo BGDONE"`, so that you are told when it finishes. '
+        "Reply 'started' and end your turn now. When the job finishes, report its "
+        "output.",
         d,
     )
     first = ctx.dg.wait(run, 300)
