@@ -64,7 +64,7 @@ def test_allowlist_python(tmp_path: Path) -> None:
             "#!/usr/bin/env python3",
             *SPDX,
             '"""Public docstring."""',
-            "# type: ignore[attr-defined] — reason",
+            "# type: ignore[attr-defined]  # reason",
             "# noqa: E501 — reason",
             "# see https://github.com/owner/repo/issues/1",
         ],
@@ -77,7 +77,7 @@ def test_allowlist_python(tmp_path: Path) -> None:
             "#!/usr/bin/env python3",
             *SPDX,
             '"""Public docstring."""',
-            "# type: ignore[attr-defined] — reason",
+            "# type: ignore[attr-defined]  # reason",
             "# noqa: E501 — reason",
             "# narrative comment",
         ],
@@ -104,6 +104,44 @@ def test_allowlist_python(tmp_path: Path) -> None:
         f"comment not allowed: {bare}:4\n"
         f"comment not allowed: {bare}:5\n"
         f"comment not allowed: {bare}:6\n"
+    )
+    assert result.stderr == ""
+
+
+def test_type_ignore_hash_reason(tmp_path: Path) -> None:
+    good = tmp_path / "good.py"
+    _write(
+        good,
+        [
+            *SPDX,
+            "# type: ignore[attr-defined]  # reason",
+            "# type: ignore[arg-type, union-attr]  # reason",
+            "x = 1  # type: ignore[assignment]  # reason",
+        ],
+    )
+    _assert_ok([good])
+    bad = tmp_path / "bad.py"
+    _write(
+        bad,
+        [
+            *SPDX,
+            "# type: ignore[attr-defined] — reason",
+            "# type: ignore[attr-defined]  #",
+            "# type: ignore[attr-defined]  #   ",
+            "# type: ignore  # reason",
+            "# type: ignore[]  # reason",
+            "# type: ignore[attr-defined] # reason",
+        ],
+    )
+    result = _run([str(bad)])
+    assert result.returncode == 1
+    assert result.stdout == (
+        f"comment not allowed: {bad}:3\n"
+        f"comment not allowed: {bad}:4\n"
+        f"comment not allowed: {bad}:5\n"
+        f"comment not allowed: {bad}:6\n"
+        f"comment not allowed: {bad}:7\n"
+        f"comment not allowed: {bad}:8\n"
     )
     assert result.stderr == ""
 
