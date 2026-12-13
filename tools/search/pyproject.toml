@@ -10,6 +10,9 @@ requires-python = ">=3.14"
 license = "MPL-2.0"
 dependencies = []
 
+[project.optional-dependencies]
+embeddings = ["fastembed==0.9.1", "onnxruntime==1.31.0"]
+
 [project.scripts]
 counterpart-search = "counterpart_search.cli:main"
 

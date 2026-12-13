@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/search/tests/test_embeddings.py"
+
+[[substitution]]
+replaced = "counterpart_search.model_fetch.fetch"
+by = "A recorder that writes fixed bytes to the destination or raises OSError, and records each URL"
+real = "The real setup-model order, digest checks, directory swap, refusal messages and exit status run"
+reason = "Offline proof needs no network; the real HTTPS fetch is outside the claim"
+
+[[substitution]]
+replaced = "counterpart_search.embeddings.load_embedder"
+by = "A fake that returns fixed query and passage vectors and records its inputs"
+real = "The real ranker validation, passage composition, cosine scoring and unavailable notice run"
+reason = "fastembed is not installed; the real model is outside the claim"
+
+[[substitution]]
+replaced = "counterpart_search.embeddings.MODEL_FILES"
+by = "Digests of small fake model bytes in the pinned table order"
+real = "The real digest comparison, setup-model table order and model-file checks run"
+reason = "Offline proof uses fake files; the pinned model files are outside the claim"
+
+[[substitution]]
+replaced = "socket connect, connect_ex, create_connection, getaddrinfo and gethostbyname"
+by = "Recorders that record and refuse every connection and name lookup"
+real = "The real search and fetch control flow runs; no network is reached"
+reason = "Offline proof must show no connection or lookup; the real network is outside the claim"
+
+[[substitution]]
+replaced = "The fastembed import"
+by = "sys.modules['fastembed'] set to None, or a fake module whose TextEmbedding records its arguments"
+real = "The real load_embedder arguments and the real ranker unavailable path run"
+reason = "fastembed is not installed; the real package is outside the claim"
+
+[[substitution]]
+replaced = "fastembed, onnxruntime and numpy in the subprocess"
+by = "Stub packages that append their name to STUB_IMPORT_LOG and raise on import"
+real = "The real counterpart_search import, registry lookup, ingest and keyword search run in a fresh process"
+reason = "Offline proof needs the extra absent; the real extra is outside the claim"
+
+[[substitution]]
+replaced = "urllib.request.build_opener"
+by = "A recorder returning a fake opener whose open records its arguments and a fake response"
+real = "The real fetch scheme check, redirect handler, timeout argument and chunked write loop run"
+reason = "Offline proof needs no network; the real HTTPS transport is outside the claim"

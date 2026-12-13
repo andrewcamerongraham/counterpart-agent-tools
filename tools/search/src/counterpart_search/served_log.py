@@ -9,7 +9,13 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-__all__ = ["append_events", "default_log_path", "make_event", "state_root"]
+__all__ = [
+    "append_events",
+    "cache_root",
+    "default_log_path",
+    "make_event",
+    "state_root",
+]
 
 _NO_RUN_ID = "unknown"
 
@@ -33,6 +39,22 @@ def state_root(environment: Mapping[str, str]) -> Path:
 def default_log_path(environment: Mapping[str, str]) -> Path:
     """Return the served log path in the platform state directory."""
     return state_root(environment) / "counterpart-search" / "served.jsonl"
+
+
+def cache_root(environment: Mapping[str, str]) -> Path:
+    """Return the platform cache directory that holds prepared models."""
+    if sys.platform == "darwin":
+        base = Path(environment.get("HOME", "~")).expanduser()
+        return base / "Library/Caches"
+    if sys.platform == "win32":
+        local = environment.get("LOCALAPPDATA")
+        if local:
+            return Path(local)
+        return Path(environment.get("HOME", "~")).expanduser() / "AppData/Local"
+    xdg = environment.get("XDG_CACHE_HOME")
+    if xdg:
+        return Path(xdg)
+    return Path(environment.get("HOME", "~")).expanduser() / ".cache"
 
 
 def make_event(
