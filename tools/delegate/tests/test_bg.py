@@ -78,6 +78,29 @@ def group_members(group: int) -> list[int]:
     return members
 
 
+def sole_member(group: int) -> int:
+    """Wait for the job's `sleep` process in its group and return its id.
+
+    The group can hold the launching shell as well as the command, briefly or
+    for good depending on whether the shell replaces itself, so the tests pick
+    the command's own process by name rather than counting members.
+    """
+
+    def command_name(pid: int) -> bytes:
+        try:
+            return Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[0]
+        except OSError:
+            return b""
+
+    def sleeper() -> int | None:
+        for pid in proctree.group_members(group)[1:]:
+            if command_name(pid).endswith(b"sleep"):
+                return pid
+        return None
+
+    return until(sleeper)
+
+
 def test_finished_job_wakes_the_helper_once(tmp_path: Path) -> None:
     """A job that exits 3 puts one message with code 3 and its output file."""
     env = fake_env(tmp_path, BG_CLAUDE)
@@ -550,7 +573,7 @@ def test_a_member_that_cannot_be_read_keeps_its_job(
     jobs = background.jobs_folder(run)
     pid_file = jobs / f"{started.job_id}.pid"
     group = int(pid_file.read_text(encoding="utf-8").split()[0])
-    [member] = until(lambda: proctree.group_members(group)[1:] or None)
+    member = sole_member(group)
     try:
         with monkeypatch.context() as patch:
             failing_reads(patch, stat_of(member))
@@ -573,7 +596,7 @@ def test_one_failed_watcher_read_does_not_end_its_job(
     jobs = background.jobs_folder(run)
     pid_file = jobs / f"{started.job_id}.pid"
     group = int(pid_file.read_text(encoding="utf-8").split()[0])
-    [member] = until(lambda: proctree.group_members(group)[1:] or None)
+    member = sole_member(group)
     try:
         with monkeypatch.context() as patch:
             failing_reads(patch, stat_of(group), times=1)
@@ -680,7 +703,7 @@ def test_a_jobs_folder_that_cannot_be_read_is_not_taken_for_empty(
     assert isinstance(started, background.Job)
     jobs = background.jobs_folder(run)
     group = int((jobs / f"{started.job_id}.pid").read_text(encoding="utf-8").split()[0])
-    [member] = until(lambda: proctree.group_members(group)[1:] or None)
+    member = sole_member(group)
     try:
         with monkeypatch.context() as patch:
             patch.setattr(background, "END_LIMIT", 0.2)
