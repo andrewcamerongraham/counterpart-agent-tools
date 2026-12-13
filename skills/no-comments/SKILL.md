@@ -2,7 +2,7 @@
 name: no-comments
 description: >-
   Review a change for comments that do not earn their place, launch the
-  reviewer through counterpart-delegate, and delete each accepted finding.
+  reviewer through dg, and delete each accepted finding.
 ---
 <!-- SPDX-FileCopyrightText: 2026 Lauren Tan -->
 <!-- SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors -->
@@ -27,7 +27,7 @@ prompt file goes to the chosen vendor.
 
 ## Check the version first
 
-Run `counterpart-delegate --version` first. When the command is missing, or its
+Run `dg --version` first. When the command is missing, or its
 version differs from the pinned one, stop and print this install command:
 
 ```sh
@@ -55,19 +55,24 @@ then the scope, then the history. Then run the one fenced `sh` block below from
 the repository root:
 
 ```sh
-counterpart-delegate run --adapter ADAPTER --prompt-file PROMPT_FILE --timeout 900 --out RUN_DIR
+dg start --vendor VENDOR --prompt-file PROMPT_FILE --label skill=no-comments --wait
 ```
 
-`ADAPTER`, `PROMPT_FILE` and `RUN_DIR` are literal placeholders that the caller
-replaces. `ADAPTER` is any adapter that the installed `counterpart-delegate`
-registers. The caller may add `--model` and `--effort`. The report is
-`RUN_DIR/answer.md`.
+`VENDOR` and `PROMPT_FILE` are literal placeholders that the caller replaces.
+`VENDOR` is any vendor that the installed `dg` supports. The caller may add
+`--model` and `--effort`. The command prints two JSON lines: the first names
+the run (`{"run": "RUN"}`), and the second is the first event that needs the
+caller. When that event's `kind` is `turn_done`, its `text` is the report.
+Run `dg stop RUN` when the report is read.
 
 ## Failure
 
-When the command exits non-zero, read `status` from `RUN_DIR/run.json`, report
-it, and fail the skill. Exit 6 (`depth_refused`) means that the caller itself
-runs inside a delegate run. Report that the skill cannot run nested there.
+When the environment variable `DG_RUN` is set, the caller itself runs inside a
+`dg` run. Report that the skill cannot run nested there, and launch nothing.
+On a `stalled` event, run `dg wait RUN --until turn_done --timeout 900` once;
+when it times out, run `dg stop RUN`. On an `error` or `exited` event, or a
+start exit status of 4 (the admission command refused), report it and fail the
+skill.
 
 ## Inspect
 
