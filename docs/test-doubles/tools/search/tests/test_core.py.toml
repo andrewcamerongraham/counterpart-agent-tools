@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/search/tests/test_core.py"
+
+[[substitution]]
+replaced = "The FTS5 probe's SQLite connection"
+by = "A connection object whose execute raises sqlite3.OperationalError('no such module: fts5') and whose close does nothing"
+real = "The real command, argument parsing, startup check, error output and absence of the --db file run in the test process"
+reason = "Offline proof needs no SQLite build without FTS5; the real missing-module state is outside the claim"
+
+[[substitution]]
+replaced = "The ranker registry's production entries"
+by = "In-process test rankers that score one candidate, raise RankerUnavailable, or are absent"
+real = "The real search, candidate set, registry lookup, scoring aggregation, notices and exit status run"
+reason = "Offline proof of incomplete, unavailable and unknown rankers needs no embedding model; ticket 17 owns the real embedding ranker"
