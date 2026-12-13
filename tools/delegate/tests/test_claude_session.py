@@ -3,6 +3,7 @@
 """Recorded Claude stream-json runs translate into the vendor port's signals."""
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -223,9 +224,14 @@ def scripted(transport: ScriptedTransport, tmp_path: Path) -> ClaudeSession:
 
 
 def signals_until_exit(session: ClaudeSession) -> list[Signal]:
-    """Collect signals until Exited, failing after a bounded number of calls."""
+    """Collect signals until Exited, failing after ten seconds of wall time.
+
+    The bound is time, not a call count: the session's own limits are measured
+    in seconds, so a fixed number of calls can finish before a limit expires.
+    """
     found: list[Signal] = []
-    for _ in range(10_000):
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
         signal = session.next_signal(0.0)
         if signal is not None:
             found.append(signal)
