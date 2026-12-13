@@ -23,6 +23,10 @@
     "tools/notify": {
       "release-type": "python",
       "package-name": "notify"
+    },
+    "tools/gemini-search": {
+      "release-type": "python",
+      "package-name": "gemini-search"
     }
   }
 }
