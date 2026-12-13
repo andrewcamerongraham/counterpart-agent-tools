@@ -1,0 +1,172 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+"""The supervisor ends its vendor's processes and never loses an answer."""
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from counterpart_delegate.proctree import alive
+from counterpart_delegate.records import mailbox
+from counterpart_delegate.records.run import PendingRequest, Run, RunConfig
+from counterpart_delegate.supervisor import Supervisor
+from counterpart_delegate.vendors.port import (
+    Allow,
+    Decision,
+    Opening,
+    Signal,
+    Timeout,
+    Written,
+)
+from fake_claude import dg, fake_env, until
+
+SILENT_WITH_CHILD = """\
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+if "--version" in sys.argv:
+    sys.stdout.write("2.1.99 (Claude Code)\\n")
+    raise SystemExit(0)
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+Path(__file__).with_name("child.pid").write_text(str(child.pid))
+sys.stdout.write(json.dumps({"type": "system", "subtype": "init",
+                             "session_id": "s"}) + "\\n")
+sys.stdout.flush()
+time.sleep(600)
+"""
+
+
+def _pid_file(path: Path) -> int | None:
+    return int(path.read_text()) if path.is_file() else None
+
+
+def test_stop_ends_a_silent_vendor(tmp_path: Path) -> None:
+    """`dg stop` on a busy, silent vendor ends it and its child, and the run stops."""
+    env = fake_env(tmp_path, SILENT_WITH_CHILD)
+    code, lines = dg(env, "start", "--vendor", "claude", "--prompt", "hi")
+    assert code == 0
+    run_id = str(lines[0]["run"])
+    child = until(lambda: _pid_file(tmp_path / "child.pid"))
+
+    def vendor_pid() -> int | None:
+        found = dg(env, "status", run_id)[1][0].get("vendor_pid")
+        return found if isinstance(found, int) else None
+
+    vendor = until(vendor_pid)
+    assert dg(env, "status", run_id)[1][0]["status"] == "busy"
+    code, lines = dg(env, "stop", run_id)
+    assert code == 0
+    assert lines[0]["status"] == "stopped"
+    until(lambda: True if not alive(vendor) and not alive(child) else None, 10.0)
+    code, lines = dg(env, "wait", run_id, "--until", "stopped", "--timeout", "5")
+    assert lines[0]["kind"] == "stopped"
+
+
+EXITS_WITH_CHILD = """\
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+if "--version" in sys.argv:
+    sys.stdout.write("2.1.99 (Claude Code)\\n")
+    raise SystemExit(0)
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+Path(__file__).with_name("child.pid").write_text(str(child.pid))
+sys.stdout.write(json.dumps({"type": "system", "subtype": "init",
+                             "session_id": "s"}) + "\\n")
+sys.stdout.flush()
+time.sleep(1)
+"""
+
+
+def test_a_vendor_that_exits_leaves_no_child(tmp_path: Path) -> None:
+    """When the vendor exits by itself, the child it left behind is ended too."""
+    env = fake_env(tmp_path, EXITS_WITH_CHILD)
+    code, lines = dg(env, "start", "--vendor", "claude", "--prompt", "hi")
+    assert code == 0
+    run_id = str(lines[0]["run"])
+    child = until(lambda: _pid_file(tmp_path / "child.pid"))
+
+    def ended() -> str | None:
+        status = dg(env, "status", run_id)[1][0].get("status")
+        return status if status in {"exited", "error"} else None
+
+    assert until(ended) == "exited"
+    until(lambda: True if not alive(child) else None, 10.0)
+
+
+@dataclass
+class RecordingSession:
+    """A vendor session that keeps every reply it is given."""
+
+    replies: list[tuple[str, Decision | Timeout]] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
+
+    def open(self, opening: Opening) -> None:
+        """Do nothing: the test drives the supervisor directly."""
+
+    def deliver(self, text: str, tag: str) -> bool:
+        """Keep the message's tag."""
+        self.tags.append(tag)
+        return bool(text) or True
+
+    def reply(self, handle: str, decision: Decision | Timeout, tag: str) -> bool:
+        """Keep the reply and its tag."""
+        self.replies.append((handle, decision))
+        self.tags.append(tag)
+        return True
+
+    def interrupt(self) -> None:
+        """Do nothing."""
+
+    def close(self) -> None:
+        """Do nothing."""
+
+    def next_signal(self, timeout: float) -> Signal | None:
+        """Give no signal."""
+        return None if timeout >= 0 else None
+
+
+def test_an_answer_that_beats_the_time_limit_is_delivered(tmp_path: Path) -> None:
+    """An answer stored after the supervisor read the state still reaches the vendor.
+
+    The supervisor reads the state, the caller answers, and then the supervisor
+    finds the request past its time limit: the answer must win.
+    """
+    config = RunConfig("r1", "claude", "hi", ".", approval_timeout=1.0)
+    run = Run.create(tmp_path / "r1", config, 0.0)
+    run.ask(
+        PendingRequest(
+            qid="q1", kind="approval", origin="vendor", text="ls", handle="h1"
+        )
+    )
+    before = run.state()
+    run.answer("q1", "allow")
+    session = RecordingSession()
+    supervisor = Supervisor(run, config, session, None, resume=False)
+    supervisor.settle(before)
+    supervisor.settle(run.state())
+    supervisor.settle(run.state())
+    assert session.replies == [("h1", Allow())]
+    assert run.state().answers["q1"].handle == "h1"
+    supervisor.handle(Written(session.tags[-1]))
+    assert run.state().answers == {}
+
+
+def test_a_message_is_delivered_only_once_written(tmp_path: Path) -> None:
+    """An inbox message counts as delivered when the vendor's input took it."""
+    config = RunConfig("r1", "claude", "hi", ".")
+    run = Run.create(tmp_path / "r1", config, 0.0)
+    seq = mailbox.append(run.inbox_path, {"text": "more", "sender": "caller"})
+    session = RecordingSession()
+    supervisor = Supervisor(run, config, session, None, resume=False)
+    supervisor.deliver(run.state())
+    supervisor.deliver(run.state())
+    assert len(session.tags) == 1
+    assert run.state().delivered == 0
+    supervisor.handle(Written(session.tags[0]))
+    assert run.state().delivered == seq

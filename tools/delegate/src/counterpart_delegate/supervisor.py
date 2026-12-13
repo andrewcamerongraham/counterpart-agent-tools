@@ -1,506 +1,334 @@
 # SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
 # SPDX-License-Identifier: MPL-2.0
-"""The per-run supervisor, and the recovery that restarts a dead one.
+"""The one process per run that drives the vendor session.
 
-There is no daemon. The caller that starts a run starts its supervisor, and a
-later wait, send or status restarts a dead one.
+It never blocks on one wait: each pass reads at most one signal for a short
+time, then handles the stop request, the inbox, answers and time limits.
 """
 
-import fcntl
-import json
+import argparse
 import os
-import re
-import signal
 import subprocess
 import sys
-import threading
 import time
-from collections.abc import Callable
-from dataclasses import dataclass, replace
+import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from counterpart_delegate.adapter import CHILD_NOTE, NO_ANSWER, Adapter, verdict
-from counterpart_delegate.claude import ClaudeAdapter
-from counterpart_delegate.codex import CodexAdapter
-from counterpart_delegate.jsonv import Json, JsonObject, integer, loads_object, text
-from counterpart_delegate.opencode import OpenCodeAdapter
-from counterpart_delegate.settings import Settings, Vendor, load_settings
-from counterpart_delegate.store import (
-    FINISHED,
-    PendingRequest,
-    Run,
-    RunConfig,
-    RunState,
-    append,
-    read_after,
-    seq_of,
+from counterpart_delegate import proctree
+from counterpart_delegate.records import events, mailbox
+from counterpart_delegate.records.run import PendingRequest, Run, RunConfig, RunState
+from counterpart_delegate.settings import (
+    ConfigError,
+    Settings,
+    config_path,
+    load_settings,
+)
+from counterpart_delegate.vendors.claude import (
+    ClaudeLaunch,
+    ClaudeSession,
+    VendorStartError,
+    version_warning,
+)
+from counterpart_delegate.vendors.port import (
+    Allow,
+    Answer,
+    Asked,
+    Checkpoint,
+    Decision,
+    Deny,
+    Exited,
+    Progress,
+    Prompt,
+    Resume,
+    Signal,
+    Started,
+    Timeout,
+    TurnEnded,
+    VendorSession,
+    Written,
 )
 
-TESTED: dict[Vendor, str] = {"claude": "2.1.", "codex": "0.164.", "opencode": "2.5."}
-VERSION_TIMEOUT = 30.0
-LOOP_SECONDS = 0.3
-IDLE_CHECK_SECONDS = 5.0
-STOP_GRACE_SECONDS = 1.0
-FORWARD_SECONDS = 0.5
-LAUNCH_GRACE_SECONDS = 30.0
-HEAL_POLLS = 100
-HEAL_POLL_SECONDS = 0.1
-EVENT_SUMMARY_CHARS = 300
-VENDOR_WORDS = (b"claude", b"codex", b"opencode")
-RESTART_NOTE = (
-    "[dg] Your session was restarted because its supervisor stopped "
-    "unexpectedly. A tool call that was running may or may not have completed: "
-    "before repeating any action that changes something (a file, a commit, a "
-    "message, a remote call), check whether it already happened. Then continue "
-    "the task."
+TICK = 0.2
+OUTPUT_CUT = (
+    "the vendor exited but a process it started held its output open, "
+    "so the run's last output may be missing"
 )
-LOST_NOTE = (
-    "\n\nThe restart may have cut off the following before your session saved "
-    "it. If your history does not already contain it, act on it now; if it "
-    "does, do not act on it twice."
-)
-REPEAT_NOTE = "[dg] This message may repeat one you received just before a restart:\n"
-REASK_HEAD = "[dg] Your session restarted while you were waiting on your caller. "
+REFUSED = "The caller refused this."
+ALLOW_WORDS = frozenset({"allow", "always", "yes", "y", "ok"})
 
 
-def _delivered(seq: int) -> Callable[[RunState], RunState]:
-    """Return a state change that records the last delivered inbox message."""
+def shim(folder: Path) -> Path:
+    """Write the `dg` command the helper runs, and return its folder.
 
-    def change(state: RunState) -> RunState:
-        return replace(state, delivered=seq)
-
-    return change
-
-
-def _forwarded(seq: int) -> Callable[[RunState], RunState]:
-    """Return a state change that records the last event sent to the parent."""
-
-    def change(state: RunState) -> RunState:
-        return replace(state, forwarded=seq)
-
-    return change
+    It runs this delegate with this interpreter, whatever the helper's PATH.
+    """
+    bin_dir = folder / "bin"
+    bin_dir.mkdir(mode=0o700, exist_ok=True)
+    script = bin_dir / "dg"
+    script.write_text(
+        f'#!/bin/sh\nexec "{sys.executable}" -m counterpart_delegate "$@"\n',
+        encoding="utf-8",
+    )
+    script.chmod(0o700)
+    return bin_dir
 
 
-def make_adapter(run: Run, config: RunConfig, settings: Settings) -> Adapter:
-    """Return the adapter for the run's vendor."""
-    match config.vendor:
-        case "claude":
-            return ClaudeAdapter(run, config, settings)
-        case "codex":
-            return CodexAdapter(run, config, settings)
-        case "opencode":
-            return OpenCodeAdapter(run, config, settings)
-
-
-def check_version(run: Run, vendor: Vendor, executable: str) -> None:
-    """Record the vendor version and refuse or warn on an untested one.
+def child_environment(run: Run, settings: Settings, vendor: str) -> dict[str, str]:
+    """Return the helper's environment: the user's, the vendor's settings and dg.
 
     Raises:
-        RuntimeError: The executable cannot run, or it is OpenCode 1.x.
+        VendorStartError: A configured environment command failed.
     """
-    try:
-        out = subprocess.run(
-            [executable, "--version"],
-            capture_output=True,
-            text=True,
-            timeout=VERSION_TIMEOUT,
-            check=False,
-        ).stdout
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        msg = f"cannot run {executable} --version: {exc}"
-        raise RuntimeError(msg) from exc
-    found = re.search(r"\d+\.\d+(?:\.\d+)?", out)
-    lines = out.strip().splitlines()
-    version = found.group(0) if found else (lines[0][:40] if lines else "unknown")
-    run.update_state(lambda s: replace(s, vendor_version=version))
-    if vendor == "opencode" and not version.startswith(("2.", "3.")):
-        msg = f"OpenCode 2.x is required; {executable} is {version}"
-        raise RuntimeError(msg)
-    if not version.startswith(TESTED[vendor]):
-        run.emit(
-            "warning",
-            text=f"{vendor} {version} is untested; scenarios passed on "
-            f"{TESTED[vendor]}x",
-        )
+    chosen = settings.vendor(vendor)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("DG_")}
+    env.update(chosen.env)
+    for name, command in chosen.env_commands.items():
+        try:
+            done = subprocess.run(
+                command, capture_output=True, text=True, timeout=60, check=False
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            msg = f"the environment command for {name} failed: {exc}"
+            raise VendorStartError(msg) from exc
+        if done.returncode != 0:
+            msg = f"the environment command for {name} exited {done.returncode}"
+            raise VendorStartError(msg)
+        env[name] = done.stdout.strip()
+    env["DG_RUN"] = run.id
+    env["DG_ROOT"] = str(run.folder.parent)
+    env["DG_CONFIG"] = str(config_path())
+    env["PATH"] = str(shim(run.folder)) + os.pathsep + env.get("PATH", "")
+    return env
 
 
-def kill_stale_vendor(run: Run) -> None:
-    """End the vendor process group a crashed supervisor left running."""
-    pid = run.state().vendor_pid
-    if not pid:
-        return
-    try:
-        command = Path(f"/proc/{pid}/cmdline").read_bytes()
-    except OSError:
-        return
-    if not any(word in command for word in VENDOR_WORDS):
-        return
-    try:
-        os.killpg(pid, signal.SIGTERM)
-        time.sleep(STOP_GRACE_SECONDS)
-        os.killpg(pid, signal.SIGKILL)
-    except OSError:
-        return
+def executable(settings: Settings, vendor: str) -> str:
+    """Return the vendor's configured executable, or its name."""
+    return settings.vendor(vendor).executable or vendor
 
 
-def reask(adapter: Adapter, old_qid: str, request: PendingRequest) -> None:
-    """Ask the caller again a request a crash cut off, then tell the helper.
+def open_session(
+    run: Run, config: RunConfig, settings: Settings
+) -> tuple[VendorSession, str | None, str | None]:
+    """Prepare the run's vendor session; return it, its version and any warning.
 
-    Delegate tells the helper the answer itself: a helper told only to ask
-    again often takes the lost request for a refusal.
+    Raises:
+        VendorStartError: The vendor is not supported here or cannot start.
     """
-
-    def on_answer(answer: str | None) -> None:
-        if request.kind == "question":
-            given = NO_ANSWER if answer is None else answer
-            adapter.deliver(
-                f"{REASK_HEAD}Your question was: {request.text}\n"
-                f"Your caller's answer: {given}\nContinue the task."
-            )
-            return
-        if answer is not None and verdict(answer) != "deny":
-            adapter.run.update_state(
-                lambda s: replace(s, preapproved=[*s.preapproved, request.text])
-            )
-            adapter.deliver(
-                f"{REASK_HEAD}Your caller APPROVED this request, but it did not run "
-                f"because of the restart: {request.text}\n"
-                "Run it now (it will not be asked again), then continue the task."
-            )
-            return
-        adapter.deliver(
-            f"{REASK_HEAD}Your caller REFUSED this request: {request.text}\n"
-            f"Reason: {answer or 'no answer'}. Continue without it."
-        )
-
-    adapter.relay(
-        request.kind,
-        request.text,
-        on_answer,
-        options=request.options,
-        replaces=old_qid,
+    if config.vendor != "claude":
+        msg = f"vendor {config.vendor} is not available yet (Codex #66, OpenCode #67)"
+        raise VendorStartError(msg)
+    program = executable(settings, "claude")
+    version, warning = version_warning(program)
+    launch = ClaudeLaunch(
+        executable=program,
+        folder=run.folder,
+        cwd=Path(config.cwd),
+        env=child_environment(run, settings, "claude"),
+        model=config.model,
+        effort=config.effort,
+        ask_approvals=config.approvals == "ask",
     )
+    return ClaudeSession(launch), version, warning
 
 
-def _resume(run: Run, adapter: Adapter, prior: RunState) -> None:
-    was_busy = prior.status in {"busy", "waiting_on_caller", "starting"}
-    pending = prior.pending
-    for qid, request in pending.items():
-        run.emit(
-            "request_cancelled",
-            qid=qid,
-            request=request.kind,
-            text="The helper restarted; this request is void and is asked again "
-            "under a new id.",
-        )
-    run.update_state(lambda s: replace(s, pending={}))
-    if was_busy:
-        run.emit(
-            "interrupted",
-            text="The helper's turn was cut off by a supervisor crash. It was "
-            "resumed and told to check before repeating anything that may "
-            "already have happened.",
-        )
-    note = RESTART_NOTE
-    if prior.in_flight:
-        note += LOST_NOTE + "".join(
-            f"\n----- message {i + 1} -----\n{message}"
-            for i, message in enumerate(prior.in_flight)
-        )
-    adapter.start(note if was_busy and not pending else None, resume=True)
-    for old_qid, request in pending.items():
-        reask(adapter, old_qid, request)
-    if not was_busy:
-        adapter.set_busy(busy=False)
-    restarts = prior.restarts + 1
-    run.emit("resumed", was_busy=was_busy, restarts=restarts)
-    run.update_state(lambda s: replace(s, restarts=restarts))
+def end_stale_vendor(state: RunState, program: str) -> None:
+    """End a vendor that an earlier supervisor left running."""
+    pid = state.vendor_pid
+    if pid is None or not proctree.alive(pid):
+        return
+    if Path(program).name in proctree.command_line(pid):
+        proctree.end_tree(pid)
 
 
-def _begin(run: Run, adapter: Adapter, config: RunConfig) -> None:
-    first = f"{CHILD_NOTE}\n\nTask:\n{config.prompt}"
-    run.update_state(lambda s: replace(s, in_flight=[first]))
-    adapter.start(config.prompt, resume=False)
+def decision(request: PendingRequest, reply: str) -> Decision:
+    """Turn a caller's answer into the reply the vendor expects."""
+    if request.kind == "question":
+        return Answer(reply)
+    first, _, rest = reply.strip().partition(" ")
+    if first.lower() in ALLOW_WORDS:
+        return Allow()
+    if first.lower() == "deny":
+        return Deny(rest.strip() or REFUSED)
+    return Deny(reply.strip() or REFUSED)
 
 
-@dataclass
-class _Loop:
-    """The supervisor's delivery loop and its idle watch."""
+@dataclass(frozen=True, slots=True)
+class InboxWrite:
+    """An inbox message queued for the vendor, and whether the helper was busy."""
+
+    seq: int
+    while_busy: bool
+
+
+@dataclass(frozen=True, slots=True)
+class AnswerWrite:
+    """A caller's answer queued for the vendor; its request is still in the record."""
+
+    qid: str
+
+
+type QueuedWrite = InboxWrite | AnswerWrite
+
+
+@dataclass(slots=True)
+class Supervisor:
+    """The loop that connects one run's records to its vendor session."""
 
     run: Run
-    adapter: Adapter
     config: RunConfig
-    stop: threading.Event
-    delivered: int
-    maybe_repeat: int
-    stalled_at: float | None = None
-    next_idle_check: float = 0.0
+    session: VendorSession
+    version: str | None
+    resume: bool
+    resume_reported: bool = False
+    writes: dict[str, QueuedWrite] = field(default_factory=dict)
 
-    def go(self) -> None:
-        """Deliver inbox messages until a stop or the vendor exits."""
-        while not self.stop.is_set():
-            self._watch_idle()
-            self._deliver_inbox()
-            proc = self.adapter.proc
-            if proc is not None and proc.poll() is not None:
-                return
-            time.sleep(LOOP_SECONDS)
+    def handle(self, signal: Signal) -> bool:
+        """Record one signal; return whether the vendor has exited."""
+        match signal:
+            case Started(pid, session_id):
+                report = self.resume and not self.resume_reported
+                self.resume_reported = True
+                self.run.vendor_started(pid, session_id, self.version, resume=report)
+            case TurnEnded(said, usage, error):
+                self.run.turn_ended(said, usage, error)
+            case Asked(handle, request):
+                pending = PendingRequest(
+                    qid=uuid.uuid4().hex[:12],
+                    kind=request.kind,
+                    origin="vendor",
+                    text=request.text,
+                    options=list(request.options),
+                    handle=handle,
+                    content=dict(request.content),
+                    cwd=request.cwd,
+                    asked_at=time.time(),
+                )
+                self.run.ask(pending)
+            case Checkpoint(data):
+                self.run.checkpoint(data)
+            case Written(tag):
+                self.written(tag)
+            case Progress():
+                pass
+            case Exited(code, output_complete):
+                self.session.close()
+                if not output_complete:
+                    self.run.emit(events.RunWarning(OUTPUT_CUT))
+                if self.run.state().stop_requested:
+                    self.run.finish("stopped", events.Stopped())
+                else:
+                    self.run.finish("exited", events.Exited(code))
+                return True
+        return False
 
-    def _watch_idle(self) -> None:
-        """Emit one stalled event when a busy turn's vendor goes silent.
+    def written(self, tag: str) -> None:
+        """Record that the vendor's input took a queued message or answer.
 
-        It is a notice, not a kill: a long tool call is also silent.
+        Until then the message stays undelivered and the answer stays in the
+        record, so a crash before the write loses neither.
         """
-        idle = self.config.idle_notice_seconds
-        current = time.time()
-        if not idle or current < self.next_idle_check:
-            return
-        self.next_idle_check = current + IDLE_CHECK_SECONDS
-        try:
-            last = (self.run.dir / "vendor.jsonl").stat().st_mtime
-        except OSError:
-            last = current
-        busy = self.run.state().status == "busy"
-        if not busy or (self.stalled_at is not None and last > self.stalled_at):
-            self.stalled_at = None
-        elif self.stalled_at is None and current - last > idle:
-            self.stalled_at = current
-            silent = round(current - last)
-            self.run.emit(
-                "stalled",
-                silent_seconds=silent,
-                text=f"The helper is busy but its vendor has produced no output "
-                f"for {silent} s. A long tool call can also be silent. Wait "
-                "again, send a message, or stop it.",
-            )
+        match self.writes.pop(tag, None):
+            case InboxWrite(seq, busy):
+                self.run.delivered(seq, while_busy=busy)
+            case AnswerWrite(qid):
+                self.run.take_answer(qid)
+            case None:
+                pass
 
-    def _deliver_inbox(self) -> None:
-        """Deliver stored messages at least once, marking a possible repeat."""
-        for record in read_after(self.run.inbox, self.delivered):
-            seq = seq_of(record)
-            if record.get("kind") == "message":
-                self._deliver(seq, text(record.get("text")) or "")
-            self.delivered = seq
-            self.run.update_state(_delivered(seq))
-            if record.get("kind") == "stop":
-                self.stop.set()
+    def deliver(self, state: RunState) -> None:
+        """Queue for the vendor every inbox message not yet delivered or queued."""
+        queued = {w.seq for w in self.writes.values() if isinstance(w, InboxWrite)}
+        for message in mailbox.read_after(self.run.inbox_path, state.delivered):
+            seq = message.get("seq")
+            said = message.get("text")
+            if not isinstance(seq, int) or not isinstance(said, str) or seq in queued:
+                continue
+            busy = self.run.begin_delivery(seq, said)
+            tag = uuid.uuid4().hex
+            if not self.session.deliver(said, tag):
+                return
+            self.writes[tag] = InboxWrite(seq, busy)
 
-    def _deliver(self, seq: int, message: str) -> None:
-        shown = REPEAT_NOTE + message if seq == self.maybe_repeat else message
+    def settle(self, state: RunState) -> None:
+        """Pass answers to the vendor, and refuse requests past their time.
 
-        def mark(state: RunState) -> RunState:
-            return replace(state, delivering=seq, in_flight=[*state.in_flight, message])
+        The run record is the only list of requests: an answer that wins a race
+        with the time limit is in the record's answers on the next pass.
+        """
+        queued = {w.qid for w in self.writes.values() if isinstance(w, AnswerWrite)}
+        for qid, request in state.answers.items():
+            if request.origin != "vendor" or request.reply is None or qid in queued:
+                continue
+            tag = uuid.uuid4().hex
+            reply = decision(request, request.reply)
+            if self.session.reply(request.handle or "", reply, tag):
+                self.writes[tag] = AnswerWrite(qid)
+        limit = time.time() - self.config.approval_timeout
+        for qid, request in state.pending.items():
+            late = request.origin == "vendor" and request.asked_at < limit
+            if late and self.run.withdraw(qid):
+                self.session.reply(request.handle or "", Timeout(), uuid.uuid4().hex)
 
-        self.run.update_state(mark)
-        try:
-            self.adapter.deliver(shown)
-            self.run.emit("delivered", inbox_seq=seq, while_busy=self.adapter.busy)
-        except (OSError, ValueError, RuntimeError) as exc:
-            self.run.emit("error", detail=f"deliver failed: {exc!r}", inbox_seq=seq)
+    def loop(self) -> None:
+        """Run until the vendor exits or a caller stops the run."""
+        while True:
+            signal = self.session.next_signal(TICK)
+            if signal is not None and self.handle(signal):
+                return
+            state = self.run.state()
+            if state.finished:
+                self.session.close()
+                return
+            if state.stop_requested:
+                self.session.close()
+                self.run.finish("stopped", events.Stopped())
+                return
+            if any(r.event_seq is None for r in state.pending.values()):
+                self.run.publish_unshown()
+            if state.vendor_pid is not None:
+                self.deliver(state)
+            self.settle(state)
 
 
-def supervise(run_id: str, *, resume: bool) -> None:
-    """Run one run's supervisor until the run stops or its vendor exits."""
-    run = Run(run_id)
+def supervise(folder: Path, *, resume: bool) -> int:
+    """Start or resume the vendor session of a run and drive it to its end."""
+    run = Run(folder)
     config = run.config()
-    prior = run.state()
-    if resume:
-        kill_stale_vendor(run)
-    pid = os.getpid()
-    run.update_state(lambda s: replace(s, status="starting", supervisor_pid=pid))
-    adapter = make_adapter(run, config, load_settings())
-    stop = threading.Event()
-    signal.signal(signal.SIGTERM, lambda _signum, _frame: stop.set())
+    state = run.supervisor_started(os.getpid(), resume=resume)
+    if state.finished:
+        return 0
     try:
-        check_version(run, config.vendor, adapter.executable())
+        settings = load_settings()
         if resume:
-            _resume(run, adapter, prior)
-        else:
-            _begin(run, adapter, config)
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
-        run.emit("error", detail=f"start failed: {exc!r}")
-        run.set_status("failed")
-        adapter.kill_tree()
-        if config.parent and config.notify_parent:
-            forward_to_parent(run, config.parent, stop, drain=True)
-        return
-    if config.parent and config.notify_parent:
-        threading.Thread(
-            target=forward_to_parent, args=(run, config.parent, stop), daemon=True
-        ).start()
-    loop = _Loop(
-        run=run,
-        adapter=adapter,
-        config=config,
-        stop=stop,
-        delivered=prior.delivered if resume else 0,
-        maybe_repeat=prior.delivering if resume else 0,
-    )
-    loop.go()
-    if stop.is_set():
-        _shut_down(run, adapter)
-    else:
-        run.set_status("exited")
-
-
-def _shut_down(run: Run, adapter: Adapter) -> None:
-    for config_file in run.root.glob("*/config.json"):
-        try:
-            parent = text(
-                loads_object(config_file.read_text(encoding="utf-8")).get("parent")
-            )
-        except OSError, ValueError:
-            continue
-        if parent == run.id:
-            append(
-                config_file.parent / "inbox.jsonl",
-                {"kind": "stop", "from_parent": run.id},
-            )
-    adapter.closed = True
-    adapter.interrupt()
-    time.sleep(STOP_GRACE_SECONDS)
-    adapter.kill_tree()
-    for pid_file in (run.dir / "bg").glob("*.pid"):
-        try:
-            os.killpg(int(pid_file.read_text(encoding="utf-8")), signal.SIGKILL)
-        except OSError, ValueError:
-            continue
-    run.emit("stopped")
-    run.set_status("stopped")
-
-
-def parent_message(run_id: str, event: JsonObject) -> str | None:
-    """Return the message that tells a parent run about a child's event."""
-    qid = text(event.get("qid")) or ""
-    said = text(event.get("text")) or ""
-    match text(event.get("kind")):
-        case "turn_done":
-            return f"[dg] Your child run {run_id} finished a turn. Its answer:\n{said}"
-        case "question":
-            options = event.get("options")
-            shown = f"Options: {json.dumps(options)}\n" if options else ""
-            return (
-                f"[dg] Your child run {run_id} asks: {said}\n{shown}"
-                f'Answer with: dg answer {run_id} {qid} "<answer>"'
-            )
-        case "approval":
-            return (
-                f"[dg] Your child run {run_id} asks permission for {said}\n"
-                f"Answer with: dg answer {run_id} {qid} allow   "
-                '(or always, or "deny <reason>")'
-            )
-        case "interrupted":
-            return (
-                f"[dg] Your child run {run_id} was interrupted by a crash and "
-                f"resumed: {said}"
-            )
-        case "request_cancelled":
-            kind = text(event.get("request")) or "request"
-            return (
-                f"[dg] Your child run {run_id} cancelled its pending {kind} {qid}; "
-                "do not answer it."
-            )
-        case "exited" | "error":
-            summary = json.dumps(event)[:EVENT_SUMMARY_CHARS]
-            return f"[dg] Your child run {run_id} {event.get('kind')}: {summary}"
-        case _:
-            return None
-
-
-def forward_to_parent(
-    run: Run, parent_id: str, stop: threading.Event, *, drain: bool = False
-) -> None:
-    """Wake a delegate-hosted parent with its child's results and questions.
-
-    They arrive in the parent's inbox as ordinary messages, whatever the
-    parent's vendor.
-    """
-    parent = Run(parent_id, run.root)
-    after = run.state().forwarded
-    while drain or not stop.is_set():
-        for event in read_after(run.events, after):
-            after = seq_of(event)
-            message = parent_message(run.id, event)
-            if message is not None and not _already_forwarded(parent, run.id, after):
-                record: dict[str, Json] = {
-                    "kind": "message",
-                    "text": message,
-                    "from_child": run.id,
-                    "child_seq": after,
-                }
-                append(parent.inbox, record)
-            run.update_state(_forwarded(after))
-        if drain:
-            return
-        time.sleep(FORWARD_SECONDS)
-
-
-def _already_forwarded(parent: Run, child_id: str, child_seq: int) -> bool:
-    """Report whether the parent's inbox already holds this child event.
-
-    The cursor moves only after the post, so a crash between the two posts
-    the event again on restart; this check drops that repeat.
-    """
-    return any(
-        record.get("from_child") == child_id and _seq_of_child(record) == child_seq
-        for record in read_after(parent.inbox, 0)
-    )
-
-
-def _seq_of_child(record: JsonObject) -> int:
-    """Return the child event sequence a forwarded inbox record carries."""
-    return integer(record.get("child_seq")) or 0
-
-
-def supervisor_alive(run: Run) -> bool:
-    """Report whether the run's recorded supervisor process is running."""
-    pid = run.state().supervisor_pid
-    if not pid:
-        return False
-    try:
-        return b"_supervise" in Path(f"/proc/{pid}/cmdline").read_bytes()
-    except OSError:
-        return False
-
-
-def spawn_supervisor(run: Run, *, resume: bool) -> None:
-    """Start a detached supervisor process for the run."""
-    argv = [sys.executable, "-m", "counterpart_delegate", "_supervise", run.id]
-    if resume:
-        argv.append("--resume")
-    env = {**os.environ, "DG_ROOT": str(run.root)}
-    with (run.dir / "supervisor.log").open("a", encoding="utf-8") as log:
-        subprocess.Popen(
-            argv,
-            start_new_session=True,
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            env=env,
+            end_stale_vendor(state, executable(settings, config.vendor))
+        session, version, warning = open_session(run, config, settings)
+        if warning is not None:
+            run.emit(events.RunWarning(warning))
+        opening = (
+            Resume(state.session_id)
+            if resume and state.session_id
+            else Prompt(config.prompt)
         )
+        session.open(opening)
+    except (VendorStartError, ConfigError, OSError) as exc:
+        run.finish("error", events.RunError(str(exc)))
+        return 1
+    Supervisor(run, config, session, version, resume).loop()
+    return 0
 
 
-def heal(run: Run) -> bool:
-    """Restart a live run whose supervisor is dead; report whether it did.
+def main(argv: list[str] | None = None) -> int:
+    """Run a supervisor: `python -m counterpart_delegate.supervisor FOLDER`."""
+    parser = argparse.ArgumentParser(prog="counterpart_delegate.supervisor")
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--resume", action="store_true")
+    args = parser.parse_args(argv)
+    os.umask(0o077)
+    folder: Path = args.folder
+    resume: bool = args.resume
+    return supervise(folder, resume=resume)
 
-    A lock stops two callers both doing it. A run still launching after the
-    grace period never got a supervisor, and starts from scratch.
-    """
-    state = run.state()
-    if state.status is None or state.status in FINISHED:
-        return False
-    launching = state.status == "launching"
-    if launching and time.time() - (state.created or 0) < LAUNCH_GRACE_SECONDS:
-        return False
-    with (run.dir / "heal.lock").open("a+", encoding="utf-8") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        if supervisor_alive(run):
-            return False
-        fresh = run.state().status == "launching"
-        run.update_state(lambda s: replace(s, supervisor_pid=None))
-        spawn_supervisor(run, resume=not fresh)
-        for _ in range(HEAL_POLLS):
-            if supervisor_alive(run):
-                break
-            time.sleep(HEAL_POLL_SECONDS)
-    return True
+
+if __name__ == "__main__":
+    raise SystemExit(main())
