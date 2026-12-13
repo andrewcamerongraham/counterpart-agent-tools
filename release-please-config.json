@@ -15,6 +15,10 @@
     "tools/standards-check": {
       "release-type": "python",
       "package-name": "python-standards"
+    },
+    "tools/delegate": {
+      "release-type": "python",
+      "package-name": "delegate"
     }
   }
 }
