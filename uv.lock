@@ -10,6 +10,7 @@ resolution-markers = [
 members = [
     "counterpart-agent-tools",
     "counterpart-credentials",
+    "counterpart-standards-check",
 ]
 
 [[package]]
@@ -102,6 +103,7 @@ source = { virtual = "." }
 [package.dev-dependencies]
 dev = [
     { name = "counterpart-credentials" },
+    { name = "counterpart-standards-check" },
     { name = "mypy" },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -113,6 +115,7 @@ dev = [
 [package.metadata.requires-dev]
 dev = [
     { name = "counterpart-credentials", editable = "tools/credentials" },
+    { name = "counterpart-standards-check", editable = "tools/standards-check" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "pre-commit", specifier = ">=4.7.0" },
     { name = "pytest", specifier = ">=8" },
@@ -123,6 +126,11 @@ dev = [
 name = "counterpart-credentials"
 version = "0.0.0"
 source = { editable = "tools/credentials" }
+
+[[package]]
+name = "counterpart-standards-check"
+version = "0.0.0"
+source = { editable = "tools/standards-check" }
 
 [[package]]
 name = "distlib"

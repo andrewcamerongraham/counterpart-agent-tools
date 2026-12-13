@@ -1,0 +1,232 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[[section]]
+source = "google"
+id = "21-lint"
+disposition = "adopted"
+rules = [1, 2]
+
+[[section]]
+source = "google"
+id = "22-imports"
+disposition = "adopted-with-deviation"
+rules = [3]
+reason = "Google 2.2 asks for absolute names only. Ruff's TID252 default allows a single-dot relative import inside the same package and bans a parent-relative import. This release follows TID252 so the rule and the tool agree, and still requires an absolute import everywhere else."
+
+[[section]]
+source = "google"
+id = "23-packages"
+disposition = "adopted"
+rules = [3]
+
+[[section]]
+source = "google"
+id = "24-exceptions"
+disposition = "adopted"
+rules = [4, 5, 6, 7]
+
+[[section]]
+source = "google"
+id = "25-mutable-global-state"
+disposition = "adopted"
+rules = [8]
+
+[[section]]
+source = "google"
+id = "26-nestedlocalinner-classes-and-functions"
+disposition = "declined"
+reason = "Google 2.6 asks for restraint with nested functions and inner classes and warns that they cannot be tested directly. That is a design judgment that no tool in this release checks."
+
+[[section]]
+source = "google"
+id = "27-comprehensions--generator-expressions"
+disposition = "adopted"
+rules = [9]
+
+[[section]]
+source = "google"
+id = "28-default-iterators-and-operators"
+disposition = "adopted"
+rules = [10]
+
+[[section]]
+source = "google"
+id = "29-generators"
+disposition = "declined"
+reason = "The generator advice is advisory. No tool in this release checks how a generator is consumed."
+
+[[section]]
+source = "google"
+id = "210-lambda-functions"
+disposition = "adopted"
+rules = [11]
+
+[[section]]
+source = "google"
+id = "211-conditional-expressions"
+disposition = "adopted"
+rules = [12]
+
+[[section]]
+source = "google"
+id = "212-default-argument-values"
+disposition = "adopted"
+rules = [13]
+
+[[section]]
+source = "google"
+id = "213-properties"
+disposition = "adopted"
+rules = [14, 15]
+
+[[section]]
+source = "google"
+id = "214-truefalse-evaluations"
+disposition = "adopted"
+rules = [16]
+
+[[section]]
+source = "google"
+id = "216-lexical-scoping"
+disposition = "adopted"
+rules = [17]
+
+[[section]]
+source = "google"
+id = "217-function-and-method-decorators"
+disposition = "adopted"
+rules = [18]
+
+[[section]]
+source = "google"
+id = "218-threading"
+disposition = "declined"
+reason = "Threading advice depends on the workload and the runtime. No tool in this release can check it."
+
+[[section]]
+source = "google"
+id = "219-power-features"
+disposition = "adopted"
+rules = [19]
+
+[[section]]
+source = "google"
+id = "220-modern-python-from-__future__-imports"
+disposition = "adopted-with-deviation"
+rules = [20]
+reason = "Google 2.20 encourages __future__ imports. This release bans `from __future__ import annotations` because PEP 649 and PEP 749 make annotations lazy at the Python 3.14 floor."
+
+[[section]]
+source = "google"
+id = "221-type-annotated-code"
+disposition = "adopted"
+rules = [21, 22, 23, 24, 25, 26, 27, 28]
+
+[[section]]
+source = "google"
+id = "31-semicolons"
+disposition = "adopted"
+rules = [29]
+
+[[section]]
+source = "google"
+id = "32-line-length"
+disposition = "adopted-with-deviation"
+rules = [30]
+reason = "Google 3.2 uses 80 columns. This release uses 88, the locked ruff default, so the formatter and the limit agree."
+
+[[section]]
+source = "google"
+id = "33-parentheses"
+disposition = "adopted"
+rules = [31]
+
+[[section]]
+source = "google"
+id = "34-indentation"
+disposition = "formatter"
+
+[[section]]
+source = "google"
+id = "35-blank-lines"
+disposition = "formatter"
+
+[[section]]
+source = "google"
+id = "36-whitespace"
+disposition = "formatter"
+
+[[section]]
+source = "google"
+id = "37-shebang-line"
+disposition = "adopted"
+rules = [32]
+
+[[section]]
+source = "google"
+id = "38-comments-and-docstrings"
+disposition = "adopted-with-deviation"
+rules = [33, 34]
+reason = "The docstring rules follow Google 3.8.1 to 3.8.4 with the google pydocstyle convention. Google 3.8.3 allows a descriptive or an imperative summary; this release requires the imperative mood because `D401` checks it. Comments are limited by plan decision 7 to licence headers, contract docstrings, external links and suppressions, which is stricter than Google 3.8.5's advice."
+
+[[section]]
+source = "google"
+id = "310-strings"
+disposition = "adopted"
+rules = [35]
+
+[[section]]
+source = "google"
+id = "311-files-sockets-and-similar-stateful-resources"
+disposition = "adopted"
+rules = [36]
+
+[[section]]
+source = "google"
+id = "312-todo-comments"
+disposition = "adopted"
+rules = [37]
+
+[[section]]
+source = "google"
+id = "313-imports-formatting"
+disposition = "adopted"
+rules = [38]
+
+[[section]]
+source = "google"
+id = "314-statements"
+disposition = "adopted"
+rules = [39]
+
+[[section]]
+source = "google"
+id = "315-getters-and-setters"
+disposition = "adopted"
+rules = [14]
+
+[[section]]
+source = "google"
+id = "316-naming"
+disposition = "adopted"
+rules = [40]
+
+[[section]]
+source = "google"
+id = "317-main"
+disposition = "adopted"
+rules = [41]
+
+[[section]]
+source = "google"
+id = "318-function-length"
+disposition = "adopted"
+rules = [42]
+
+[[section]]
+source = "google"
+id = "319-type-annotations"
+disposition = "adopted-with-deviation"
+rules = [21, 23, 43, 44, 45, 46, 47]
+reason = "The rules cover type aliases (rule 21), concrete return types through `mypy strict` (rule 23), built-in generics, list-versus-tuple annotations and TypeVar naming (rule 43), conditional imports and stubs (rule 44), exhaustive matches (rule 45), dataclasses and field factories (rule 46), and valid construction (rule 47). Google 3.19.15's generics are covered by rule 23 through `mypy strict`'s `disallow_any_generics`. Google 3.19.9's list and tuple annotations are covered by rule 43. Google 3.19.7 allows a bare `# type: ignore`; rule 2 requires codes and a fixed reason form."
