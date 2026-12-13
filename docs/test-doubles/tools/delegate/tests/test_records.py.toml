@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/delegate/tests/test_records.py"
+
+[[substitution]]
+replaced = "A supervisor that dies after posting a forwarded message and before moving its forward cursor"
+by = "A child Python process whose mailbox.write_cursor calls os._exit(9), so it dies after the real append to the parent's inbox"
+real = "nested.forward, the parent's inbox append, the forward lock and the second forward's duplicate check run for real"
+reason = "A crash at that exact point cannot be timed with a signal; exiting inside the real call gives the same on-disk state every time"
