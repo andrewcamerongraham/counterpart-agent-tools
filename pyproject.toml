@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
 [project]
 name = "counterpart-agent-tools"
 version = "0.0.0"
@@ -7,7 +10,30 @@ license = "MPL-2.0"
 dependencies = []
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=8",
+    "ruff>=0.17.6",
+]
+
+[tool.uv.workspace]
+members = ["tools/*"]
 
 [tool.pytest.ini_options]
-testpaths = ["tools"]
+testpaths = ["tools", "tests"]
+
+[tool.ruff]
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["ANN", "PGH003", "TID", "F"]
+ignore = ["ANN401"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"__future__.annotations".msg = "Do not use `from __future__ import annotations`; Python 3.14 evaluates annotations lazily."
+
+[tool.mypy]
+strict = true
+disallow_any_explicit = true
+enable_error_code = ["exhaustive-match"]
