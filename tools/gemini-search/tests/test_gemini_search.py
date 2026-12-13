@@ -25,6 +25,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 _KEY = "zzKEY-fake-gemini-key"
 _QUESTION = "What is the latest release?"
 _ANSWER = "Grounded answer."
@@ -504,6 +506,56 @@ def test_redirect_resolution(tmp_path: Path) -> None:
         assert server.requests
         for request in server.requests:
             assert "x-goog-api-key" not in request.headers
+
+
+def test_page_fetch_refuses_local_host_forms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refuse local host forms and still attempt public page fetches.
+
+    Accepted test-double: a recorder replaces ``socket.create_connection``,
+    records its address and raises ``OSError`` so the real fetch path runs
+    without network access. See the declaring site's test-double record.
+    """
+    from counterpart_gemini_search.outbound import DEFAULT_ENDPOINT, fetch_page
+
+    calls: list[tuple[str, int]] = []
+
+    def record(
+        address: tuple[str, int],
+        *args: object,
+        **kwargs: object,
+    ) -> socket.socket:
+        calls.append(address)
+        raise OSError("network access is disabled in this test")
+
+    monkeypatch.setattr(socket, "create_connection", record)
+
+    refused = [
+        "https://localhost./",
+        "https://LOCALHOST../",
+        "https://a.localhost/",
+        "https://a.localhost./",
+        "https://2130706433/",
+        "https://0x7f000001/",
+        "https://0177.0.0.1/",
+        "https://127.1/",
+        "https://0x7f.1/",
+        "https://10.1/",
+        "https://0/",
+        "https://ｌｏｃａｌｈｏｓｔ/",
+        "https://a.ｌｏｃａｌｈｏｓｔ/",
+        "https://１２７.０.０.１/",
+    ]
+    for url in refused:
+        calls.clear()
+        assert fetch_page(url, endpoint=DEFAULT_ENDPOINT, timeout=1.0) is None
+        assert calls == []
+
+    for url in ("https://93.184.215.14/", "https://example.com/"):
+        calls.clear()
+        fetch_page(url, endpoint=DEFAULT_ENDPOINT, timeout=1.0)
+        assert len(calls) == 1
 
 
 def test_version(tmp_path: Path) -> None:
