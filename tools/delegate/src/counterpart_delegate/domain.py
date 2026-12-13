@@ -30,6 +30,7 @@ __all__ = [
     "StdinMode",
     "SteerRoute",
     "SignalGroup",
+    "TransportRead",
 ]
 
 
@@ -130,6 +131,15 @@ class RunRecord:
 SignalGroup = Callable[[int], None]
 
 
+@dataclass(frozen=True, slots=True)
+class Deadline:
+    """The wall-clock deadline of one run."""
+
+    started_at: float
+    expires_at: float
+    timeout_seconds: float
+
+
 @dataclass(slots=True)
 class ProcessHandle:
     """One started child process and the core's view of it."""
@@ -145,15 +155,7 @@ class ProcessHandle:
     transport: object | None = None
     identifiers: dict[str, str] = field(default_factory=dict)
     signal_group: SignalGroup | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class Deadline:
-    """The wall-clock deadline of one run."""
-
-    started_at: float
-    expires_at: float
-    timeout_seconds: float
+    deadline: Deadline | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +191,17 @@ class ProgressStream:
     stderr: bytes
     truncated: bool
     answer: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class TransportRead:
+    """One non-blocking read from an adapter transport."""
+
+    events: tuple[RawEvent, ...]
+    bytes_read: int
+    truncated: bool
+    done: bool
+    ended: bool = False
 
 
 class DepthRefused(Exception):
