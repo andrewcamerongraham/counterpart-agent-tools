@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+module = "tools/delegate/tests/test_bg.py"
+
+[[substitution]]
+replaced = "The real claude executable and its stream-json session"
+by = "A temporary Python program named claude (built by fake_env in tests/fake_claude.py) that runs dg bg from inside its turn and echoes the messages it gets"
+real = "The dg command line and shim, the detached supervisor, the background watcher, /bin/sh running the job, the run folder, the inbox, process groups and stop all run for real"
+reason = "Offline proof needs no vendor CLI, network or subscription; Claude's own choice to run dg bg is outside the claim, and the live scenario S7 covers real vendors"
+
+[[substitution]]
+replaced = "counterpart_delegate.records.mailbox.write_atomic when dg bg writes the job's record"
+by = "A function that raises OSError 28 (no space left on device)"
+real = "dg bg's start, the watcher process waiting for its go-ahead, /bin/sh and the job's marker file run for real"
+reason = "A full disk at the moment the record is written cannot be caused on demand; the test needs that one write to fail"
+
+[[substitution]]
+replaced = "counterpart_delegate.records.mailbox.append when a lost job's end is posted to the inbox"
+by = "A function that raises OSError 28 (no space left on device), removed before the next pass"
+real = "deliver, the job lock, the job's record and end files, a real ended process and the inbox on the next pass run for real"
+reason = "A full disk at the moment the inbox is written cannot be caused on demand; the test needs that one post to fail and the next to succeed"
+
+[[substitution]]
+replaced = "pathlib.Path.read_text and read_bytes for one chosen file (a job record, an end file or a process stat file), while the test's context lasts"
+by = "A function that raises OSError 5 (input/output error) for that one kind of job file and reads every other file for real"
+real = "dg bg's watcher, /bin/sh, the job's process group, deliver, end_all, the job lock and the inbox all run for real, before and after the failing reads"
+reason = "A disk read error on one file cannot be caused on demand; the test needs those reads to fail and then succeed"
+
+[[substitution]]
+replaced = "pathlib.Path.stat for one job's end file, once"
+by = "A function that raises OSError 5 (input/output error) the first time that file is checked, and checks every other file for real"
+real = "deliver, the job lock, the job's record and end files, a real ended process and the inbox all run for real"
+reason = "A one-time disk error when checking one file cannot be caused on demand; the test needs that one check to fail"
+
+[[substitution]]
+replaced = "os.listdir for the run's bg folder, while the test's context lasts"
+by = "A function that raises OSError 5 (input/output error) when that folder is listed, a set number of times or always, and lists every other folder for real"
+real = "deliver, end_all, the job's watcher, its process group, its record and the run's events all run for real"
+reason = "A disk error when listing one folder cannot be caused on demand; the test needs the listing to fail while the job runs"
+
+[[substitution]]
+replaced = "os.write for writes to the run's inbox, while the test's context lasts"
+by = "A function that stores only the first 20 bytes of the first inbox write, then raises OSError 28 (no space left on device); writes to every other file are real"
+real = "deliver, mailbox.append, the job's records, a real ended process and the inbox reader all run for real"
+reason = "A part write on a nearly full disk cannot be caused on demand; the test needs the inbox write to stop part-way"
+
+[[substitution]]
+replaced = "os.fstat for one job's output file, while the test lasts"
+by = "A function that reports that file as 8,000 bytes long while it holds 10 MB, as if a leftover process wrote the rest after its size was taken; every other file is checked for real"
+real = "background.message and the read of the real output file run for real"
+reason = "Output that grows between taking its size and reading it cannot be timed on demand; the test needs that gap"
