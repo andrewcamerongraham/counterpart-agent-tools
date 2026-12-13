@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[project]
+name = "counterpart-ticket-search"
+version = "0.0.0"
+description = "Refresh one repository's issues and search them"
+readme = "README.md"
+requires-python = ">=3.14"
+license = "MPL-2.0"
+dependencies = ["counterpart-search"]
+
+[project.scripts]
+counterpart-ticket-search = "counterpart_ticket_search.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+counterpart-search = { workspace = true }
