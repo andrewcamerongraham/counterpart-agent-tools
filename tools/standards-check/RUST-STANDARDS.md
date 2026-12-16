@@ -3,6 +3,9 @@
 
 # Rust standards
 
+Apply the [shared architecture principles](ARCHITECTURE.md) during design and review.
+Check who can change each operational limit and where its default is defined.
+
 These are the shared Rust standards for the operator's repositories. A repository consumes them by release pin and copies the shipped lint and formatting settings.
 
 ## Quick reference
