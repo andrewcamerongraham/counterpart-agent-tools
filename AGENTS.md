@@ -2,6 +2,9 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # AGENTS.md
 
+Apply the [shared architecture principles](tools/standards-check/ARCHITECTURE.md) during design and review.
+Check who can change each operational limit and where its default is defined.
+
 Instructions for coding agents working in this repository.
 
 ## How change arrives
