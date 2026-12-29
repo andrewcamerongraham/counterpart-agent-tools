@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[environment]
+python-version = "3.14"
+
+[analysis]
+# A suppression meant for another checker must not hide a ty diagnostic.
+respect-type-ignore-comments = false
+
+[rules]
+# Treat new diagnostics as errors. Review their effect before upgrading ty.
+# Ruff checks for missing annotations. Review whether overrides preserve behavior
+# even when their signatures are compatible.
+all = "error"

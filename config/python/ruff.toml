@@ -1,0 +1,121 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+target-version = "py314"
+line-length = 88
+
+[lint]
+select = [
+    # Annotations make the interface visible. Review whether the types match what callers can supply.
+    "ANN",
+    # Require specific suppressions. Review why each exception is necessary.
+    "PGH003",
+    "PGH004",
+    "TID",
+    "F",
+    "A001",
+    "A002",
+    "ANN001",
+    "ANN201",
+    "ARG",
+    "B006",
+    # A method cache can retain its instances. Also review cache size and key stability.
+    "B019",
+    "B024",
+    "B027",
+    # Preserve the original failure. Review whether suppressing its cause is justified.
+    "B904",
+    # Broad handlers can hide unrelated failures. Check the scope of the try block and the recovery path.
+    "BLE001",
+    "C408",
+    "C901",
+    # Check the style of existing docstrings. Review whether they add information for callers.
+    "D200",
+    "D205",
+    "D400",
+    "D401",
+    "D415",
+    "E402",
+    "E501",
+    "E701",
+    "E702",
+    "E711",
+    "E712",
+    "E713",
+    "E714",
+    "E721",
+    "E722",
+    "E731",
+    "ERA001",
+    "EXE001",
+    "EXE002",
+    "F403",
+    # A Boolean at a call site can hide intent. Other ambiguous arguments may also need keywords.
+    "FBT",
+    "G004",
+    "I001",
+    "N801",
+    "N802",
+    "N803",
+    "N818",
+    "N999",
+    "PERF401",
+    "PERF402",
+    "PIE796",
+    "PLC0206",
+    "PLC0415",
+    "PLC1802",
+    "PLR0206",
+    "PLR0915",
+    "PLR2004",
+    "PLW0603",
+    # An explicit subprocess policy still needs a review of how failures reach the caller.
+    "PLW1510",
+    "PTH",
+    "RET505",
+    "RUF008",
+    "RUF012",
+    "RUF100",
+    "S101",
+    "SIM115",
+    "SIM118",
+    "SLF001",
+    "T201",
+    "TD003",
+    "TID251",
+    "TID252",
+    "TRY002",
+    "TRY300",
+    "UP006",
+    "UP007",
+    "UP032",
+    "UP034",
+    "UP035",
+    "UP040",
+    "UP045",
+]
+# The banned API list covers Any beyond annotations, including aliases.
+ignore = ["ANN401"]
+
+[lint.per-file-ignores]
+# Tests use assertions and literal expected values to show concrete examples.
+"tests/**" = ["S101", "PLR2004"]
+"**/tests/**" = ["S101", "PLR2004"]
+"**/test_*.py" = ["S101", "PLR2004"]
+"**/conftest.py" = ["S101", "PLR2004"]
+
+[lint.pydocstyle]
+convention = "google"
+
+[lint.flake8-tidy-imports.banned-api]
+# This list catches explicit uses. Check inferred types at untyped boundaries.
+"__future__.annotations".msg = "Do not use `from __future__ import annotations`; Python 3.14 evaluates annotations lazily."
+"typing.Any".msg = "Do not use `Any`; name the type, or use `object` and narrow it."
+"typing_extensions.Any".msg = "Do not use `Any`; name the type, or use `object` and narrow it."
+# Keep record construction consistent and validation active, including in tests.
+"dataclasses.dataclass".msg = "Use attrs for new internal records."
+"attrs.validators.disabled".msg = "Keep attrs validators enabled."
+"attrs.validators.set_disabled".msg = "Keep attrs validators enabled."
+"attr.validators.disabled".msg = "Keep attrs validators enabled."
+"attr.validators.set_disabled".msg = "Keep attrs validators enabled."
+"attr.set_run_validators".msg = "Keep attrs validators enabled."
