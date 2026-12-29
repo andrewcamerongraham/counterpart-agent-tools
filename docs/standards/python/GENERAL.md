@@ -1447,4 +1447,27 @@ def reserve_stock(code: str, minutes: int) -> None:
 - Write names and types as plain words. Do not use Sphinx roles or reStructuredText fields.
 - For an overload or a protocol method without a docstring, put `...` on the signature line. For a protocol method with a docstring, put `...` on its own line after it.
 
+- For exceptions documented under `Raises`, use executable examples where practical and cover remaining failures in automated tests. This example tests both sides of the minimum.
+
+```python
+import pytest
+
+
+def worker_count(count: int) -> int:
+    """Check the requested number of workers.
+
+    Raises:
+        ValueError: The count is less than one.
+    """
+    if count < 1:
+        raise ValueError("Choose at least one worker")
+    return count
+
+
+def test_minimum_worker_count() -> None:
+    with pytest.raises(ValueError):
+        worker_count(0)
+    assert worker_count(1) == 1
+```
+
 [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html) · [PEP 257 – Docstring Conventions](https://peps.python.org/pep-0257/)
