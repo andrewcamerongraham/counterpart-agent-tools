@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
 # SPDX-License-Identifier: MPL-2.0
 """Directional release gate for component releases.
@@ -15,30 +14,50 @@ import subprocess
 import sys
 import tomllib
 from collections import deque
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Mapping, Sequence, cast
+from typing import cast
 
 
 class CheckError(Exception):
     """Invalid or missing input. The CLI exits 2."""
 
 
-@dataclass(frozen=True)
 class Component:
     """One release-please package."""
 
-    path: str
-    name: str
+    def __init__(self, path: str, name: str) -> None:
+        self._path = path
+        self._name = name
+
+    @property
+    def path(self) -> str:
+        return self._path
+
+    @property
+    def name(self) -> str:
+        return self._name
 
 
-@dataclass(frozen=True)
 class Member:
     """One workspace member."""
 
-    name: str
-    path: str
-    dependencies: frozenset[str]
+    def __init__(self, name: str, path: str, dependencies: frozenset[str]) -> None:
+        self._name = name
+        self._path = path
+        self._dependencies = dependencies
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def path(self) -> str:
+        return self._path
+
+    @property
+    def dependencies(self) -> frozenset[str]:
+        return self._dependencies
 
 
 def run_git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -162,7 +181,7 @@ def requirement_name(requirement: str) -> str:
     match = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", requirement)
     if match is None:
         return ""
-    return match.group(1)
+    return match.groups("")[0]
 
 
 def string_list(value: object) -> list[str]:
@@ -176,28 +195,50 @@ def dependency_names(
     project: Mapping[str, object], tool: Mapping[str, object]
 ) -> set[str]:
     """Collect local dependency names from one member's pyproject.toml."""
-    names: set[str] = set()
-    for requirement in string_list(project.get("dependencies")):
-        name = requirement_name(requirement)
-        if name:
-            names.add(name)
-    optional = project.get("optional-dependencies")
-    if isinstance(optional, dict):
-        for value in cast(dict[object, object], optional).values():
-            for requirement in string_list(value):
-                name = requirement_name(requirement)
-                if name:
-                    names.add(name)
-    uv = tool.get("uv")
-    if isinstance(uv, dict):
-        sources = cast(dict[str, object], uv).get("sources")
-        if isinstance(sources, dict):
-            for source_name, source in cast(dict[object, object], sources).items():
-                if not isinstance(source_name, str) or not isinstance(source, dict):
-                    continue
-                if cast(dict[str, object], source).get("workspace") is True:
-                    names.add(source_name)
+    requirements = string_list(project.get("dependencies"))
+    optional = _table(project.get("optional-dependencies"))
+    for value in optional.values():
+        requirements.extend(string_list(value))
+    names = {name for req in requirements if (name := requirement_name(req))}
+    sources = _table(_table(tool.get("uv")).get("sources"))
+    for source_name, source in sources.items():
+        if _table(source).get("workspace") is True:
+            names.add(source_name)
     return names
+
+
+def _table(value: object) -> dict[str, object]:
+    """Return a TOML table or an empty mapping for a missing or invalid table."""
+    return cast(dict[str, object], value) if isinstance(value, dict) else {}
+
+
+def _add_member(
+    root: Path, revision: str, path: str, members: dict[str, Member]
+) -> None:
+    document = read_toml_at(
+        root,
+        revision,
+        f"{path}/pyproject.toml" if path != "." else "pyproject.toml",
+    )
+    if document is None:
+        return
+    project = document.get("project")
+    if not isinstance(project, dict):
+        return
+    project_map = cast(dict[str, object], project)
+    name = project_map.get("name")
+    if not isinstance(name, str) or not name:
+        name = Path(path).name or "root"
+    tool_map = _table(document.get("tool"))
+    dependencies = {
+        normalize(dependency)
+        for dependency in dependency_names(project_map, tool_map)
+        if dependency
+    }
+    key = normalize(name)
+    if key in members:
+        raise CheckError(f"duplicate workspace package name: {name}")
+    members[key] = Member(name=key, path=path, dependencies=frozenset(dependencies))
 
 
 def workspace_members(root: Path, revision: str) -> dict[str, Member]:
@@ -207,48 +248,11 @@ def workspace_members(root: Path, revision: str) -> dict[str, Member]:
         raise CheckError(f"pyproject.toml is missing at {revision}")
     members: dict[str, Member] = {}
 
-    def add_member(path: str) -> None:
-        document = read_toml_at(
-            root,
-            revision,
-            f"{path}/pyproject.toml" if path != "." else "pyproject.toml",
-        )
-        if document is None:
-            return
-        project = document.get("project")
-        if not isinstance(project, dict):
-            return
-        project_map = cast(dict[str, object], project)
-        name = project_map.get("name")
-        if not isinstance(name, str) or not name:
-            name = Path(path).name or "root"
-        tool = document.get("tool")
-        tool_map = cast(dict[str, object], tool) if isinstance(tool, dict) else {}
-        dependencies = {
-            normalize(dependency)
-            for dependency in dependency_names(project_map, tool_map)
-            if dependency
-        }
-        key = normalize(name)
-        if key in members:
-            raise CheckError(f"duplicate workspace package name: {name}")
-        members[key] = Member(name=key, path=path, dependencies=frozenset(dependencies))
-
-    add_member(".")
-    tool = root_pyproject.get("tool")
-    patterns: list[str] = []
-    excludes: list[str] = []
-    if isinstance(tool, dict):
-        uv = cast(dict[str, object], tool).get("uv")
-        if isinstance(uv, dict):
-            workspace = cast(dict[str, object], uv).get("workspace")
-            if isinstance(workspace, dict):
-                patterns = string_list(
-                    cast(dict[str, object], workspace).get("members")
-                )
-                excludes = string_list(
-                    cast(dict[str, object], workspace).get("exclude")
-                )
+    _add_member(root, revision, ".", members)
+    uv = _table(_table(root_pyproject.get("tool")).get("uv"))
+    workspace = _table(uv.get("workspace"))
+    patterns = string_list(workspace.get("members"))
+    excludes = string_list(workspace.get("exclude"))
     if patterns:
         tree = git_text(root, "ls-tree", "-r", "--name-only", revision)
         directories: set[str] = set()
@@ -265,7 +269,7 @@ def workspace_members(root: Path, revision: str) -> dict[str, Member]:
             ) and not any(
                 fnmatch.fnmatchcase(directory, pattern) for pattern in excludes
             ):
-                add_member(directory)
+                _add_member(root, revision, directory, members)
     return members
 
 
@@ -322,7 +326,7 @@ def dependant_component_paths(
     by_name: Mapping[str, str],
     by_path: Mapping[str, str],
 ) -> set[str]:
-    """Registered components that depend on this component in one revision."""
+    """Find registered components that depend on this component in one revision."""
     start = component_member(members, component)
     if start is None:
         return set()
@@ -347,11 +351,11 @@ def version_parts(version: str) -> tuple[int, int, int, str]:
     )
     if match is None:
         raise CheckError(f"invalid semantic version: {version}")
-    prerelease = match[4] or ""
+    major, minor, patch, prerelease = match.groups("")
     for identifier in prerelease.split("."):
         if identifier.isdigit() and len(identifier) > 1 and identifier.startswith("0"):
             raise CheckError(f"invalid semantic version: {version}")
-    return int(match[1]), int(match[2]), int(match[3]), prerelease
+    return int(major), int(minor), int(patch), prerelease
 
 
 def increased(base: str, head: str) -> bool:
@@ -396,6 +400,38 @@ def package_changed(root: Path, tag: str, head: str, path: str) -> bool:
     raise CheckError(result.stderr.strip() or f"git diff failed for {path}")
 
 
+def _required_bumps(
+    root: Path,
+    head: str,
+    proposed: Sequence[tuple[Component, str]],
+    base_components: Mapping[str, Component],
+    head_members: Mapping[str, Member],
+    head_components: Mapping[str, Component],
+) -> set[str]:
+    """Collect dependants from both the previous release and the proposed revision."""
+    by_name, by_path = registered_maps(head_components)
+    owed: set[str] = set()
+    for component, base_version in proposed:
+        if base_version != "0.0.0":
+            previous = base_components.get(component.path, component)
+            tag = f"{previous.name}-v{base_version}"
+            if not tag_exists(root, tag):
+                raise CheckError(f"missing release tag for previous version: {tag}")
+            tag = resolve_revision(root, f"refs/tags/{tag}")
+            changed = package_changed(root, tag, head, component.path)
+            old_members = workspace_members(root, tag)
+            if not changed:
+                continue
+            old_components = components(read_config(root, tag))
+            old_by_name, old_by_path = registered_maps(old_components)
+            previous = old_components.get(component.path, component)
+            owed |= dependant_component_paths(
+                previous, old_members, old_by_name, old_by_path
+            )
+        owed |= dependant_component_paths(component, head_members, by_name, by_path)
+    return owed
+
+
 def check(root: Path, base: str, head: str) -> int:
     """Apply the directional release rule and return the CLI exit status."""
     base = resolve_revision(root, base)
@@ -421,53 +457,29 @@ def check(root: Path, base: str, head: str) -> int:
         for version in manifest.values():
             version_parts(version)
     head_members = workspace_members(root, head)
-    by_name, by_path = registered_maps(head_components)
 
-    proposed: list[tuple[Component, str, str]] = []
+    proposed: list[tuple[Component, str]] = []
     for path, component in head_components.items():
         base_version = base_manifest.get(path, "0.0.0")
         head_version = head_manifest.get(path, "0.0.0")
         if increased(base_version, head_version):
-            proposed.append((component, base_version, head_version))
+            proposed.append((component, base_version))
     if not proposed:
         return 0
 
-    owed: set[str] = set()
-    for component, base_version, _head_version in proposed:
-        first_release = base_version == "0.0.0"
-        if first_release:
-            changed = True
-            old_members: dict[str, Member] | None = None
-        else:
-            previous = base_components.get(component.path, component)
-            tag = f"{previous.name}-v{base_version}"
-            if not tag_exists(root, tag):
-                raise CheckError(f"missing release tag for previous version: {tag}")
-            tag = resolve_revision(root, f"refs/tags/{tag}")
-            changed = package_changed(root, tag, head, component.path)
-            old_members = workspace_members(root, tag)
-        if not changed:
-            continue
-        owed |= dependant_component_paths(component, head_members, by_name, by_path)
-        if old_members is not None:
-            old_components = components(read_config(root, tag))
-            old_by_name, old_by_path = registered_maps(old_components)
-            previous = old_components.get(component.path, component)
-            owed |= dependant_component_paths(
-                previous, old_members, old_by_name, old_by_path
-            )
-
-    missing: list[str] = []
-    for path in sorted(owed):
-        base_version = base_manifest.get(path, "0.0.0")
-        head_version = head_manifest.get(path, "0.0.0")
-        if not increased(base_version, head_version):
-            missing.append(path)
-    if missing:
-        for path in missing:
-            print(f"missing required dependant bump: {path}", file=sys.stderr)
-        return 1
-    return 0
+    owed = _required_bumps(
+        root, head, proposed, base_components, head_members, head_components
+    )
+    missing = [
+        path
+        for path in sorted(owed)
+        if not increased(
+            base_manifest.get(path, "0.0.0"), head_manifest.get(path, "0.0.0")
+        )
+    ]
+    for path in missing:
+        sys.stderr.write(f"missing required dependant bump: {path}\n")
+    return 1 if missing else 0
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
@@ -485,7 +497,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return check(Path(arguments.repo), arguments.base, arguments.head)
     except CheckError as error:
-        print(str(error), file=sys.stderr)
+        sys.stderr.write(f"{error}\n")
         return 2
 
 

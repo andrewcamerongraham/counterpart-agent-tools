@@ -19,6 +19,7 @@ Run these commands from the repository root. The suite is offline and needs no s
 uv sync --locked
 uv run ruff check .
 uv run ruff format --check .
+uv run ty check --config-file config/python/ty.toml .
 uv run mypy .
 uv run mypy .github/scripts/release_check.py
 uv run pytest
@@ -34,7 +35,7 @@ uv run pre-commit run --all-files
 ```
 
 The hooks run the same whole-tree `uv run` lint, format and type commands as CI. Pytest is not a hook.
-The whole-tree type command is `uv run mypy .`.
+Both ty and mypy check the whole tree.
 Mypy skips dot-directories during recursive discovery. CI and pre-commit also run a separate `uv run mypy .github/scripts/release_check.py` check.
 
 ## Workspace and components
