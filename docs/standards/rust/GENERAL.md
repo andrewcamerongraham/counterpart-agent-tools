@@ -702,7 +702,7 @@ record! {
 }
 ```
 
-A caller can use Vec<u64> as the field type and choose whether the record is public. The macro preserves the requested `Debug` support.
+A caller can use `Vec<u64>` as the field type and choose whether the record is public. The macro preserves the requested `Debug` support.
 
 [Rust API Guidelines · macros](https://rust-lang.github.io/api-guidelines/macros.html)
 
