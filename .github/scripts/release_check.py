@@ -18,46 +18,28 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
+import attrs
+
 
 class CheckError(Exception):
     """Invalid or missing input. The CLI exits 2."""
 
 
+@attrs.frozen
 class Component:
     """One release-please package."""
 
-    def __init__(self, path: str, name: str) -> None:
-        self._path = path
-        self._name = name
-
-    @property
-    def path(self) -> str:
-        return self._path
-
-    @property
-    def name(self) -> str:
-        return self._name
+    path: str
+    name: str
 
 
+@attrs.frozen
 class Member:
     """One workspace member."""
 
-    def __init__(self, name: str, path: str, dependencies: frozenset[str]) -> None:
-        self._name = name
-        self._path = path
-        self._dependencies = dependencies
-
-    @property
-    def name(self) -> str:
-        return self._name
-
-    @property
-    def path(self) -> str:
-        return self._path
-
-    @property
-    def dependencies(self) -> frozenset[str]:
-        return self._dependencies
+    name: str
+    path: str
+    dependencies: frozenset[str]
 
 
 def run_git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
