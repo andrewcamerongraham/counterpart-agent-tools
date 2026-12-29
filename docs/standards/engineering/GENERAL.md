@@ -134,9 +134,17 @@ Path("orders.db").unlink()
 - A command or service can finish normally and still reply with an error or with nothing. For mixed output, isolate the JSON first. Parse the reply and check each level of it before you report success.
 - Raise a different error for no output, for a reported failure and for a missing identifier that you need.
 - If you cannot parse the reply, include the bad text in the error, but never include secrets.
-- Delete the old result file before you start a job that writes a new one. Otherwise, you may read the old file as the new result.
-
 [subprocess — Subprocess management](https://docs.python.org/3/library/subprocess.html) · [json — JSON encoder and decoder](https://docs.python.org/3/library/json.html)
+
+#### Check that a result belongs to the current run
+
+Use a fresh output path or verify that the result belongs to this run. Remove stale output only from a path the run owns exclusively. When readers share a file, replace it atomically after validating the new result.
+
+Deleting a shared file first leaves readers with no report. Atomic replacement protects readers. A3 separately protects writers from losing each other’s updates.
+
+**Example** — An export fails halfway through. Readers can still open yesterday’s complete report. The failed run must not claim yesterday’s report as its own.
+
+[Python · Atomic file replacement](https://docs.python.org/3/library/os.html#os.replace)
 
 ## Functions and classes
 
@@ -668,6 +676,16 @@ def test_discount_reduces_the_price() -> None:
 
 [Change-Detector Tests Considered Harmful](https://testing.googleblog.com/2015/01/testing-on-toilet-change-detector-tests.html) · [Unit Testing](https://abseil.io/resources/swe-book/html/ch12.html)
 
+#### Test what a setting changes
+
+Supply values on both sides of the decision. Assert the effect through the public interface. Check a particular default only when that default is itself a requirement.
+
+A test that only checks the default value can pass when the program ignores the setting entirely.
+
+**Example** — Submit a batch of five items. With a limit of four it must be rejected. With a limit of five it must be accepted. A change to the production default should leave both tests valid.
+
+[Google · Change-detector tests](https://testing.googleblog.com/2015/01/testing-on-toilet-change-detector-tests.html)
+
 ### 78. Test the cases a reader could easily get wrong
 
 A special case looks like something to tidy away. A test that fails when someone uses the obvious approach shows why it is there, so it needs no comment.
@@ -754,6 +772,16 @@ def test_total_command(tmp_path: Path) -> None:
 
 [Unit Testing](https://abseil.io/resources/swe-book/html/ch12.html) · [The Practical Test Pyramid](https://martinfowler.com/articles/practical-test-pyramid.html) · [Demystifying evals for AI agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)
 
+#### Share expensive setup without hiding independent cases
+
+Keep a real test through the public entry point for each promised behavior. Reuse one expensive run for observations of that same result. Give independent scenarios separate tests that can run alone.
+
+Repeating the same export wastes time. Combining unrelated cases can hide a second failure.
+
+**Example** — Generate one archive and check its manifest and contents. Test an unreadable source separately so it still runs if archive creation fails.
+
+[Google · Larger testing](https://abseil.io/resources/swe-book/html/ch14.html)
+
 ### 82. Replace only costly, unsafe or uncontrollable outside dependencies in tests
 
 A stand-in cannot prove how the real dependency behaves. Exercise the real decision and check its effect.
@@ -825,6 +853,26 @@ def test_imports_the_copy_under_test() -> None:
 
 [Good Integration Practices](https://docs.pytest.org/en/stable/explanation/goodpractices.html) · [Flaky tests](https://docs.pytest.org/en/stable/explanation/flaky.html)
 
+#### Make production unreachable from tests
+
+Resolve destinations once at startup. Pass isolated storage, queues and endpoints to the code under test. If a destination is missing, stop or use a harmless sandbox. Enforce the isolation in the runner as well.
+
+A missing setting should never turn a test into a live operation.
+
+**Example** — Run an export test with the destination omitted. It should fail safely even if the developer normally has access to the live storage account. The test environment must have no route or credentials to write there.
+
+[Bazel · Test environments](https://bazel.build/reference/test-encyclopedia)
+
+#### Reuse a build only when its inputs match
+
+Before reusing a build, verify the inputs that affect it, including source, dependencies, build options and toolchain. Rebuild when the evidence is incomplete. Check which artifact the test actually loaded.
+
+A passing test of a different build gives false confidence.
+
+**Example** — Run the same commit twice, once with a feature enabled and once without it. A cache keyed only by commit can run both tests against the same binary.
+
+[Bazel · Remote caching](https://bazel.build/remote/caching)
+
 ### 85. Save the data, load it again and compare
 
 Code can report a successful save and still lose data or write to the wrong place.
@@ -883,6 +931,16 @@ For example, if a change affects warehouse delivery, run the relevant delivery t
 - Defer unrelated expensive tests only when the repository allows it. Investigate and fix their failures.
 
 [Test Sizes](https://testing.googleblog.com/2010/12/test-sizes.html) · [How to mark test functions with attributes](https://docs.pytest.org/en/stable/how-to/mark.html) · [Testing Overview](https://abseil.io/resources/swe-book/html/ch11.html)
+
+#### Use the smallest workload that exposes the fault
+
+Choose the number of workers, input size and nested processes the test needs. Include startup and cleanup when measuring cost. Keep a full-scale check where the behavior depends on scale.
+
+Reducing the input without checking the failure can make a test fast by removing the condition it protects.
+
+**Example** — A collision between two writers needs two writers coordinated at the same step. A test of a 1,000-item limit needs cases at 1,000 and 1,001.
+
+[Bazel · Test environments](https://bazel.build/reference/test-encyclopedia)
 
 ### 88. Prove what a test protects before changing it and review each removal
 
@@ -967,6 +1025,28 @@ The same misunderstanding can shape both the brief and the tests. Ask what shoul
 
 [Example Mapping](https://cucumber.io/docs/bdd/example-mapping/) · [Review AI-generated code](https://docs.github.com/en/copilot/tutorials/review-ai-generated-code) · [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html)
 
+### Clean up every resource and process a test starts
+
+Give every resource an owner and arrange cleanup before the next step can fail. A test may launch a detached process only if the test or its runner can track, stop and verify the exit of that process and all its descendants, even after the launcher exits. If it cannot do that, do not launch it.
+
+On success, failure, cancellation or timeout, stop owned processes, wait for them to exit and verify that none remain. If cleanup cannot be confirmed, report a test failure. Release dependent resources first. If the test itself can be killed, put an independent supervisor in charge before launch.
+
+A worker left running can hold a port or keep writing to files used by the next test.
+
+**Example** — A test starts a server through a launcher that exits immediately. Make client setup fail. Verify that the server and its workers stop before the temporary directory is removed. Repeat with a timeout that interrupts the test.
+
+[pytest · Safe fixture structure](https://docs.pytest.org/en/stable/how-to/fixtures.html) · [Linux service cleanup](https://man7.org/linux/man-pages/man5/systemd.kill.5.html) · [Windows job objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
+
+### Wait for evidence that the work is ready
+
+Wait for an observable event. Use a timeout to stop a stalled test. When elapsed time is part of the requirement, control the clock and let triggered work finish before checking the result.
+
+A real sleep can be too short on a loaded machine and waste time everywhere else.
+
+**Example** — Wait for the scheduler to confirm the timer is registered. Advance the test clock to just before expiry, then to expiry. Check that the task runs exactly once.
+
+[Go · Testing time](https://go.dev/blog/testing-time)
+
 ## How we work
 
 ### 93. Agree on the problem and what counts as success before coding or reviewing
@@ -1019,6 +1099,16 @@ def greet(name: str) -> str:
 - Find the step everyone waits for, for example by timing the work. Try removing it before speeding it up.
 
 [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html) · [Andrej Karpathy Skills](https://github.com/multica-ai/andrej-karpathy-skills)
+
+#### Check what would be hard to undo
+
+Before choosing the simplest solution, identify decisions that users or stored data will depend on. Protect those boundaries now. Defer features that are cheap to add later.
+
+A short implementation can still lock users into an expensive migration.
+
+**Example** — Adding a second export format can wait. If customers keep the first export for years, give it a version from the start so future readers can distinguish formats.
+
+[Fowler · YAGNI](https://martinfowler.com/bliki/Yagni.html)
 
 ### 96. Give each change one clear purpose
 
