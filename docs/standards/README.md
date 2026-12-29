@@ -2,13 +2,13 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Shared standards
 
-**General standards** apply to routine work. Start with [engineering](engineering/GENERAL.md). For Python projects, also read [Python](python/GENERAL.md).
+**General standards** apply to routine work. Start with [engineering](engineering/GENERAL.md). For Python projects, also read [Python](python/GENERAL.md). For Rust projects, read [Rust](rust/GENERAL.md).
 
 **Task-specific standards** apply whenever you perform the task they describe. For example, use the [engineering guide](engineering/TASK-SPECIFIC.md) when replacing a service and the [Python guide](python/TASK-SPECIFIC.md) when generating Python code.
 
 Use the [architecture principles](ARCHITECTURE.md) for design decisions.
 
-Rule numbers stay fixed across subjects. Gaps identify retired or project-specific entries.
+Engineering and Python share a numbering scheme. Rust uses R numbers. Gaps identify retired or project-specific entries.
 
 Each repository sets its own checks, exceptions and branch policy. The orchestrator owns agent assignments, sessions, handoffs, path permissions and retries.
 
