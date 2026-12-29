@@ -1,6 +1,6 @@
 <!-- SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors -->
 <!-- SPDX-License-Identifier: MPL-2.0 -->
-# Python · Everyday
+# Python · General standards
 
 [Shared standards](../README.md)
 

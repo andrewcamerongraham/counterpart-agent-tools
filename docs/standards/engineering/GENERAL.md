@@ -1,6 +1,6 @@
 <!-- SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors -->
 <!-- SPDX-License-Identifier: MPL-2.0 -->
-# Engineering · Everyday
+# Engineering · General standards
 
 [Shared standards](../README.md)
 
@@ -363,7 +363,7 @@ def send_orders(orders: Sequence[Order]) -> None:
 - Name complex parts and assign the combined test to a descriptive Boolean before the branch. Keep `isinstance` and `is not None` directly in the test so the checker can narrow the type. Prefer returning final conversions directly. Otherwise prefer a new name for a changed type.
 - Use `a if condition else b` for simple choices. For complex choices, assign in each branch of a full `if` and `else`. Never choose with `and` and `or`. For instance, `is_member and 0 or 500` always gives 500.
 - Use `match` instead of an `if`/`elif` chain for a value or tuple of conditions.
-- Prefer standard iteration tools when they make a loop easier to follow. Keep nested loops when the inner collection depends on the outer item or you need to break out of just one loop. See Everyday 56 for Python examples.
+- Prefer standard iteration tools when they make a loop easier to follow. Keep nested loops when the inner collection depends on the outer item or you need to break out of just one loop. See [General 56](../python/GENERAL.md#rule-56) for Python examples.
 
 [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html) · [too-many-nested-blocks (PLR1702)](https://docs.astral.sh/ruff/rules/too-many-nested-blocks/) · [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html)
 

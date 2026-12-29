@@ -1,6 +1,6 @@
 <!-- SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors -->
 <!-- SPDX-License-Identifier: MPL-2.0 -->
-# Engineering · Special jobs
+# Engineering · Task-specific standards
 
 [Shared standards](../README.md)
 
@@ -751,7 +751,7 @@ An application programming interface (API) tells callers which operations they c
 
 An agent looking up one function should be able to find it without loading the entire manual.
 
-- Build the index alongside the reference from the authoritative API definition in Special 37. Publish it with the matching release. Markdown is suitable for the generated output.
+- Build the index alongside the reference from the authoritative API definition in [Task-specific 37](#rule-37). Publish it with the matching release. Markdown is suitable for the generated output.
 - Give each public entry its name, a brief purpose and a link to its detailed reference. Keep signatures, supported keywords, related calls and worked examples on the linked pages.
 - Start with the index and open the relevant pages. Check every link against the published version.
 
