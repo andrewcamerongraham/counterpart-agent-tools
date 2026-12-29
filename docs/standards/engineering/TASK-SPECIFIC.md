@@ -8,8 +8,6 @@
 
 You need this section if your code runs inside another program, such as an editor or a drawing application. That program is called the host.
 
-<a id="rule-1"></a>
-
 ### 1. Keep code that needs the host short and separate
 
 Code that can run only inside the host is hard to test. Move the real work into ordinary functions and classes.
@@ -36,8 +34,6 @@ def main(app: DrawingApp) -> None:
 
 [Hexagonal Architecture](https://alistair.cockburn.us/hexagonal-architecture/) · [Class type assignability](https://typing.python.org/en/latest/spec/class-compat.html)
 
-<a id="rule-2"></a>
-
 ### 2. Test every way the program runs, including inside its host
 
 A plugin can pass every separate test and still fail to load in the host. Calling your own callback does not show that the host ever calls it.
@@ -49,8 +45,6 @@ A plugin can pass every separate test and still fail to load in the host. Callin
 
 [Testing Overview](https://abseil.io/resources/swe-book/html/ch11.html) · [The Practical Test Pyramid](https://martinfowler.com/articles/practical-test-pyramid.html) · [How to manage logging](https://docs.pytest.org/en/stable/how-to/logging.html)
 
-<a id="rule-3"></a>
-
 ### 3. Log user errors and problems with required data, show a dialog when possible, then raise
 
 A dialog alone is never seen when a script runs the program without windows. A log message alone lets the program continue without something it needs.
@@ -61,8 +55,6 @@ A dialog alone is never seen when a script runs the program without windows. A l
 - For example, in a Qt Widgets application you can check whether `isinstance(QApplication.instance(), QApplication)` is true.
 
 [PySide6.QtWidgets.QApplication](https://doc.qt.io/qtforpython-6/PySide6/QtWidgets/QApplication.html) · [logging — Logging facility for Python](https://docs.python.org/3/library/logging.html)
-
-<a id="rule-4"></a>
 
 ### 4. Register event handlers in a function that is safe to call twice
 
@@ -83,8 +75,6 @@ def register_handlers() -> None:
 - Use a set for hashable handlers when duplicate registrations must have no effect and order does not matter.
 
 [Signals](https://docs.djangoproject.com/en/5.2/topics/signals/) · [Built-in Types](https://docs.python.org/3/library/stdtypes.html)
-
-<a id="rule-5"></a>
 
 ### 5. Stop a handler from triggering itself
 
@@ -111,15 +101,11 @@ class Handlers:
 
 [contextlib — Utilities for with-statement contexts](https://docs.python.org/3/library/contextlib.html)
 
-<a id="rule-6"></a>
-
 ### 6. Run a batch action once, even when an event arrives for every item
 
 If importing 500 orders sends 500 events, a handler that emails a summary must still send one email. Record that the action has run for this batch, and check that record first.
 
 [Making retries safe with idempotent APIs](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/)
-
-<a id="rule-8"></a>
 
 ### 8. Test that a workaround is necessary and detect when it can be removed
 
@@ -136,8 +122,6 @@ If a vendor loses metadata when saving a file, test the same round trip twice. U
 
 You need this section if your program writes Python, TOML, INI or JSON, or changes a system to match a description.
 
-<a id="rule-9"></a>
-
 ### 9. Pass values to an existing script instead of writing a new one
 
 With a script in the repository, you can review the exact code before it runs.
@@ -152,8 +136,6 @@ subprocess.run([sys.executable, "greet_customer.py", customer], check=True)
 
 - Generate Python only if a script with arguments cannot do the job.
 - Let a generated script do only two things: import a module from the repository and call one function.
-
-<a id="rule-11"></a>
 
 ### 11. Quote each part of a TOML key separately
 
@@ -181,8 +163,6 @@ header = f"[shops.{format_key_part(shop)}]"
 
 [TOML specification](https://toml.io/en/v1.0.0)
 
-<a id="rule-13"></a>
-
 ### 13. Preserve significant INI key case and normalize extensions when choosing a parser
 
 `ConfigParser` changes every key to lowercase, so `ApiKey` comes back as `apikey`. An exact comparison of extensions rejects `orders.JSON`, although it holds the same kind of data as `orders.json`.
@@ -201,8 +181,6 @@ is_json = path.suffix.removeprefix(".").lower() == "json"
 - When the extension selects the parser, ignore case and the leading dot.
 
 [configparser — Configuration file parser](https://docs.python.org/3/library/configparser.html) · [pathlib — Object-oriented filesystem paths](https://docs.python.org/3/library/pathlib.html)
-
-<a id="rule-15"></a>
 
 ### 15. Prefer describing the result and letting ordinary code work out the steps
 
@@ -226,8 +204,6 @@ orders:
 ## Web services
 
 You need this section if you call a web service or run one.
-
-<a id="rule-16"></a>
 
 ### 16. Raise an error for every HTTP status of 400 or higher
 
@@ -255,8 +231,6 @@ if response.status >= http.HTTPStatus.BAD_REQUEST:
 
 You need this section if your code runs for a long time, runs in the background, or sends work to other machines or threads.
 
-<a id="rule-17"></a>
-
 ### 17. Make a long task safe to stop and restart
 
 A long task will sometimes be interrupted. It must continue from where it stopped, without doing something twice, such as charging a customer again.
@@ -279,8 +253,6 @@ for order in orders:
 
 [Making retries safe with idempotent APIs](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/)
 
-<a id="rule-18"></a>
-
 ### 18. Retry only when the earlier attempt can no longer be running
 
 Two attempts at once can do the same work twice or overwrite each other's results.
@@ -289,8 +261,6 @@ Two attempts at once can do the same work twice or overwrite each other's result
 - Keep the results that are complete, and retry only the unfinished work.
 - Stay within the project's retry limit.
 - If you cannot read a job's test output, keep it and record what kind of failure it was.
-
-<a id="rule-19"></a>
 
 ### 19. Check everything a job needs before the work starts
 
@@ -316,8 +286,6 @@ def submit(queue: PrintQueue, order: Order) -> None:
 
 [The Twelve-Factor App — III. Config](https://12factor.net/config) · [Role of Release Engineer and Best Practices](https://sre.google/sre-book/release-engineering/)
 
-<a id="rule-20"></a>
-
 ### 20. Give overlapping runs separate build folders and shell environments
 
 Runs that overlap must keep everything they write separate, or one can overwrite the other. Never use one build folder for two branches.
@@ -333,8 +301,6 @@ build --output "/shared/builds/invoices/$branch/$run_id"
 - Put the folder where every worker can read it, and confirm that before you submit the job. Do not use someone's home folder or a place where other software is installed.
 
 [Role of Release Engineer and Best Practices](https://sre.google/sre-book/release-engineering/)
-
-<a id="rule-21"></a>
 
 ### 21. Record each failed item and continue with independent items in the batch
 
@@ -354,15 +320,11 @@ save_for_retry(failures)
 
 [Handling errors for an SQS event source in Lambda](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-errorhandling.html)
 
-<a id="rule-22"></a>
-
 ### 22. Measure complete runs to choose the number of workers
 
 More workers can be slower if they all wait for the same disk or database. Time the whole job with, for example, 2, 4 and 8 workers. Leave some of the machine free for people who are using it.
 
 [Improve and Optimize Data Processing Pipelines](https://sre.google/workbook/data-processing/)
-
-<a id="rule-23"></a>
 
 ### 23. Make a background job leave the same results as doing the work immediately
 
@@ -385,8 +347,6 @@ def finish_job(order_id: str, total: Decimal, orders: OrderStore) -> None:
 
 [AIP-180: Backwards compatibility](https://google.aip.dev/180) · [Improve and Optimize Data Processing Pipelines](https://sre.google/workbook/data-processing/)
 
-<a id="rule-24"></a>
-
 ### 24. Record what the program is about to do, where, and for whom
 
 If a copy fails and you logged nothing first, nobody knows which files were involved.
@@ -405,8 +365,6 @@ with tracer.start_as_current_span("export_invoice"):
 - Never put secrets in any field.
 
 [Instrumentation](https://opentelemetry.io/docs/languages/python/instrumentation/) · [Logging cookbook](https://docs.python.org/3/howto/logging-cookbook.html)
-
-<a id="rule-25"></a>
 
 ### 25. When threads share a local SQLite file, give each its own connection
 
@@ -434,13 +392,9 @@ def save_orders(order_ids: Iterable[str], *, timeout_seconds: float) -> None:
 
 You need this section if your program calls a language model, or if you build or configure the tools that run AI agents.
 
-<a id="rule-26"></a>
-
 ### 26. Never treat a model’s cut-off reply as a result
 
 A model stops when it reaches its token limit, which caps the length of its reply. The text may look complete when it is not. If the limit cut the reply off, retry once with a higher limit. Never store the partial reply as a result.
-
-<a id="rule-30"></a>
 
 ### 30. Rerun the original task after you change an agent's instructions
 
@@ -450,8 +404,6 @@ Reading new instructions does not tell you whether an agent will act differently
 - To show the effect of one instruction, reproduce the failure with production settings. Then add only that instruction and show that the run succeeds.
 
 [Demystifying evals for AI agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)
-
-<a id="rule-31"></a>
 
 ### 31. Get a person's approval for every query an AI agent makes on sensitive data
 
@@ -466,8 +418,6 @@ One general approval would let the agent read things that nobody expected. Appro
 ## Shared data and records
 
 You need this section if you design stored data, keep its history, or combine data from several sources.
-
-<a id="rule-38"></a>
 
 ### 38. Keep the data format separate from where the data is stored
 
@@ -499,15 +449,11 @@ class Store[T]:
 
 [Hexagonal Architecture](https://alistair.cockburn.us/hexagonal-architecture/) · [Customizing (Un-)structuring](https://catt.rs/en/stable/customizing.html)
 
-<a id="rule-40"></a>
-
 ### 40. In shared data, use published names before you invent your own
 
 Other people's tools already understand published names. For example, use `dcterms:created` from Dublin Core for a creation date instead of inventing `madeOn`. Keep custom types few. Define one only when your application must make a distinction that no published name makes.
 
 [Data on the Web Best Practices](https://www.w3.org/TR/dwbp/)
-
-<a id="rule-41"></a>
 
 ### 41. Distinguish things with their own identity from the properties that describe them
 
@@ -533,15 +479,11 @@ class Document:
 
 [Data on the Web Best Practices](https://www.w3.org/TR/dwbp/) · [PROV-DM: The PROV Data Model](https://www.w3.org/TR/prov-dm/)
 
-<a id="rule-42"></a>
-
 ### 42. Mark guessed values as guesses, and let users correct them
 
 If a program works out a customer's language from their address, the result can be wrong. Without a mark, such as an `inferred: bool` field, it looks like something the customer told you.
 
 [PROV-DM: The PROV Data Model](https://www.w3.org/TR/prov-dm/)
-
-<a id="rule-43"></a>
 
 ### 43. Store when a fact was true, not only what is true now
 
@@ -578,8 +520,6 @@ class SupplierContract:
 
 [PROV-DM: The PROV Data Model](https://www.w3.org/TR/prov-dm/) · [Time Ontology in OWL](https://www.w3.org/TR/owl-time/)
 
-<a id="rule-44"></a>
-
 ### 44. Save each edit as a new version, and never change an old one
 
 If old versions can change, you cannot trust the history or compare two versions.
@@ -588,8 +528,6 @@ If old versions can change, you cannot trust the history or compare two versions
 - Store the parent branch and version on each new version so that a later merge can find the common ancestor.
 
 [git diff](https://git-scm.com/docs/git-diff) · [PROV-DM: The PROV Data Model](https://www.w3.org/TR/prov-dm/)
-
-<a id="rule-45"></a>
 
 ### 45. Identify a source file by a hash of its contents, not by its path
 
@@ -615,8 +553,6 @@ summary = Summary(text=text, source_sha256=digest)
 
 You need this section if you release a package, or deliver a Python product to other machines.
 
-<a id="rule-46"></a>
-
 ### 46. Use the language’s packaging tools and keep versions consistent across bundles
 
 A second packaging system repeats the list of dependencies, and the two lists can disagree. If you ship several bundles (groups of packages) and each chooses its own versions, they can contain different versions of the same library.
@@ -636,8 +572,6 @@ uv run --no-sync python split_bundles.py .venv bundles/
 
 [Using workspaces](https://docs.astral.sh/uv/concepts/projects/workspaces/) · [build](https://build.pypa.io/en/stable/)
 
-<a id="rule-47"></a>
-
 ### 47. Consider splitting bundles by how often packages change
 
 When small edits often cause large rebuilds, weigh the time saved against the extra work of managing more bundles. For a workspace (one repository that holds several packages), one possible split uses three bundles.
@@ -654,8 +588,6 @@ When small edits often cause large rebuilds, weigh the time saved against the ex
 
 [Optimize cache usage in builds](https://docs.docker.com/build/cache/optimize/) · [Using workspaces](https://docs.astral.sh/uv/concepts/projects/workspaces/)
 
-<a id="rule-49"></a>
-
 ### 49. Ship only the parts and versions that your users need
 
 Every extra part brings its own dependencies, and every extra Python version or operating system is another build to run.
@@ -666,15 +598,11 @@ Every extra part brings its own dependencies, and every extra Python version or 
 
 [Concise Guide for Evaluating Open Source Software](https://best.openssf.org/Concise-Guide-for-Evaluating-Open-Source-Software) · [Running variations of jobs in a workflow](https://docs.github.com/en/actions/using-jobs/using-a-matrix-for-your-jobs) · [Good Integration Practices](https://docs.pytest.org/en/stable/explanation/goodpractices.html)
 
-<a id="rule-50"></a>
-
 ### 50. If you ship the environment as a package, generate its files again at the start of every build
 
 A build that starts from old files ships old dependencies. Have a commit hook start the build task when someone edits the dependencies, so nobody has to remember to run it.
 
 [Using uv with pre-commit](https://docs.astral.sh/uv/guides/integration/pre-commit/)
-
-<a id="rule-51"></a>
 
 ### 51. Resolve configurable folders through the application’s shared settings
 
@@ -706,8 +634,6 @@ class Settings:
 
 You need this section if you rebuild a service that others use, or move an automatic check to a new place.
 
-<a id="rule-52"></a>
-
 ### 52. Preserve compatibility where existing consumers depend on it
 
 A feature branch may already have users. A merge to the main branch is a reason to check for dependencies, even if you cannot confirm a production release.
@@ -718,8 +644,6 @@ A feature branch may already have users. A merge to the main branch is a reason 
 - Ask the service owners about gaps or conflicting evidence, especially for simultaneous updates and operations that can delete data. Test the behaviour clients depend on before switching over.
 
 [Backwards compatibility](https://google.aip.dev/180) · [OpenAPI Specification](https://spec.openapis.org/oas/v3.1.1.html)
-
-<a id="rule-53"></a>
 
 ### 53. Put a check that only some projects need in a plugin, and prove it still works
 
@@ -733,8 +657,6 @@ Other projects then do not have to run it or work around it. After the move, a c
 
 ## API definition, documentation and verification
 
-<a id="rule-37"></a>
-
 ### 37. Maintain one authoritative definition of each published API
 
 An application programming interface (API) tells callers which operations they can use and what each accepts and returns. If a release makes an argument optional but the editor still marks it as required, callers get conflicting advice.
@@ -745,19 +667,15 @@ An application programming interface (API) tells callers which operations they c
 
 [Distributing type information](https://peps.python.org/pep-0561/) · [Writing type stubs](https://typing.python.org/en/latest/guides/writing_stubs.html)
 
-<a id="rule-54"></a>
-
 ### 54. Automatically generate a compact, versioned API index for AI agents
 
 An agent looking up one function should be able to find it without loading the entire manual.
 
-- Build the index alongside the reference from the authoritative API definition in [Task-specific 37](#rule-37). Publish it with the matching release. Markdown is suitable for the generated output.
+- Build the index alongside the reference from the authoritative API definition in [Task-specific 37](#37-maintain-one-authoritative-definition-of-each-published-api). Publish it with the matching release. Markdown is suitable for the generated output.
 - Give each public entry its name, a brief purpose and a link to its detailed reference. Keep signatures, supported keywords, related calls and worked examples on the linked pages.
 - Start with the index and open the relevant pages. Check every link against the published version.
 
 [Sphinx automatic summaries](https://www.sphinx-doc.org/en/master/usage/extensions/autosummary.html)
-
-<a id="rule-55"></a>
 
 ### 55. Generate API documentation deterministically and validate it automatically
 
@@ -773,8 +691,6 @@ A generator can reproduce the same mistake every time. Check the reference again
 ## Narrow Python cases
 
 You need this section only when you write the kind of code that a title names.
-
-<a id="rule-58"></a>
 
 ### 58. When each item should be visited once, mark it before following its links
 
@@ -797,8 +713,6 @@ def iter_pages(start: str, links: Mapping[str, Sequence[str]]) -> Iterator[str]:
 - You may use a stack instead of a function that calls itself when the links go deep, because Python limits how deeply calls can nest.
 
 [networkx.algorithms.traversal.depth\_first\_search](https://networkx.org/documentation/stable/_modules/networkx/algorithms/traversal/depth_first_search.html) · [5. Data Structures](https://docs.python.org/3/tutorial/datastructures.html)
-
-<a id="rule-59"></a>
 
 ### 59. Compare unpacked contents when saving changes a file’s layout or timestamps
 

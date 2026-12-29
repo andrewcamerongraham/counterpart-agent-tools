@@ -10,8 +10,6 @@ Use Python 3.14. Examples omit surrounding code and imports.
 
 You need this section if your code runs inside another program, such as an editor or a drawing application. That program is called the host.
 
-<a id="rule-7"></a>
-
 ### 7. Extend a vendor’s class through a subclass
 
 Override only the method that needs to differ, and call `super()`. Copying the vendor's code loses future fixes.
@@ -38,8 +36,6 @@ class InvoicePage(VendorPage):
 
 You need this section if your program writes Python, TOML, INI or JSON, or changes a system to match a description.
 
-<a id="rule-10"></a>
-
 ### 10. Write every text value in generated Python through one function
 
 Text can contain quotes, backslashes and line breaks. If you add the quotes yourself, such text can break the generated code or run as code.
@@ -60,8 +56,6 @@ code = f"greet({name!r})"
 
 [2. Lexical analysis](https://docs.python.org/3/reference/lexical_analysis.html) · [ast — Abstract syntax trees](https://docs.python.org/3/library/ast.html)
 
-<a id="rule-12"></a>
-
 ### 12. Verify that generated imports work in the target environment
 
 A job generator may receive a function such as `send_invoice` and write a script for another machine. The script must be able to import that function and call it with the intended behaviour.
@@ -76,8 +70,6 @@ A job generator may receive a function such as `send_invoice` and write a script
 ## Language models and agent runners
 
 You need this section if your program calls a language model, or if you build or configure the tools that run AI agents.
-
-<a id="rule-27"></a>
 
 ### 27. Use Pydantic to generate JSON Schemas for language models
 
@@ -104,8 +96,6 @@ def parse_summary(text: str) -> InvoiceSummary:
 
 You need this section if you maintain type stubs, call a host application's API, or wrap C++ code for Python. A type stub is a `.pyi` file that describes a library to the type checker.
 
-<a id="rule-32"></a>
-
 ### 32. Use type stubs that match the version you run
 
 With stubs, the type checker reports a name that does not exist. With stubs for another version, it can accept a call that fails when the program runs.
@@ -117,8 +107,6 @@ With stubs, the type checker reports a name that does not exist. With stubs for 
 
 [Automatic stub testing (stubtest)](https://mypy.readthedocs.io/en/stable/stubtest.html) · [PEP 561 – Distributing and Packaging Type Information](https://peps.python.org/pep-0561/)
 
-<a id="rule-33"></a>
-
 ### 33. Fix a wrong stub in the project that owns it, and test it on real code
 
 If you patch your own copy, everyone else still has the mistake. Some stub errors appear only in code that uses the stubs.
@@ -129,8 +117,6 @@ If you patch your own copy, everyone else still has the mistake. Some stub error
 - After the release, raise the stub version in the `pyproject.toml` of each project that uses it.
 
 [Writing and Maintaining Stub Files](https://typing.python.org/en/latest/guides/writing_stubs.html)
-
-<a id="rule-34"></a>
 
 ### 34. Describe wrapped code from another language with ordinary Python types
 
@@ -153,8 +139,6 @@ def read_cell(name: str, unit: Literal["cm", "in"]) -> int | float | str | None:
 
 [Writing and Maintaining Stub Files](https://typing.python.org/en/latest/guides/writing_stubs.html)
 
-<a id="rule-35"></a>
-
 ### 35. Build generated Python interfaces and their stubs together
 
 For a generated Python interface, build and package the stubs with the extension so their signatures stay in sync.
@@ -166,8 +150,6 @@ For a generated Python interface, build and package the stubs with the extension
 - Check code written by AI agents against the stubs.
 
 [PEP 561 – Distributing and Packaging Type Information](https://peps.python.org/pep-0561/) · [Overview](https://pybind11.readthedocs.io/en/stable/advanced/cast/overview.html)
-
-<a id="rule-36"></a>
 
 ### 36. When Python calls C++, say in the types which side frees each object
 
@@ -189,8 +171,6 @@ std::unique_ptr<Invoice> make_invoice();
 
 You need this section if you design stored data, keep its history, or combine data from several sources.
 
-<a id="rule-39"></a>
-
 ### 39. When a stored Pydantic model must be read back, use its round-trip format
 
 Ordinary output can differ from what the model accepts as input. In the functions that convert to and from stored data, write with `model_dump_json(round_trip=True)` and read with `model_validate_json(data, strict=True)`.
@@ -210,8 +190,6 @@ def parse_reply(data: str) -> _OrderReply:
 
 You need this section only when you write the kind of code that a title names.
 
-<a id="rule-56"></a>
-
 ### 56. Consider using `None` to mark the end of an iterator that cannot yield it
 
 When you call `next()` yourself, consider `next(items, None)` to mark the end. Use this only if no item can be `None`. Check explicitly with `is not None`. An item such as `0` or `""` also counts as false, so a plain truth test stops too early.
@@ -227,8 +205,6 @@ while (name := next(names, None)) is not None:
 ```
 
 [Built-in functions](https://docs.python.org/3/library/functions.html)
-
-<a id="rule-57"></a>
 
 ### 57. Add a second way to import only if the file really runs both ways
 
@@ -254,8 +230,6 @@ rate = tax.get_rate("AU")
 - If you must catch `ImportError`, handle only the case where the file has no package. Let failures inside other modules propagate.
 
 [importlib — The implementation of import](https://docs.python.org/3/library/importlib.html)
-
-<a id="rule-60"></a>
 
 ### 60. If a form is generated from an attrs class, keep display hints in the field's metadata
 

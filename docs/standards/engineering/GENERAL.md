@@ -6,8 +6,6 @@
 
 ## Errors and missing values
 
-<a id="rule-6"></a>
-
 ### 6. Raise errors that your caller can recognize and act on
 
 Callers choose what to do from the exception's class and its data. If everything raises the same class, they have to search the message text.
@@ -36,8 +34,6 @@ class GatewayBusyError(PaymentError):
 
 [8. Errors and Exceptions](https://docs.python.org/3/tutorial/errors.html) · [Built-in Exceptions](https://docs.python.org/3/library/exceptions.html)
 
-<a id="rule-7"></a>
-
 ### 7. Say in an error message what was wrong and what would work
 
 Name the argument, bad value, reason and correction so people can fix their input without reading your code. Give each invalid combination a distinct message.
@@ -61,8 +57,6 @@ if currency not in rates:
 - Build long messages in a variable before raising. For a value out of range, show only the limits that are set. For a badly formed name, show the pattern it should follow.
 
 [Built-in Exceptions](https://docs.python.org/3/library/exceptions.html) · [Built-in Functions](https://docs.python.org/3/library/functions.html)
-
-<a id="rule-9"></a>
 
 ### 9. Check inputs and settings before you start work
 
@@ -94,8 +88,6 @@ class Payments:
 
 [Built-in Exceptions](https://docs.python.org/3/library/exceptions.html) · [os — Miscellaneous operating system interfaces](https://docs.python.org/3/library/os.html) · [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html)
 
-<a id="rule-10"></a>
-
 ### 10. Make sure a change is safe before you start it
 
 If you find a problem halfway through, the data can be left partly changed or lost.
@@ -124,8 +116,6 @@ def remove_entries(cache: dict[str, int], keys: Iterable[str]) -> None:
 
 [Built-in Exceptions](https://docs.python.org/3/library/exceptions.html) · [sqlite3 — DB-API 2.0 interface for SQLite databases](https://docs.python.org/3/library/sqlite3.html) · [Controllers](https://kubernetes.io/docs/concepts/architecture/controller/)
 
-<a id="rule-11"></a>
-
 ### 11. Check that a command or request really worked
 
 By default, `subprocess.run` does not raise an error when the command fails. The program carries on as if it had worked.
@@ -150,8 +140,6 @@ Path("orders.db").unlink()
 
 ## Functions and classes
 
-<a id="rule-16"></a>
-
 ### 16. Ask before changing a public signature and warn when retiring it
 
 Code you cannot see may call a public function. Adding a required parameter to `create_invoice`, for example, breaks every existing call.
@@ -168,8 +156,6 @@ def make_invoice(customer: str) -> Invoice:
 - For a deprecation, emit `DeprecationWarning` at runtime and use `@deprecated` in the stub (the `.pyi` file of type declarations). Match the signatures.
 
 [PEP 387 – Backwards Compatibility Policy](https://peps.python.org/pep-0387/) · [PEP 702 – Marking deprecations using the type system](https://peps.python.org/pep-0702/)
-
-<a id="rule-19"></a>
 
 ### 19. Make a subclass work everywhere its parent works
 
@@ -205,8 +191,6 @@ class LoggedExporter(Exporter):
 
 [Class type assignability](https://typing.python.org/en/latest/spec/class-compat.html)
 
-<a id="rule-20"></a>
-
 ### 20. Let an object calculate its own derived values
 
 Repeated calculations can drift apart. Supplied results may contradict the fields.
@@ -232,8 +216,6 @@ class Invoice:
 - If a frozen record needs the value as soon as it exists, use `total: int = attrs.field(init=False)` and a method marked `@total.default`. That method runs before validators and can read only the fields above it. If it needs validated data, use a cached property instead.
 
 [functools — Higher-order functions and operations on callable objects](https://docs.python.org/3/library/functools.html) · [attrs: Initialization](https://www.attrs.org/en/stable/init.html) · [PEP 8 – Style Guide for Python Code](https://peps.python.org/pep-0008/)
-
-<a id="rule-21"></a>
 
 ### 21. Create objects that are ready to use
 
@@ -268,8 +250,6 @@ class ProductList:
 
 [Class type assignability](https://typing.python.org/en/latest/spec/class-compat.html)
 
-<a id="rule-26"></a>
-
 ### 26. Bound caches and use stable keys
 
 Without a limit, a cache keeps growing while the program runs. A cache on a method also keeps every object it was called on in memory.
@@ -302,8 +282,6 @@ def _get_cached_document(path: Path) -> Document:
 
 ## Names and layout
 
-<a id="rule-29"></a>
-
 ### 29. Choose names that are clear without the module name
 
 A reader often sees only the name. Prefer concise, descriptive exports that fit the project and make sense on their own. Distinguish generic exports by purpose.
@@ -333,8 +311,6 @@ exporter = InvoiceExporter()
 
 [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html) · [PEP 8 – Style Guide for Python Code](https://peps.python.org/pep-0008/) · [abc — Abstract Base Classes](https://docs.python.org/3/library/abc.html)
 
-<a id="rule-32"></a>
-
 ### 32. Deal with special cases first and leave early
 
 The main case can then stay last and unindented. The reader does not have to keep the earlier conditions in mind.
@@ -363,11 +339,9 @@ def send_orders(orders: Sequence[Order]) -> None:
 - Name complex parts and assign the combined test to a descriptive Boolean before the branch. Keep `isinstance` and `is not None` directly in the test so the checker can narrow the type. Prefer returning final conversions directly. Otherwise prefer a new name for a changed type.
 - Use `a if condition else b` for simple choices. For complex choices, assign in each branch of a full `if` and `else`. Never choose with `and` and `or`. For instance, `is_member and 0 or 500` always gives 500.
 - Use `match` instead of an `if`/`elif` chain for a value or tuple of conditions.
-- Prefer standard iteration tools when they make a loop easier to follow. Keep nested loops when the inner collection depends on the outer item or you need to break out of just one loop. See [General 56](../python/GENERAL.md#rule-56) for Python examples.
+- Prefer standard iteration tools when they make a loop easier to follow. Keep nested loops when the inner collection depends on the outer item or you need to break out of just one loop. See [General 56](../python/GENERAL.md#56-use-a-set-for-membership-and-preserve-order-when-it-matters) for Python examples.
 
 [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html) · [too-many-nested-blocks (PLR1702)](https://docs.astral.sh/ruff/rules/too-many-nested-blocks/) · [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html)
-
-<a id="rule-33"></a>
 
 ### 33. Write each piece of logic once
 
@@ -400,8 +374,6 @@ def get_greeting(order: Order) -> str:
 
 [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html) · [Code Review](https://abseil.io/resources/swe-book/html/ch09.html) · [Extract Method](https://refactoring.guru/extract-method)
 
-<a id="rule-35"></a>
-
 ### 35. Remove code your change makes obsolete
 
 Unused code still has to be read, and someone can use it by mistake.
@@ -427,8 +399,6 @@ def format_price_in_pounds(pence: int) -> str:
 
 ## Data
 
-<a id="rule-52"></a>
-
 ### 52. Version text exports that will be kept
 
 Years later, a reader needs to know which rules the file follows. The version tells it what a missing field means.
@@ -449,8 +419,6 @@ Years later, a reader needs to know which rules the file follows. The version te
 [Data on the Web Best Practices](https://www.w3.org/TR/dwbp/) · [Custom conversion](https://catt.rs/en/stable/customizing.html)
 
 ## Files and imports
-
-<a id="rule-63"></a>
 
 ### 63. Give each adjustable setting one owner and one default
 
@@ -487,8 +455,6 @@ def is_late(waited_seconds: float, settings: PaymentSettings) -> bool:
 
 [The Twelve-Factor App: config](https://12factor.net/config)
 
-<a id="rule-64"></a>
-
 ### 64. Keep credentials outside the repository, including local copies
 
 Once a key is in Git, everyone with a copy has it, and it stays in the history after you delete it. This applies to your local copy too.
@@ -508,8 +474,6 @@ api_key = os.environ["INVOICE_API_KEY"]
 
 ## Packages
 
-<a id="rule-67"></a>
-
 ### 67. Check new dependencies and get human approval before installing them
 
 A new package brings in code that nobody on the project has chosen yet. If its maintainers stop, its bugs and security holes become your problem.
@@ -523,8 +487,6 @@ A new package brings in code that nobody on the project has chosen yet. If its m
 [Evaluating open source software](https://best.openssf.org/Concise-Guide-for-Evaluating-Open-Source-Software)
 
 ## Documentation
-
-<a id="rule-71"></a>
 
 ### 71. Write a docstring only when it tells the caller something the code cannot
 
@@ -556,8 +518,6 @@ def find_price_cents(prices: Mapping[str, int], code: str) -> int | None:
 
 [Comment Sicko, by Lauren Tan](https://github.com/cursor/plugins/blob/ab87fbc2134ca71833bfb23e44ac4cb398960053/pstack/agents/comment-sicko.md) · [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html) · [Documentation](https://abseil.io/resources/swe-book/html/ch10.html)
 
-<a id="rule-72"></a>
-
 ### 72. Fix the documentation in the same change as the code
 
 A stale example can send someone looking for a function that no longer exists. Update the text and examples with the code.
@@ -581,8 +541,6 @@ def load_customer(name: str) -> Customer:
 - Never guess a signature that Python's inspection tools cannot show.
 
 [Documentation](https://abseil.io/resources/swe-book/html/ch10.html) · [inspect — Inspect live objects](https://docs.python.org/3/library/inspect.html)
-
-<a id="rule-73"></a>
 
 ### 73. Say when a callback runs and how it is called
 
@@ -618,8 +576,6 @@ Split out any unrelated work. Check how the wrapper supplies each argument. The 
 
 [PEP 257 – Docstring Conventions](https://peps.python.org/pep-0257/) · [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html) · [inspect — Inspect live objects](https://docs.python.org/3/library/inspect.html)
 
-<a id="rule-74"></a>
-
 ### 74. Write a comment only for a fact the code cannot show
 
 AI agents copy the comments they find, and nothing checks that a comment is still true. Put everything else in a name, a type or a test.
@@ -651,8 +607,6 @@ class ShippedOrder(TypedDict):
 
 [Comment Sicko, by Lauren Tan](https://github.com/cursor/plugins/blob/ab87fbc2134ca71833bfb23e44ac4cb398960053/pstack/agents/comment-sicko.md) · [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html) · [TypedDict](https://typing.python.org/en/latest/spec/typeddict.html)
 
-<a id="rule-75"></a>
-
 ### 75. Link workarounds for outside problems to a report and test when they can go
 
 A report lets you check whether the outside problem has been fixed.
@@ -675,8 +629,6 @@ rows = [row for row in rows if row]
 
 ## Tests
 
-<a id="rule-76"></a>
-
 ### 76. Decide how you will prove each requirement
 
 A requirement without planned proof is easy to call finished when it is not. A check that nobody asked for may be protecting an accident.
@@ -693,8 +645,6 @@ Write down the expected result, and link the evidence to the ticket. Cover every
 Trace each assertion to a written source such as a ticket, specification or decision. Investigate any gap and prove what the assertion protects before removing it.
 
 [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html) · [Example Mapping](https://cucumber.io/docs/bdd/example-mapping/)
-
-<a id="rule-77"></a>
 
 ### 77. Test the promised result, not how the code produces it
 
@@ -718,8 +668,6 @@ def test_discount_reduces_the_price() -> None:
 
 [Change-Detector Tests Considered Harmful](https://testing.googleblog.com/2015/01/testing-on-toilet-change-detector-tests.html) · [Unit Testing](https://abseil.io/resources/swe-book/html/ch12.html)
 
-<a id="rule-78"></a>
-
 ### 78. Test the cases a reader could easily get wrong
 
 A special case looks like something to tidy away. A test that fails when someone uses the obvious approach shows why it is there, so it needs no comment.
@@ -741,8 +689,6 @@ def test_version_10_does_not_sort_before_version_9() -> None:
 - For conversions, convert the result back and check that you get the original.
 
 [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html) · [Documentation](https://abseil.io/resources/swe-book/html/ch10.html)
-
-<a id="rule-79"></a>
 
 ### 79. Write the test first and watch it fail for the right reason
 
@@ -771,8 +717,6 @@ def refund(order_id: str) -> Receipt:
 
 [Test Driven Development](https://martinfowler.com/bliki/TestDrivenDevelopment.html) · [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html) · [Built-in Exceptions](https://docs.python.org/3/library/exceptions.html)
 
-<a id="rule-80"></a>
-
 ### 80. Do not change the acceptance tests to fit the code
 
 If the agreed refund is 50 and the code returns 40, changing the expected amount to 40 hides the failure.
@@ -783,8 +727,6 @@ If the agreed refund is 50 and the code returns 40, changing the expected amount
 - Review the correction separately and rerun the corrected test against the implementation.
 
 [Test Driven Development](https://martinfowler.com/bliki/TestDrivenDevelopment.html) · [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html)
-
-<a id="rule-81"></a>
 
 ### 81. Run behavior tests through the same entry point and path as the real caller
 
@@ -811,8 +753,6 @@ def test_total_command(tmp_path: Path) -> None:
 - To test instructions for AI agents, load every input used in production: global, shared and project instructions, memory and the skill. Include the context restored after the conversation is shortened. To prove a rule helps, show the original failure, change just that rule and run the same check again.
 
 [Unit Testing](https://abseil.io/resources/swe-book/html/ch12.html) · [The Practical Test Pyramid](https://martinfowler.com/articles/practical-test-pyramid.html) · [Demystifying evals for AI agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)
-
-<a id="rule-82"></a>
 
 ### 82. Replace only costly, unsafe or uncontrollable outside dependencies in tests
 
@@ -844,8 +784,6 @@ class FakePaymentGateway:
 
 [Test Doubles](https://abseil.io/resources/swe-book/html/ch13.html) · [Unit Testing](https://abseil.io/resources/swe-book/html/ch12.html)
 
-<a id="rule-83"></a>
-
 ### 83. Make sure each test would fail if the code were wrong
 
 A test that passes whatever the code does protects nothing. Use plain `assert` in pytest. Make clear what the test protects and what could go wrong. Explain any hidden reason beside the test.
@@ -869,8 +807,6 @@ def test_refund_never_exceeds_the_amount_paid() -> None:
 
 [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html) · [Unit Testing](https://abseil.io/resources/swe-book/html/ch12.html) · [ty suppression comments](https://docs.astral.sh/ty/suppression/)
 
-<a id="rule-84"></a>
-
 ### 84. Isolate each branch and check which package the tests run
 
 If a test uses another branch's installation or your own startup files, it can pass for you and fail for someone else.
@@ -888,8 +824,6 @@ def test_imports_the_copy_under_test() -> None:
 - Keep test data in the repository. Automatically reject tests that use files or state outside it, except a declared resource for host or integration tests.
 
 [Good Integration Practices](https://docs.pytest.org/en/stable/explanation/goodpractices.html) · [Flaky tests](https://docs.pytest.org/en/stable/explanation/flaky.html)
-
-<a id="rule-85"></a>
 
 ### 85. Save the data, load it again and compare
 
@@ -918,8 +852,6 @@ def test_saved_order_can_be_loaded(tmp_path: Path) -> None:
 
 [Unit Testing](https://abseil.io/resources/swe-book/html/ch12.html) · [Introduction to Hypothesis](https://hypothesis.readthedocs.io/en/latest/tutorial/introduction.html)
 
-<a id="rule-86"></a>
-
 ### 86. Make sure a comparison has something to find
 
 Two empty results are equal, so a test that compares them passes without checking anything.
@@ -939,8 +871,6 @@ assert load_orders(copy) == expected
 
 [Unit Testing](https://abseil.io/resources/swe-book/html/ch12.html) · [How to write and report assertions in tests](https://docs.pytest.org/en/stable/how-to/assert.html)
 
-<a id="rule-87"></a>
-
 ### 87. Run quick checks early and required tests before merging
 
 How long a test takes and what it covers are separate questions. A test of two components working together can be quick. A test of one calculation can take minutes.
@@ -953,8 +883,6 @@ For example, if a change affects warehouse delivery, run the relevant delivery t
 - Defer unrelated expensive tests only when the repository allows it. Investigate and fix their failures.
 
 [Test Sizes](https://testing.googleblog.com/2010/12/test-sizes.html) · [How to mark test functions with attributes](https://docs.pytest.org/en/stable/how-to/mark.html) · [Testing Overview](https://abseil.io/resources/swe-book/html/ch11.html)
-
-<a id="rule-88"></a>
 
 ### 88. Prove what a test protects before changing it and review each removal
 
@@ -976,8 +904,6 @@ uv run pytest --collect-only -q > tests.txt
 
 [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html) · [Testing Overview](https://abseil.io/resources/swe-book/html/ch11.html)
 
-<a id="rule-89"></a>
-
 ### 89. Show each bug with a small example and keep it as a test
 
 An example that fails without the fix and passes with it proves that you fixed that bug. As a test, it stops the bug from coming back.
@@ -996,8 +922,6 @@ def test_order_with_accented_name_is_saved(tmp_path: Path) -> None:
 - If the fix is an early check, show two things: the check raises a clear error, and without it a confusing error appears later.
 
 [Test Driven Development](https://martinfowler.com/bliki/TestDrivenDevelopment.html) · [How to use temporary directories and files in tests](https://docs.pytest.org/en/stable/how-to/tmp_path.html)
-
-<a id="rule-90"></a>
 
 ### 90. Let an automatic check decide whether the tests passed
 
@@ -1020,8 +944,6 @@ passed = executed > 0 and report.failures == 0 and report.errors == 0
 
 [Exit codes](https://docs.pytest.org/en/stable/reference/exit-codes.html) · [Managing pytest’s output](https://docs.pytest.org/en/stable/how-to/output.html) · [About protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
 
-<a id="rule-91"></a>
-
 ### 91. Treat a new failure as real until you can explain it
 
 Dismissing an unexpected failure as bad luck can hide a bug.
@@ -1033,8 +955,6 @@ Dismissing an unexpected failure as bad luck can hide a bug.
 - If someone says a failure is repaired, run the affected test to check.
 
 [Flaky tests](https://docs.pytest.org/en/stable/explanation/flaky.html)
-
-<a id="rule-92"></a>
 
 ### 92. Agree on acceptance examples with the person responsible for the requirement
 
@@ -1048,8 +968,6 @@ The same misunderstanding can shape both the brief and the tests. Ask what shoul
 [Example Mapping](https://cucumber.io/docs/bdd/example-mapping/) · [Review AI-generated code](https://docs.github.com/en/copilot/tutorials/review-ai-generated-code) · [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html)
 
 ## How we work
-
-<a id="rule-93"></a>
 
 ### 93. Agree on the problem and what counts as success before coding or reviewing
 
@@ -1065,8 +983,6 @@ For example, someone asks for "faster exports". Ask which export they mean, then
 
 [Andrej Karpathy Skills](https://github.com/multica-ai/andrej-karpathy-skills)
 
-<a id="rule-94"></a>
-
 ### 94. Fix the underlying problem and leave unrelated code alone
 
 A fault can show up far from its cause. If an invoice shows the wrong total, trace the calculation back to its owner. If refunds use the same faulty calculation, check both paths.
@@ -1076,8 +992,6 @@ A fault can show up far from its cause. If an invoice shows the wrong total, tra
 - Match the surrounding style. Leave unrelated cleanup, formatting and speculative changes for separate work.
 
 [Andrej Karpathy Skills](https://github.com/multica-ai/andrej-karpathy-skills)
-
-<a id="rule-95"></a>
 
 ### 95. Solve today's problem with the least code
 
@@ -1106,8 +1020,6 @@ def greet(name: str) -> str:
 
 [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html) · [Andrej Karpathy Skills](https://github.com/multica-ai/andrej-karpathy-skills)
 
-<a id="rule-96"></a>
-
 ### 96. Give each change one clear purpose
 
 A reviewer should be able to explain what the change achieves and how to check it.
@@ -1116,8 +1028,6 @@ A reviewer should be able to explain what the change achieves and how to check i
 - Split work when each part can be verified independently. Keep a fix together with its regression test, even when they touch several files.
 
 [Small CLs](https://google.github.io/eng-practices/review/developer/small-cls.html) · [Code Review](https://abseil.io/resources/swe-book/html/ch09.html)
-
-<a id="rule-97"></a>
 
 ### 97. Get human approval for architecture decisions and record them in `docs/adr/`
 
@@ -1129,8 +1039,6 @@ A written record tells the next person why the code is built this way, so they d
 
 [Documenting Architecture Decisions](https://www.cognitect.com/blog/2011/11/15/documenting-architecture-decisions)
 
-<a id="rule-98"></a>
-
 ### 98. Have each change reviewed by someone who did not write it
 
 Authors can miss mistakes because they already believe their work is correct.
@@ -1140,8 +1048,6 @@ Authors can miss mistakes because they already believe their work is correct.
 - Preserve the completed review. Record corrections and disagreements as new entries.
 
 [Code Review](https://abseil.io/resources/swe-book/html/ch09.html) · [A small study of reviews in a new session](https://arxiv.org/abs/2603.12123) · [OWASP Code Review Guide](https://owasp.org/www-project-code-review-guide/)
-
-<a id="rule-100"></a>
 
 ### 100. In a review, say where the problem is, how serious it is, and how you know
 
@@ -1157,8 +1063,6 @@ Someone who has not seen the review must be able to act on each finding, however
 - In every review, also ask whether the code is in the right module and could be simpler.
 
 [How to write code review comments](https://google.github.io/eng-practices/review/reviewer/comments.html) · [Conventional Comments](https://conventionalcomments.org/) · [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html)
-
-<a id="rule-101"></a>
 
 ### 101. Check finished work against the brief, not the author's summary
 
@@ -1176,8 +1080,6 @@ Summaries can mislead. Give the independent checker the brief, any explicit limi
 - For each removed test, compare the reviewer's decision with independently collected test lists. A missing decision or a rejection blocks approval.
 
 [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html) · [Building effective AI agents](https://www.anthropic.com/engineering/building-effective-agents) · [git diff](https://git-scm.com/docs/git-diff)
-
-<a id="rule-102"></a>
 
 ### 102. Check exactly what is being committed
 
@@ -1200,8 +1102,6 @@ git checkout-index --all --prefix="$clean/"
 - Fix banned imports anywhere in the staged file. For a required exception, put `# noqa: TID251` and the reason on that import.
 
 [pre-commit](https://pre-commit.com/) · [banned-api (TID251)](https://docs.astral.sh/ruff/rules/banned-api/)
-
-<a id="rule-103"></a>
 
 ### 103. Require independent automated checks before merging
 

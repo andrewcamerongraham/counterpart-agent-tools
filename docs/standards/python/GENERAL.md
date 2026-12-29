@@ -8,8 +8,6 @@ Use Python 3.14. Examples omit surrounding code and imports.
 
 ## Errors and missing values
 
-<a id="rule-1"></a>
-
 ### 1. Raise an exception instead of returning a sentinel to signal failure
 
 When a function cannot produce its promised result, raise where it fails. A sentinel is a value such as `None`, `-1` or an empty string used to signal failure. Callers can mistake it for a real result. Returning no value on success is fine.
@@ -41,8 +39,6 @@ def find_job(name: str) -> Job | None:
 - Keep established `None` results that callers rely on and add a raising function alongside. On a rewrite, reconsider the result and update callers together.
 
 [Built-in Types](https://docs.python.org/3/library/stdtypes.html) · [Built-in Exceptions](https://docs.python.org/3/library/exceptions.html)
-
-<a id="rule-2"></a>
 
 ### 2. Use a fallback for unreadable data only if the caller gave you one
 
@@ -80,8 +76,6 @@ def load_prices(
 
 [Built-in Exceptions](https://docs.python.org/3/library/exceptions.html) · [json — JSON encoder and decoder](https://docs.python.org/3/library/json.html)
 
-<a id="rule-3"></a>
-
 ### 3. Test for a missing value with `is None`
 
 `0`, `False`, `""` and an empty list all count as false in Python. A plain `if not value` therefore treats a real value as if it were missing.
@@ -103,8 +97,6 @@ if limit is None:
 - For a lookup or fallback whose results go missing together, prefer one optional tuple. Check before unpacking, check optional elements separately and check immediately after a cast. You may combine assignment and testing with `:=`.
 
 [PEP 8 – Style Guide for Python Code](https://peps.python.org/pep-0008/) · [Type narrowing](https://typing.python.org/en/latest/guides/type_narrowing.html)
-
-<a id="rule-4"></a>
 
 ### 4. Put only the line that can fail inside `try`
 
@@ -134,8 +126,6 @@ else:
 
 [PEP 8 – Style Guide for Python Code](https://peps.python.org/pep-0008/) · [8. Errors and Exceptions](https://docs.python.org/3/tutorial/errors.html)
 
-<a id="rule-5"></a>
-
 ### 5. Keep the original error when you raise a new one
 
 `raise ... from exc` records the first error as the cause of the second. The error report then shows both, so the reader can find where the problem began.
@@ -159,8 +149,6 @@ except json.JSONDecodeError as exc:
 
 [8. Errors and Exceptions](https://docs.python.org/3/tutorial/errors.html) · [PEP 8 – Style Guide for Python Code](https://peps.python.org/pep-0008/)
 
-<a id="rule-8"></a>
-
 ### 8. Use `assert` only in tests
 
 Python removes every `assert` when it runs with the `-O` option, so a check written that way can disappear in production.
@@ -178,8 +166,6 @@ if amount < 0:
 - A test may use `assert` for that purpose only if nothing else works. Put the expected fact in the assertion message and say what makes it true.
 
 [7. Simple statements](https://docs.python.org/3/reference/simple_stmts.html)
-
-<a id="rule-12"></a>
 
 ### 12. Name the logger after its module
 
@@ -200,8 +186,6 @@ _LOGGER.debug("Loaded %s orders", count)
 [Logging guide](https://docs.python.org/3/howto/logging.html)
 
 ## Functions and classes
-
-<a id="rule-13"></a>
 
 ### 13. Make every argument explain itself
 
@@ -235,8 +219,6 @@ ship(order, boxes=3, days=5, speed=Speed.FAST, insured=True)
 
 [PEP 3102 – Keyword-Only Arguments](https://peps.python.org/pep-3102/) · [PEP 692 – Using TypedDict for more precise \*\*kwargs typing](https://peps.python.org/pep-0692/) · [enum — Support for enumerations](https://docs.python.org/3/library/enum.html)
 
-<a id="rule-14"></a>
-
 ### 14. Prefer separate functions for different kinds of result
 
 If an argument decides what type comes back, every reader has to look at that argument to know what they are holding.
@@ -263,8 +245,6 @@ def export_invoice_pdf(invoice: Invoice) -> bytes:
 - When stored data decides the type, let callers choose the expected type through separate functions or overloads. If neither works, name every possible result in a union. Never use `Any`.
 
 [Flag Argument](https://martinfowler.com/bliki/FlagArgument.html) · [Overloads](https://typing.python.org/en/latest/spec/overload.html)
-
-<a id="rule-15"></a>
 
 ### 15. Keep mutable defaults and hidden state out of functions
 
@@ -293,8 +273,6 @@ def add_tag(tag: str, tags: list[str] | None = None) -> list[str]:
 
 [4. More Control Flow Tools](https://docs.python.org/3/tutorial/controlflow.html) · [attrs API Reference](https://www.attrs.org/en/stable/api.html) · [Programming FAQ](https://docs.python.org/3/faq/programming.html)
 
-<a id="rule-17"></a>
-
 ### 17. Start internal names with an underscore
 
 The underscore tells readers which names they can rely on and which may change without warning.
@@ -317,8 +295,6 @@ def _load_rates() -> dict[Country, Decimal]:  # used only inside this file
 - If you wrap a native library (one compiled from a language such as C), map native types to Python types. Hide internal names or give them a consistent prefix that tools can filter.
 
 [PEP 8 – Style Guide for Python Code](https://peps.python.org/pep-0008/) · [The Ruff Linter](https://docs.astral.sh/ruff/linter/)
-
-<a id="rule-18"></a>
 
 ### 18. Consider giving subclasses one step to implement
 
@@ -349,8 +325,6 @@ class AbstractReport(ABC):
 
 [abc — Abstract Base Classes](https://docs.python.org/3/library/abc.html) · [Type qualifiers](https://typing.python.org/en/latest/spec/qualifiers.html)
 
-<a id="rule-22"></a>
-
 ### 22. Return a changed copy of an object that stands for a value
 
 Nobody expects `a + b` to change `a`. The same is true of any object that stands for a value, such as an amount of money.
@@ -375,8 +349,6 @@ class Money:
 - `attrs.evolve` does not copy a list or dictionary inside the object. Copy it yourself if a later change would affect the original.
 
 [attrs API Reference](https://www.attrs.org/en/stable/api.html) · [typing — Support for type hints](https://docs.python.org/3/library/typing.html)
-
-<a id="rule-23"></a>
 
 ### 23. Build an object from another format in a `from_` class method
 
@@ -413,8 +385,6 @@ class Price:
 
 [typing — Support for type hints](https://docs.python.org/3/library/typing.html) · [abc — Abstract Base Classes](https://docs.python.org/3/library/abc.html)
 
-<a id="rule-24"></a>
-
 ### 24. Require only the capabilities your function needs
 
 A file reader and a vendor database can both supply orders. Requiring the database class would exclude the file reader for no reason.
@@ -441,8 +411,6 @@ def get_order_numbers(source: OrderReader) -> list[str]:
 - Add `@runtime_checkable` only for runtime checks such as `isinstance`, including in a host application. It checks for members without verifying their signatures.
 
 [typing — Support for type hints](https://docs.python.org/3/library/typing.html)
-
-<a id="rule-25"></a>
 
 ### 25. Keep a function's name and parameters when you decorate it
 
@@ -474,8 +442,6 @@ def log_call[**P, ResultT](function: Callable[P, ResultT]) -> Callable[P, Result
 - To fix some arguments, consider a named partial application, as in `join_csv_row = functools.partial(_join_row, separator=",")`.
 
 [functools — Higher-order functions and operations on callable objects](https://docs.python.org/3/library/functools.html) · [typing — Support for type hints](https://docs.python.org/3/library/typing.html)
-
-<a id="rule-27"></a>
 
 ### 27. Prefer a context manager for temporary changes
 
@@ -512,8 +478,6 @@ with _use_folder(exporter, Path("march")):
 
 ## Names and layout
 
-<a id="rule-28"></a>
-
 ### 28. Start function names with a word that says what they do
 
 These prefixes guide our own APIs. Respect existing interfaces. Python’s `dict.get` returns `None` by default on a miss.
@@ -545,8 +509,6 @@ def has_readings(sensor: Sensor) -> bool:
 
 [Names of Type Members](https://learn.microsoft.com/en-us/dotnet/standard/design-guidelines/names-of-type-members) · [Built-in Functions](https://docs.python.org/3/library/functions.html)
 
-<a id="rule-30"></a>
-
 ### 30. Use standard Python spelling unless outside code fixes the name
 
 Use `snake_case` for our functions and methods, including methods we add to a vendor subclass. Keep the exact spelling an interface requires for an override or callback. Otherwise the caller may never find it. Use `CapWords` for classes and `UPPER_SNAKE_CASE` for constants.
@@ -572,8 +534,6 @@ class OrderWindow(QWidget):
 - Use US spelling in code and documentation, such as `color` and `canceled`, unless an established project already uses another.
 
 [PEP 8 – Style Guide for Python Code](https://peps.python.org/pep-0008/) · [The Ruff Linter](https://docs.astral.sh/ruff/linter/) · [Word list](https://developers.google.com/style/word-list)
-
-<a id="rule-31"></a>
 
 ### 31. Name long types and type variables after what they mean
 
@@ -613,8 +573,6 @@ def send_reminders(index: OrderIndexType) -> None:
 
 [Type aliases](https://typing.python.org/en/latest/spec/aliases.html) · [PEP 8 – Style Guide for Python Code](https://peps.python.org/pep-0008/)
 
-<a id="rule-34"></a>
-
 ### 34. Give each fixed value a name
 
 A name says what the value means, and one definition means one place to change it.
@@ -641,8 +599,6 @@ if not data.startswith(_ORDER_FILE_SIGNATURE):
 
 ## Types
 
-<a id="rule-36"></a>
-
 ### 36. Check all Python code with the shared strict settings
 
 Excluded code escapes checks. Include old and new code, even code written or used by AI. Use the strictest practical settings. Record disabled or unavailable checks beside the configuration.
@@ -663,8 +619,6 @@ def save(order: Order, path: str | os.PathLike[str] | None = None) -> None: ...
 - Automate yes-or-no checks. Leave design and overall quality to reviewers.
 
 [ty configuration](https://docs.astral.sh/ty/reference/configuration/) · [Ruff settings](https://docs.astral.sh/ruff/settings/) · [Code Review](https://abseil.io/resources/swe-book/html/ch09.html)
-
-<a id="rule-37"></a>
 
 ### 37. Never write `Any` in a type annotation, alias or cast
 
@@ -694,8 +648,6 @@ def calculate_total(quantity: int, price: Decimal) -> Decimal:
 - Record what the checks cannot catch next to their configuration.
 
 [Special types in annotations](https://typing.python.org/en/latest/spec/special-types.html) · [Type narrowing](https://typing.python.org/en/latest/guides/type_narrowing.html)
-
-<a id="rule-38"></a>
 
 ### 38. Fix a type error before you use `cast` or silence it
 
@@ -730,8 +682,6 @@ printer.set_tray("2")  # ty: ignore[invalid-argument-type]  # package wrongly sa
 
 [ty suppression comments](https://docs.astral.sh/ty/suppression/) · [Type narrowing](https://typing.python.org/en/latest/guides/type_narrowing.html)
 
-<a id="rule-39"></a>
-
 ### 39. Find types for every package you use
 
 Without types, the checker cannot tell whether you call a package correctly. Prefer compatible types supplied by the package. Next try a PEP 561 stub package. Write local stubs for any remaining gaps as a separate task.
@@ -756,8 +706,6 @@ allowed-unresolved-imports = ["label_printer.usb"]
 
 [ty configuration](https://docs.astral.sh/ty/reference/configuration/) · [PEP 561](https://peps.python.org/pep-0561/)
 
-<a id="rule-40"></a>
-
 ### 40. Accept general types and return exact ones
 
 A general parameter type lets callers pass whatever they have. An exact result type tells them everything they can do with it.
@@ -779,8 +727,6 @@ def get_unpaid_orders(orders: Iterable[Order]) -> list[Order]:
 - Annotate functions using `yield` as `Iterator[T]`. Use `Generator[T]` for `@contextmanager` to match the decorator.
 
 [Typing best practices](https://typing.python.org/en/latest/reference/best_practices.html) · [collections.abc](https://docs.python.org/3/library/collections.abc.html) · [Generics](https://typing.python.org/en/latest/reference/generics.html)
-
-<a id="rule-41"></a>
 
 ### 41. Give shared data a read-only type
 
@@ -806,8 +752,6 @@ TAX_RATES: Mapping[Country, int] = MappingProxyType({Country.AU: 10, Country.NZ:
 
 [collections.abc](https://docs.python.org/3/library/collections.abc.html) · [Built-in types](https://docs.python.org/3/library/stdtypes.html)
 
-<a id="rule-42"></a>
-
 ### 42. Check types directly in the branch that uses them
 
 Comparing class names as text misses subclasses. A direct `isinstance` check lets the type checker know which operations are safe after the check.
@@ -830,8 +774,6 @@ charge(payment.number)
 - Inspect annotations with `get_origin` and `get_args`. Compare plain types with `is`. Handle both `Union[T, U]` and `T | U`.
 
 [Type narrowing](https://typing.python.org/en/latest/guides/type_narrowing.html) · [typing](https://docs.python.org/3/library/typing.html)
-
-<a id="rule-43"></a>
 
 ### 43. Write the full type where the first value does not show it
 
@@ -859,8 +801,6 @@ class TaxReport(Report):
 - Declare subclass settings as a `ClassVar` without a value. A type name may default to an empty string if valid. Each subclass still sets its own.
 
 [PEP 526](https://peps.python.org/pep-0526/) · [Tuples](https://typing.python.org/en/latest/spec/tuples.html) · [Class compatibility](https://typing.python.org/en/latest/spec/class-compat.html)
-
-<a id="rule-44"></a>
 
 ### 44. Show how the input type determines the result type
 
@@ -895,8 +835,6 @@ Read the second definition as “give me a sequence of one type and I return its
 Specify subclass types as in `BookShelf(Shelf[Book])`. Read-only containers can be covariant. Keep writable containers invariant.
 
 [Generics](https://typing.python.org/en/latest/reference/generics.html) · [typing](https://docs.python.org/3/library/typing.html)
-
-<a id="rule-45"></a>
 
 ### 45. Use records for named fields and describe fixed dictionary interfaces
 
@@ -936,8 +874,6 @@ type JsonValueType = (
 
 [PEP 692](https://peps.python.org/pep-0692/) · [typing](https://docs.python.org/3/library/typing.html) · [json](https://docs.python.org/3/library/json.html)
 
-<a id="rule-46"></a>
-
 ### 46. Give a fixed set of choices its own type
 
 A misspelled string can send Python down the wrong branch without warning. If you misspell the name of an enum member, the type checker reports it.
@@ -972,8 +908,6 @@ def can_cancel(status: OrderStatus) -> bool:
 
 [enum](https://docs.python.org/3/library/enum.html) · [typing](https://docs.python.org/3/library/typing.html)
 
-<a id="rule-47"></a>
-
 ### 47. Import types normally
 
 Omit `from __future__ import annotations`. It turns annotations into strings and can break code that reads them at runtime. Python 3.14 already delays evaluation.
@@ -1000,8 +934,6 @@ def count_parts(drawing: cad_app.Drawing) -> int:
 [PEP 749](https://peps.python.org/pep-0749/) · [Type checker directives](https://typing.python.org/en/latest/spec/directives.html)
 
 ## Data
-
-<a id="rule-48"></a>
 
 ### 48. Define new internal records as frozen `attrs` classes
 
@@ -1032,8 +964,6 @@ corrected = attrs.evolve(quote, total_cents=600)
 - Use validated frozen records for composite keys. Every value used in hashing, including nested values and cache arguments, must be stable and hashable. Prefer value equality. Use `eq=False` only for identity and check that the parent compares and hashes by identity too.
 
 [attrs API](https://www.attrs.org/en/stable/api.html) · [Hashing](https://www.attrs.org/en/stable/hashing.html) · [dataclasses](https://docs.python.org/3/library/dataclasses.html)
-
-<a id="rule-49"></a>
 
 ### 49. Check the values of a record when it is created
 
@@ -1071,8 +1001,6 @@ class Order:
 - Never disable validation. Keep reusable checks independent of attrs. Call them from validators and include the bad value in `ValueError`.
 
 [attrs API](https://www.attrs.org/en/stable/api.html) · [Initialization](https://www.attrs.org/en/stable/init.html)
-
-<a id="rule-50"></a>
 
 ### 50. Choose a data model and validator for the task
 
@@ -1116,8 +1044,6 @@ def create_order(product: str) -> Order:
 
 [Pydantic models](https://docs.pydantic.dev/latest/concepts/models/) · [Strict mode](https://docs.pydantic.dev/latest/concepts/strict_mode/)
 
-<a id="rule-51"></a>
-
 ### 51. Read formats you control with a `cattrs` converter that rejects wrong types
 
 `cattrs` turns loaded data, such as JSON, into your classes. By default it converts simple values, so `true` or the text `"3"` can become a number and hide a mistake in the data.
@@ -1148,8 +1074,6 @@ def make_converter() -> cattrs.Converter:
 - Add the loading and saving hooks for a type together, in the one function that makes the converter.
 
 [Validation](https://catt.rs/en/stable/validation.html) · [Custom conversion](https://catt.rs/en/stable/customizing.html)
-
-<a id="rule-53"></a>
 
 ### 53. Save data only in a form you can read back unchanged
 
@@ -1186,8 +1110,6 @@ def load_order(text: str) -> Order:
 
 [json](https://docs.python.org/3/library/json.html) · [Custom conversion](https://catt.rs/en/stable/customizing.html)
 
-<a id="rule-54"></a>
-
 ### 54. Use `Decimal` for exact decimals and `math.isclose` for inexact results
 
 A `float` cannot store most decimal fractions exactly. Small errors spread into a `Decimal` made from it, and make two results differ when they should be equal.
@@ -1206,8 +1128,6 @@ is_full = math.isclose(0.1 + 0.2, 0.3, rel_tol=1e-9, abs_tol=1e-12)
 - Compare inexact results with `math.isclose`. Choose `rel_tol` and `abs_tol` to suit the quantity. Always set `abs_tol` if a value can be near zero, because the default allows no difference from zero.
 
 [decimal](https://docs.python.org/3/library/decimal.html) · [math](https://docs.python.org/3/library/math.html)
-
-<a id="rule-55"></a>
 
 ### 55. Convert incoming timestamps to UTC and store the offset
 
@@ -1232,8 +1152,6 @@ saved = convert_order_time("01/03/2026 09:00", ZoneInfo("Australia/Brisbane"))
 - If a stored time is badly written, let the error through. Do not substitute another time.
 
 [datetime](https://docs.python.org/3/library/datetime.html)
-
-<a id="rule-56"></a>
 
 ### 56. Use a set for membership and preserve order when it matters
 
@@ -1271,8 +1189,6 @@ Prefer standard iteration tools when they express the work directly.
 
 ## Files and imports
 
-<a id="rule-57"></a>
-
 ### 57. Accept path-like inputs at public boundaries and use `Path` internally
 
 Accept `str | os.PathLike[str]` at public filesystem interfaces. Convert once to `Path` so the rest of the code handles one type. Pass `Path` objects between internal functions and store them in attributes. Join child paths with `/`.
@@ -1300,8 +1216,6 @@ def _read_report(path: Path) -> Report:
 
 [pathlib](https://docs.python.org/3/library/pathlib.html) · [PEP 519](https://peps.python.org/pep-0519/)
 
-<a id="rule-58"></a>
-
 ### 58. Keep resources open while the caller iterates
 
 Returning a lazy iterator from `with` closes the resource before the caller uses it. Yield items inside the block instead.
@@ -1325,8 +1239,6 @@ def iter_orders(path: str | os.PathLike[str]) -> Iterator[str]:
 
 [contextlib — Utilities for with-statement contexts](https://docs.python.org/3/library/contextlib.html)
 
-<a id="rule-59"></a>
-
 ### 59. Prepare the destination folder and write text as UTF-8
 
 Python does not create missing folders for you. If the folder is missing, or is really a file, the job fails later with a less helpful error.
@@ -1346,8 +1258,6 @@ target.write_text(report, encoding="utf-8")
 
 [pathlib](https://docs.python.org/3/library/pathlib.html) · [PEP 597](https://peps.python.org/pep-0597/)
 
-<a id="rule-60"></a>
-
 ### 60. Load YAML only with a safe loader
 
 YAML can ask the loader to create any Python object, so an unsafe loader can run code hidden in a file.
@@ -1361,8 +1271,6 @@ settings = yaml.safe_load(text)
 ```
 
 [PyYAML documentation](https://pyyaml.org/wiki/PyYAMLDocumentation)
-
-<a id="rule-61"></a>
 
 ### 61. Use full module names for imports
 
@@ -1399,8 +1307,6 @@ rate = Rate(shop.billing.tax.get_rate(country))
 
 [PEP 8](https://peps.python.org/pep-0008/) · [Google style guide](https://google.github.io/styleguide/pyguide.html) · [sys.path](https://docs.python.org/3/library/sys.html)
 
-<a id="rule-62"></a>
-
 ### 62. Keep imports at the top unless a cycle or unavailable dependency prevents it
 
 At the top of the file, a missing module fails as soon as the program starts, and readers see everything the file needs. But a missing optional package must not stop people who never use that feature.
@@ -1427,8 +1333,6 @@ def export_orders(path: str | os.PathLike[str]) -> None:
 
 ## Packages
 
-<a id="rule-65"></a>
-
 ### 65. Declare every direct dependency and its compatible versions
 
 An indirect dependency can disappear on upgrade. Make each top-level project installable. List only its direct dependencies in `pyproject.toml` under `[project].dependencies`. Include internal packages. Leave workspace dependencies unbounded.
@@ -1452,8 +1356,6 @@ dependencies = ["orders-client>=2,<3", "httpx>=0.27,<1"]
 
 [Writing pyproject.toml](https://packaging.python.org/en/latest/guides/writing-pyproject-toml/) · [uv dependencies](https://docs.astral.sh/uv/concepts/projects/dependencies/) · [Version specifiers](https://packaging.python.org/en/latest/specifications/version-specifiers/)
 
-<a id="rule-66"></a>
-
 ### 66. Run project commands in the locked uv environment
 
 Start in the managed environment. Resolve one compatible set per target across the workspace. Commit exact direct and indirect versions in `uv.lock`. On ordinary refreshes, keep locked versions unless requirements rule them out.
@@ -1474,8 +1376,6 @@ uv run --package billing send-invoices
 
 [uv commands](https://docs.astral.sh/uv/reference/cli/) · [Locking and syncing](https://docs.astral.sh/uv/concepts/projects/sync/) · [Workspaces](https://docs.astral.sh/uv/concepts/projects/workspaces/)
 
-<a id="rule-68"></a>
-
 ### 68. Put a new package under `src/` and test the installed copy
 
 Code can work from your project folder and fail once installed, for example because a file was left out of the package. With code under `src/`, Python does not import it just because you are in the project folder.
@@ -1494,8 +1394,6 @@ uv run --isolated --no-project --with dist/*.whl tests/smoke_test.py
 - When adding files, check their installed locations outside the checkout. You can run `uv build` and install the wheel in a disposable environment under the project’s installation policy.
 
 [src layout vs flat layout](https://packaging.python.org/en/latest/discussions/src-layout-vs-flat-layout/) · [Building and publishing a package](https://docs.astral.sh/uv/guides/package/) · [Good Integration Practices](https://docs.pytest.org/en/stable/explanation/goodpractices.html)
-
-<a id="rule-69"></a>
 
 ### 69. Name the packages to upgrade and preview the change
 
@@ -1521,8 +1419,6 @@ git add uv.lock requirements.txt
 [Locking and syncing](https://docs.astral.sh/uv/concepts/projects/sync/) · [Resolution](https://docs.astral.sh/uv/concepts/resolution/) · [uv commands](https://docs.astral.sh/uv/reference/cli/)
 
 ## Documentation
-
-<a id="rule-70"></a>
 
 ### 70. Write docstrings in Google style, as plain text
 
