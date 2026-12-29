@@ -1446,19 +1446,15 @@ def reserve_stock(code: str, minutes: int) -> None:
 - Leave a blank line before details and indent section text by four spaces.
 - Write names and types as plain words. Do not use Sphinx roles or reStructuredText fields.
 - For an overload or a protocol method without a docstring, put `...` on the signature line. For a protocol method with a docstring, put `...` on its own line after it.
+- Use `Raises` for exceptions callers need to handle when the public interface leaves the failure condition unclear. Avoid repeating a check in prose. Test the behaviour at the boundary.
 
-- For exceptions documented under `Raises`, use executable examples where practical and cover remaining failures in automated tests. This example tests both sides of the minimum.
+This internal helper needs no docstring. The test shows the smallest valid count and what happens just below it.
 
 ```python
 import pytest
 
 
-def worker_count(count: int) -> int:
-    """Check the requested number of workers.
-
-    Raises:
-        ValueError: The count is less than one.
-    """
+def _worker_count(count: int) -> int:
     if count < 1:
         raise ValueError("Choose at least one worker")
     return count
@@ -1466,8 +1462,8 @@ def worker_count(count: int) -> int:
 
 def test_minimum_worker_count() -> None:
     with pytest.raises(ValueError):
-        worker_count(0)
-    assert worker_count(1) == 1
+        _worker_count(0)
+    assert _worker_count(1) == 1
 ```
 
 [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html) · [PEP 257 – Docstring Conventions](https://peps.python.org/pep-0257/)

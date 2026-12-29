@@ -718,7 +718,8 @@ Explain what the library does at its entry point. Document each public item wher
 //! Use [`workers`] to reject a queue with no workers.
 //!
 //! ```
-//! assert_eq!(queue_tools::workers(2), Ok(2));
+//! assert_eq!(queue_tools::workers(2)?.get(), 2);
+//! # Ok::<(), &'static str>(())
 //! ```
 ````
 
@@ -731,11 +732,11 @@ A new caller can find a starting point and follow the link to the details. Rustd
 Write examples as documentation tests. Show typical calls and important edge cases. Use `?` to pass on unexpected errors. Share an example across closely related items when it already demonstrates them. Use `no_run` when a real call requires an outside service.
 
 ````rust
-/// Checks a queue’s worker count.
+/// Validates a queue’s worker count.
 ///
 /// ```
 /// let limit = queue_tools::workers(3)?;
-/// assert_eq!(limit, 3);
+/// assert_eq!(limit.get(), 3);
 /// # Ok::<(), &'static str>(())
 /// ```
 ````
@@ -746,27 +747,24 @@ Rustdoc runs this example as a caller would. The hidden final line lets the exam
 
 ### R40. Tell callers how a function can fail
 
-Document failure conditions that callers cannot determine from the signature. Use `Errors` for returned failures, `Panics` for conditions that cause a panic and `Safety` for obligations on callers of unsafe code. Omit irrelevant sections. Use executable documentation examples to demonstrate important success and failure cases where practical. Cover remaining failure conditions through automated tests. Update documentation and tests together when behaviour changes.
+Document a failure condition only when it communicates a public guarantee or caller obligation that the interface leaves unclear. Prefer types and executable tests. Avoid prose that repeats the implementation. Use `Errors`, `Panics` and `Safety` where they apply. Always state the safety obligations of unsafe interfaces.
 
 ````rust
-/// Checks the requested worker count.
-///
-/// # Errors
-/// Returns an error if the count is zero.
+use std::num::NonZeroU16;
+
+/// Validates a queue’s worker count.
 ///
 /// ```
 /// assert!(queue_tools::workers(0).is_err());
-/// assert_eq!(queue_tools::workers(1), Ok(1));
+/// assert_eq!(queue_tools::workers(1)?.get(), 1);
+/// # Ok::<(), &'static str>(())
 /// ```
-pub fn workers(count: u16) -> Result<u16, &'static str> {
-    if count == 0 {
-        return Err("choose at least one worker");
-    }
-    Ok(count)
+pub fn workers(count: u16) -> Result<NonZeroU16, &'static str> {
+    NonZeroU16::new(count).ok_or("choose at least one worker")
 }
 ````
 
-`Result` tells callers that an operation can fail. The short description tells them when. The example catches a change to the minimum without tying the test to the wording of the error.
+The return type guarantees a nonzero count. The example shows callers whether zero is rejected or replaced with a default.
 
 [Rust API Guidelines · documentation](https://rust-lang.github.io/api-guidelines/documentation.html)
 
