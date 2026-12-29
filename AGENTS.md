@@ -11,6 +11,10 @@ Instructions for coding agents working in this repository.
 - Every change lands as one pull request in a single linear stack. Agents never merge; the maintainer does.
 - Commit messages and pull request titles use Conventional Commits, scoped by component, for example `feat(notify): ...`.
 
+## Shared standards
+
+Read the [shared standards](docs/standards/README.md) for the work you are doing. Follow the repository’s own instructions for running checks.
+
 ## Tests
 
 - `uv run pytest` runs the whole suite offline. It needs no network and no secrets.
