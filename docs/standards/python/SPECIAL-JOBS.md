@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Python · Special jobs
 
-[All special jobs rules](../SPECIAL-JOBS.md)
+[Shared standards](../README.md)
 
 Use Python 3.14. Examples omit surrounding code and imports.
 

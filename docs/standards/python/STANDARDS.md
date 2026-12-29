@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Python · Everyday
 
-[All everyday rules](../STANDARDS.md)
+[Shared standards](../README.md)
 
 Use Python 3.14. Examples omit surrounding code and imports.
 

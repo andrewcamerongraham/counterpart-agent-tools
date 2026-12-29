@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Engineering · Everyday
 
-[All everyday rules](../STANDARDS.md)
+[Shared standards](../README.md)
 
 ## Errors and missing values
 

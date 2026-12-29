@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Engineering · Special jobs
 
-[All special jobs rules](../SPECIAL-JOBS.md)
+[Shared standards](../README.md)
 
 ## Plugins for a host application
 

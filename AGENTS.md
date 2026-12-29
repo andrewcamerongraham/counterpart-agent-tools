@@ -13,7 +13,7 @@ Instructions for coding agents working in this repository.
 
 ## Shared standards
 
-Read the [Python and engineering standards](docs/standards/STANDARDS.md) and the applicable [special jobs](docs/standards/SPECIAL-JOBS.md). Follow the repository’s own instructions for running checks.
+Read the [shared standards](docs/standards/README.md) for the work you are doing. Follow the repository’s own instructions for running checks.
 
 ## Tests
 
