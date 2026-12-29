@@ -265,7 +265,7 @@ def add_tag(tag: str, tags: list[str] | None = None) -> list[str]:
     return tags
 ```
 
-- Give each mutable field its own factory, such as `attrs.field(factory=list)`. On an existing standard dataclass, use `default_factory`.
+- Give each mutable field its own factory, such as `attrs.field(factory=list)`.
 - For an omitted collection, default to `None`. Replace it on entry with a fresh collection or, for a read-only sequence, an empty tuple.
 - When storing mutable data whose ownership is unclear, prefer a copy, such as `self.items = list(items)`.
 - For example, you can make an optional service a keyword-only argument with a default of `None`. Use the shared service only when that argument `is None`, so tests can supply their own.
@@ -838,7 +838,7 @@ Specify subclass types as in `BookShelf(Shelf[Book])`. Read-only containers can 
 
 ### 45. Use records for named fields and describe fixed dictionary interfaces
 
-Use a frozen `attrs` class for a new internal record. If a host supplies keywords, `TypedDict` describes the keys to the type checker. It does no runtime validation.
+Use a frozen `attrs` class for an internal record. If a host supplies keywords, `TypedDict` describes the keys to the type checker. It does no runtime validation.
 
 ```python
 # Good: our application passes one record
@@ -935,7 +935,7 @@ def count_parts(drawing: cad_app.Drawing) -> int:
 
 ## Data
 
-### 48. Define new internal records as frozen `attrs` classes
+### 48. Define internal records as frozen `attrs` classes
 
 `attrs` generates the constructor and equality checks. Freezing prevents one caller from reassigning fields while another still relies on the original values. Use `attrs.evolve` to make a changed copy. Freezing does not protect a mutable collection inside a field.
 
@@ -959,11 +959,11 @@ corrected = attrs.evolve(quote, total_cents=600)
 
 - Type each field. Give options keyword-only parameters with defaults.
 - Leave a record unfrozen only if its state must change. This includes changing a list or dictionary inside it.
-- Keep existing dataclasses during migration and freeze them on the same terms. For ordering with `<` or `>`, pass `order=True` to either decorator.
+- When migrating code, convert existing dataclasses to `attrs`. Test that callers can still construct, compare and save the records as before. If callers rely on ordering with `<` or `>`, pass `order=True` to the decorator.
 - Use `NamedTuple` only to add names to a tuple that existing code reads by position.
 - Use validated frozen records for composite keys. Every value used in hashing, including nested values and cache arguments, must be stable and hashable. Prefer value equality. Use `eq=False` only for identity and check that the parent compares and hashes by identity too.
 
-[attrs API](https://www.attrs.org/en/stable/api.html) · [Hashing](https://www.attrs.org/en/stable/hashing.html) · [dataclasses](https://docs.python.org/3/library/dataclasses.html)
+[attrs API](https://www.attrs.org/en/stable/api.html) · [Hashing](https://www.attrs.org/en/stable/hashing.html)
 
 ### 49. Check the values of a record when it is created
 
