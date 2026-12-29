@@ -366,6 +366,16 @@ with tracer.start_as_current_span("export_invoice"):
 
 [Instrumentation](https://opentelemetry.io/docs/languages/python/instrumentation/) · [Logging cookbook](https://docs.python.org/3/howto/logging-cookbook.html)
 
+#### Record how an operation ended
+
+For work that runs independently, link the start and finish with one identifier. Record the result, duration and relevant resource use. If completion cannot be confirmed, report it as unknown. Keep secrets out of the record.
+
+A start message alone cannot distinguish a finished job from an interrupted one.
+
+**Example** — A worker starts a 200-file export and disconnects after 80 files. Show the last confirmed count and the missing completion record. Count the export as successful only after verifying the full result.
+
+[OpenTelemetry · Traces](https://opentelemetry.io/docs/concepts/signals/traces/)
+
 ### 25. When threads share a local SQLite file, give each its own connection
 
 By default, Python raises an error if you use an SQLite connection in a thread that did not create it.
@@ -387,6 +397,16 @@ def save_orders(order_ids: Iterable[str], *, timeout_seconds: float) -> None:
 - Use a local filesystem that supports this mode and run all programs using the file on that machine. Write-ahead logging does not work over a network drive.
 
 [sqlite3 — DB-API 2.0 interface for SQLite databases](https://docs.python.org/3/library/sqlite3.html) · [Write-Ahead Logging](https://sqlite.org/wal.html)
+
+### Make incomplete output recognizable
+
+Fit output to the destination. Give people a clear indication when a view has been shortened and tell them where to get the full result. A consumer that needs the complete result must check for completion before acting.
+
+The last visible entry can look like the last actual entry.
+
+**Example** — Show the first 20 of 63 errors and link to the full report. If a transfer stops before all 63 arrive, the importer must refuse to mark the report complete.
+
+[RFC 9112 · Incomplete messages](https://www.rfc-editor.org/rfc/rfc9112.html)
 
 ## Language models and agent runners
 
