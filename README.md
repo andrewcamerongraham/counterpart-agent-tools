@@ -12,11 +12,13 @@ Each tool is a small, typed command-line program with a thin [Agent Skills](http
 ## Development
 
 The repository uses a uv workspace. Python requires 3.14 or later. Pytest collects both `tools` and root `tests`.
+On Linux x86-64, the [custom type checker](docs/standards/README.md) requires glibc 2.35 or later.
 
 ```sh
 uv sync --locked
 uv run ruff check .
 uv run ruff format --check .
+uv run ty check --config-file config/python/ty.toml .
 uv run mypy .
 uv run mypy .github/scripts/release_check.py
 uv run pytest

@@ -41,7 +41,7 @@ def manifest(repo: Path, versions: dict[str, str]) -> None:
 
 
 def member(
-    repo: Path, name: str, dependencies: list[str], workspace_only: bool = False
+    repo: Path, name: str, dependencies: list[str], *, workspace_only: bool = False
 ) -> None:
     # Independent tiny workspace data, not implementations of future products.
     # A workspace source without a normal requirement also exercises uv edges.
@@ -68,6 +68,7 @@ def seed(
     graph: dict[str, list[str]],
     registered: list[str],
     version: str = "0.1.0",
+    *,
     workspace_only: bool = False,
 ) -> tuple[str, dict[str, str]]:
     repo.mkdir()
@@ -81,7 +82,7 @@ def seed(
         '[tool.uv.workspace]\nmembers = ["tools/*"]\n',
     )
     for name, dependencies in graph.items():
-        member(repo, name, dependencies, workspace_only)
+        member(repo, name, dependencies, workspace_only=workspace_only)
     write(
         repo,
         "release-please-config.json",
@@ -117,7 +118,7 @@ def check(repo: Path, base: str, head: str, expected: int) -> None:
 @pytest.mark.parametrize("first_release", [False, True])
 @pytest.mark.parametrize("workspace_only", [False, True])
 def test_shared_change_needs_dependant_bump(
-    tmp_path: Path, first_release: bool, workspace_only: bool
+    tmp_path: Path, *, first_release: bool, workspace_only: bool
 ) -> None:
     repo = tmp_path / "repo"
     base, versions = seed(
@@ -125,7 +126,7 @@ def test_shared_change_needs_dependant_bump(
         {"credentials": [], "notify": ["credentials"]},
         ["credentials", "notify"],
         "0.0.0" if first_release else "0.1.0",
-        workspace_only,
+        workspace_only=workspace_only,
     )
     write(repo, "tools/credentials/module.py", "VALUE = 2\n")
     versions["credentials"] = "0.2.0"
@@ -134,6 +135,29 @@ def test_shared_change_needs_dependant_bump(
     versions["notify"] = "0.2.0"
     manifest(repo, versions)
     check(repo, base, commit(repo), 0)
+
+
+def _dependency_graph(case: str) -> tuple[dict[str, list[str]], list[str]]:
+    registered = ["credentials", "notify"]
+    graph: dict[str, list[str]] = {"credentials": [], "notify": ["credentials"]}
+    if case == "second":
+        graph["second"] = ["credentials"]
+        registered.append("second")
+    elif case == "transitive":
+        graph["second"] = ["notify"]
+        registered.append("second")
+    elif case == "unregistered":
+        graph = {"credentials": [], "bridge": ["credentials"], "notify": ["bridge"]}
+    elif case.startswith("cross-"):
+        old_first = "-old-" in case
+        graph = {
+            "credentials": [],
+            "bridge": ["credentials"] if old_first else [],
+            "notify": [] if old_first else ["bridge"],
+        }
+        if case.endswith("-registered"):
+            registered.append("bridge")
+    return graph, registered
 
 
 @pytest.mark.parametrize(
@@ -153,24 +177,7 @@ def test_release_check_dependency_closure(tmp_path: Path, case: str) -> None:
     repo = tmp_path / "repo"
     cross = case.startswith("cross-")
     old_first = "-old-" in case
-    registered = ["credentials", "notify"]
-    graph = {"credentials": [], "notify": ["credentials"]}
-    if case == "second":
-        graph["second"] = ["credentials"]
-        registered.append("second")
-    elif case == "transitive":
-        graph["second"] = ["notify"]
-        registered.append("second")
-    elif case == "unregistered":
-        graph = {"credentials": [], "bridge": ["credentials"], "notify": ["bridge"]}
-    elif cross:
-        graph = {
-            "credentials": [],
-            "bridge": ["credentials"] if old_first else [],
-            "notify": [] if old_first else ["bridge"],
-        }
-        if case.endswith("-registered"):
-            registered.append("bridge")
+    graph, registered = _dependency_graph(case)
     base, versions = seed(repo, graph, registered)
 
     if case == "removed-edge":

@@ -113,7 +113,7 @@ convention = "google"
 "typing.Any".msg = "Do not use `Any`; name the type, or use `object` and narrow it."
 "typing_extensions.Any".msg = "Do not use `Any`; name the type, or use `object` and narrow it."
 # Keep record construction consistent and validation active, including in tests.
-"dataclasses.dataclass".msg = "Use attrs for new internal records."
+"dataclasses.dataclass".msg = "Use attrs for internal records."
 "attrs.validators.disabled".msg = "Keep attrs validators enabled."
 "attrs.validators.set_disabled".msg = "Keep attrs validators enabled."
 "attr.validators.disabled".msg = "Keep attrs validators enabled."

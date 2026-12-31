@@ -11,10 +11,20 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "attrs>=26.1.0,<27",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=8",
     "ruff>=0.17.6",
+    "ty==1.5.0",
+]
+
+[tool.uv.sources]
+# Other platforms use the upstream release.
+ty = [
+    { url = "https://github.com/andrewcamerongraham/ruff/releases/download/ty-1.5.0-untyped-call.2/ty-1.5.0%2Buntyped.call.2-py3-none-manylinux_2_35_x86_64.whl", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
+    { url = "https://github.com/andrewcamerongraham/ruff/releases/download/ty-1.5.0-untyped-call.2/ty-1.5.0%2Buntyped.call.2-py3-none-macosx_11_0_arm64.whl", marker = "sys_platform == 'darwin' and platform_machine == 'arm64'" },
+    { url = "https://github.com/andrewcamerongraham/ruff/releases/download/ty-1.5.0-untyped-call.2/ty-1.5.0%2Buntyped.call.2-py3-none-macosx_10_12_x86_64.whl", marker = "sys_platform == 'darwin' and platform_machine == 'x86_64'" },
 ]
 
 [tool.uv.workspace]
@@ -24,14 +34,7 @@ members = ["tools/*"]
 testpaths = ["tools", "tests"]
 
 [tool.ruff]
-target-version = "py314"
-
-[tool.ruff.lint]
-select = ["ANN", "PGH003", "TID", "F"]
-ignore = ["ANN401"]
-
-[tool.ruff.lint.flake8-tidy-imports.banned-api]
-"__future__.annotations".msg = "Do not use `from __future__ import annotations`; Python 3.14 evaluates annotations lazily."
+extend = "config/python/ruff.toml"
 
 [tool.mypy]
 strict = true
