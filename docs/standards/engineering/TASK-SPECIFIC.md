@@ -682,6 +682,7 @@ Other projects then do not have to run it or work around it. After the move, a c
 An application programming interface (API) tells callers which operations they can use and what each accepts and returns. If a release makes an argument optional but the editor still marks it as required, callers get conflicting advice.
 
 - Choose one definition per release. For ordinary Python, use the typed public code. For a compiled application or an interface shared across languages, a versioned, machine-readable description can serve the same purpose.
+- For each published data format, define the fields and constraints once per version in executable code or a machine-readable schema. Generate the field reference from that definition or check it against the implementation. Use the README for a worked example and the decisions a caller needs to make.
 - Record public names, parameter types and calling rules, return types, enumeration values, deprecations and documentation. Generate the reference and any type stubs from the same definition. A stub gives editors and type checkers the signature without the implementation, for example `def send_invoice(*, copy_to: str | None = None) -> None: ...`.
 - Make the release description available offline. Check it against the shipped implementation, including compiled modules. Fix errors in the authoritative definition and regenerate the outputs.
 
@@ -703,7 +704,7 @@ A generator can reproduce the same mistake every time. Check the reference again
 
 - Build twice in clean folders with the same inputs and tool versions. Compare the outputs. Use stable ordering and keep changing timestamps out of the generated content.
 - In continuous integration, compare documented names and signatures with the released interface. Flag missing, obsolete or stale entries. Regenerate any checked-in reference and fail if it differs.
-- Check links and run examples in a safe test environment. Use behaviour tests for claims a signature cannot prove, such as what a call returns for an empty result.
+- Check links and run examples in a safe test environment. For published inputs, pass the actual documented example through the reader. For outputs, check a real result against the documented format. Use behaviour tests for claims a signature cannot prove, such as what a call returns for an empty result.
 - Label inferred or unverified behaviour explicitly. Record the uncertainty where it exists.
 
 [Testing examples](https://docs.python.org/3/library/doctest.html) · [Checking stubs against the implementation](https://mypy.readthedocs.io/en/stable/stubtest.html)
