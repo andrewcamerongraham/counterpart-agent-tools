@@ -177,6 +177,7 @@ class Scope:
     package: str | None
     sources: Path | None
     log: Path | None = None
+    directory: str | None = None
 
     def discover(self, *, local: bool) -> list[Source]:
         """Keep bare document paths local by default."""
@@ -218,6 +219,11 @@ class Scope:
 
     def files(self, document: str | None, *, local: bool) -> list[tuple[Source, str]]:
         """Resolve a package across available sources and refuse ambiguous matches."""
+        folder = Path(self.directory) if self.directory is not None else None
+        if folder is not None and (
+            self.directory == "" or folder.anchor or ".." in folder.parts
+        ):
+            raise ValueError("expected a repository-relative directory")
         sources = self.discover(local=local)
         package = self.package
         if package is not None:
@@ -242,8 +248,11 @@ class Scope:
             for s in sources
             for p in s.paths
             if (document is None or p == document)
+            and (folder is None or folder in Path(p).parents)
             and (package is None or s.package(p) == package)
         ]
         if document is not None and len(selected) != 1:
             raise ValueError(f"unknown or ambiguous document {document!r}")
+        if folder is not None and not selected:
+            raise ValueError(f"no Markdown documents under {folder}")
         return selected

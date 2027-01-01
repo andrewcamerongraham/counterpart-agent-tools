@@ -33,6 +33,27 @@ counterpart-retrieval index
 counterpart-retrieval index --package counterpart-retrieval
 ```
 
+To browse a tree of documentation, start with a directory. For example, list
+all Markdown paths under `tools`, narrow to `tools/search`, then ask for
+numbered headings in that subtree.
+
+```sh
+counterpart-retrieval index tools
+counterpart-retrieval index tools/search
+counterpart-retrieval index tools/search --headings
+```
+
+Directory paths are relative to the repository root. A trailing slash is
+optional. Use `.` for the root. A directory scopes the listing to the local
+checkout unless you choose a repository or package. Only eligible documents
+are listed. An empty match, an absolute path, a parent traversal or combining
+a directory with `--document` produces an error.
+
+For agents looking up guidance, use `index` to explore the tree or `search`
+to find relevant passages. Use `get` for the sections you need so the served
+log records which versions the tool delivered. Direct file reads and text
+searches outside Retrieval leave no such record.
+
 To choose sections in this README, ask for its headings first.
 
 ```sh
