@@ -10,6 +10,13 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: test-text
+        name: Check readability of test text
+        entry: uv run --locked --offline python config/python/check_test_text.py
+        language: system
+        pass_filenames: false
+        always_run: true
+        verbose: true
       - id: ruff-format
         name: ruff format --check
         entry: uv run --locked --offline ruff format --check .

@@ -20,9 +20,35 @@ The [Ruff settings](../../config/python/ruff.toml) and [ty settings](../../confi
 
 ```sh
 uv run --locked ruff check .
+uv run --locked python config/python/check_test_text.py
 uv run --locked ruff format --check .
 uv run --locked ty check --config-file config/python/ty.toml .
 ```
+
+Ruff rejects overly broad exception expectations and multiple statements inside
+`pytest.raises`. For command failures, check the specific reason as well as the
+exit status so an unrelated error cannot satisfy the test.
+
+The [test text check](../../config/python/check_test_text.py) warns when a
+single string hides several lines behind newline escapes or when multiline
+text breaks the indentation of the surrounding test. Use `textwrap.dedent()`
+to remove the shared margin while keeping relative indentation. An opening
+backslash skips the initial newline and leaves the final newline intact.
+
+```python
+import textwrap
+
+
+def example_config() -> str:
+    return textwrap.dedent("""\
+        [server]
+        port = 8080
+        """)
+```
+
+Keep exact whitespace when the test depends on it. To silence a suggestion,
+put a comment such as `# test-text: allow exact wire format` immediately above
+the line that opens the string. The warning leaves the build green.
 
 The lockfile selects the custom ty build on Linux x86-64 (glibc 2.35 or newer) and macOS on Intel and Apple silicon. Linux x86-64 systems with musl or older glibc cannot install this wheel and have no automatic fallback. Other operating system and architecture combinations use upstream ty. Linux CI runs the custom checks for every change.
 

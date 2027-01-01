@@ -71,6 +71,9 @@ select = [
     "PLW0603",
     # An explicit subprocess policy still needs a review of how failures reach the caller.
     "PLW1510",
+    # Broad exceptions or extra setup inside raises can hide the wrong failure.
+    "PT011",
+    "PT012",
     "PTH",
     "RET505",
     "RUF008",
