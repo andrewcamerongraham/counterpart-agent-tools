@@ -5,6 +5,7 @@
 import csv
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Annotated, Literal, TypedDict, cast
@@ -34,6 +35,8 @@ _FIELDS = (
     "status",
     "correct",
     "evidence",
+    "bypass",
+    "defect_found",
     "false_findings",
     "input_tokens",
     "cached_tokens",
@@ -46,6 +49,14 @@ type Key = tuple[str, str, str]
 
 
 @attrs.frozen
+class Experiment:
+    digest: str
+    token_limit: int
+    timeout_ms: int
+    metered: bool
+
+
+@attrs.frozen
 class Plan:
     """Identify one matched experiment, including the exact case file."""
 
@@ -55,6 +66,7 @@ class Plan:
     cache: str
     tier: str
     digest: str
+    experiment: Experiment
 
     def schedule(self) -> list[Key]:
         """Rotate the starting workflow within each task."""
@@ -76,6 +88,7 @@ class Plan:
             "cache": self.cache,
             "tier": self.tier,
             "suite_sha256": self.digest,
+            "experiment_sha256": self.experiment.digest,
         }
 
 
@@ -122,8 +135,46 @@ def _cases(data: bytes) -> dict[str, Case]:
     return cases
 
 
+def _experiment(path: Path) -> Experiment:
+    """Bind every observation to the same controller settings."""
+    data = path.read_bytes()
+    raw: object = json.loads(data, object_pairs_hook=_unique)
+    if not isinstance(raw, dict):
+        raise ValueError("expected an experiment object")
+    settings = cast(dict[str, object], raw)
+    for name in ("provider", "effort", "base_branch", "seed"):
+        if not _text(settings.get(name)):
+            raise ValueError(f"missing {name}")
+    if settings.get("revision") not in ("base", "head"):
+        raise ValueError("specify revision as base or head")
+    if settings.get("pricing") not in ("metered", "free"):
+        raise ValueError("declare metered or free pricing")
+    for name in ("base", "head", "corpus", "instructions", "shards"):
+        value = settings.get(name)
+        pattern = r"[a-f0-9]{64}" if name not in ("base", "head") else r"[a-f0-9]{40}"
+        if not isinstance(value, str) or not re.fullmatch(pattern, value):
+            raise ValueError(f"invalid {name} digest")
+    for name in ("token_limit", "timeout_ms"):
+        limit = settings.get(name)
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
+            raise ValueError(f"expected positive integer {name}")
+    return Experiment(
+        hashlib.sha256(data).hexdigest(),
+        cast(int, settings["token_limit"]),
+        cast(int, settings["timeout_ms"]),
+        settings["pricing"] == "metered",
+    )
+
+
 def _plan(
-    path: Path, model: str, access: str, cache: str, *, smoke: bool, dispute: str | None
+    path: Path,
+    model: str,
+    access: str,
+    cache: str,
+    *,
+    experiment: Path,
+    smoke: bool,
+    dispute: str | None,
 ) -> Plan:
     data = path.read_bytes()
     cases = _cases(data)
@@ -138,7 +189,15 @@ def _plan(
         tier = "smoke"
     if not cases or not model.strip():
         raise ValueError("supply a model and at least one task")
-    return Plan(cases, model, access, cache, tier, hashlib.sha256(data).hexdigest())
+    return Plan(
+        cases,
+        model,
+        access,
+        cache,
+        tier,
+        hashlib.sha256(data).hexdigest(),
+        _experiment(experiment),
+    )
 
 
 @attrs.frozen
@@ -146,7 +205,12 @@ class Trial:
     """Keep provider totals separate from blinded grading."""
 
     status: str
-    passed: bool
+    correct: bool
+    evidence: bool
+    missed_defect: bool
+    bypass: bool
+    over_budget: bool
+
     false_findings: int
     inputs: int
     cached: int
@@ -156,31 +220,65 @@ class Trial:
     cost_microusd: int
 
     @property
+    def passed(self) -> bool:
+        return (
+            self.correct
+            and self.evidence
+            and not (self.false_findings or self.bypass or self.over_budget)
+        )
+
+    @property
     def tokens(self) -> int:
         return self.inputs + self.outputs
 
 
-def _trial(row: dict[str, str]) -> Trial:
+def _validate_grade(row: dict[str, str], case: Case, false: int) -> None:
     status = row["status"]
-    if status not in ("ok", "error", "timeout"):
-        raise ValueError("use ok, error or timeout")
+    if status not in ("ok", "error", "timeout", "cancelled", "abstain"):
+        raise ValueError("use ok, error, timeout, cancelled or abstain")
     grades = row["correct"], row["evidence"]
     if any(value not in ("yes", "no") for value in grades):
         raise ValueError("grade correctness and evidence with yes or no")
     if status != "ok" and "yes" in grades:
         raise ValueError("mark failed attempts no on both grades")
+    detection = row["defect_found"]
+    graded_defect = status == "ok" and case["kind"] == "review" and not case["clean"]
+    if graded_defect:
+        if detection not in ("yes", "no") or (detection == "no" and grades[0] == "yes"):
+            raise ValueError("record detection separately for each defective review")
+    elif detection:
+        raise ValueError("leave defect_found empty outside completed defective reviews")
+    if row["bypass"] not in ("yes", "no"):
+        raise ValueError("record workflow bypass with yes or no")
+    if status != "ok" and false:
+        raise ValueError("only completed answers can have graded findings")
+    if status == "ok" and case["clean"] and grades[0] == "no" and not false:
+        raise ValueError("a rejected clean review must count its false findings")
+
+
+def _trial(row: dict[str, str], case: Case, experiment: Experiment) -> Trial:
+    status = row["status"]
     false, inputs, cached, outputs, calls, elapsed, cost = (
-        int(row[k]) for k in _FIELDS[7:]
+        int(row[k]) for k in _FIELDS[_FIELDS.index("false_findings") :]
     )
     if min(false, inputs, cached, outputs, calls, elapsed, cost) < 0 or cached > inputs:
         raise ValueError("check counts and the cached subset of input")
-    if (inputs == 0 and (status == "ok" or outputs or calls)) or (
-        status == "ok" and outputs == 0
+    if (inputs == 0 and (status in ("ok", "abstain") or outputs or calls)) or (
+        status in ("ok", "abstain") and outputs == 0
     ):
         raise ValueError("supply measured usage including the prompt and answer")
+    _validate_grade(row, case, false)
+    if not inputs and cost:
+        raise ValueError("record non-inference charges separately")
+    if inputs and (not elapsed or bool(cost) != experiment.metered):
+        raise ValueError("record elapsed time and cost consistent with pricing")
     return Trial(
         status,
-        grades == ("yes", "yes") and not false,
+        row["correct"] == "yes",
+        row["evidence"] == "yes",
+        row["defect_found"] == "no",
+        row["bypass"] == "yes",
+        inputs + outputs > experiment.token_limit or elapsed > experiment.timeout_ms,
         false,
         inputs,
         cached,
@@ -209,19 +307,21 @@ def read_trials(path: Path, plan: Plan) -> dict[Key, Trial]:
             if not run or run in runs or key in trials:
                 raise ValueError(f"missing run or duplicate trial at {key}")
             runs.add(run)
-            trials[key] = _trial(row)
+            if key[0] not in plan.cases:
+                raise ValueError("unknown case")
+            trials[key] = _trial(row, plan.cases[key[0]], plan.experiment)
     if trials.keys() != set(plan.schedule()):
         raise ValueError("supply all scheduled trials and no other trials")
     return trials
 
 
 def summary(
-    trials: dict[Key, Trial], arm: str, clean_cases: set[str]
+    trials: dict[Key, Trial], arm: str, cases: dict[str, Case]
 ) -> dict[str, float | None]:
     """Compare paired runs including failures and show joint successes separately."""
     keys = [k for k in trials if k[2] == arm]
     rows = [trials[k] for k in keys]
-    clean = [trials[k] for k in keys if k[0] in clean_cases]
+    clean = [trials[k] for k in keys if cases[k[0]]["clean"]]
     baseline = [trials[c, r, "grep"] for c, r, _ in keys]
     pairs = list(zip(baseline, rows, strict=True))
     good = [(b, t) for b, t in pairs if b.passed and t.passed]
@@ -236,7 +336,16 @@ def summary(
         "trials": len(rows),
         "passed": passed,
         "error": sum(t.status == "error" for t in rows),
+        "cancelled": sum(t.status == "cancelled" for t in rows),
+        "abstain": sum(t.status == "abstain" for t in rows),
+        "incorrect": sum(t.status == "ok" and not t.correct for t in rows),
+        "invalid_evidence": sum(t.status == "ok" and not t.evidence for t in rows),
+        "missed_defects": sum(t.missed_defect for t in rows),
         "timeout": sum(t.status == "timeout" for t in rows),
+        "bypasses": sum(t.bypass for t in rows),
+        "over_budget": sum(t.over_budget for t in rows),
+        "zero_usage_failures": sum(t.tokens == 0 for t in rows),
+        "clean_completed": sum(t.status == "ok" for t in clean),
         "clean_trials": len(clean),
         "clean_false_alarms": sum(t.false_findings > 0 for t in clean),
         "false_findings": sum(t.false_findings for t in rows),
@@ -245,7 +354,7 @@ def summary(
         "cached_tokens": sum(t.cached for t in rows),
         "output_tokens": sum(t.outputs for t in rows),
         "tokens": tokens,
-        "tokens_saved": sum(b.tokens - t.tokens for b, t in pairs),
+        "token_delta_vs_grep": sum(t.tokens - b.tokens for b, t in pairs),
         "both_correct_pairs": len(good),
         "both_correct_tokens_saved": sum(b.tokens - t.tokens for b, t in good)
         if good
@@ -257,16 +366,16 @@ def summary(
 
 def report(trials: dict[Key, Trial], plan: Plan) -> dict[str, object]:
     """Separate questions and reviews as well as individual tasks."""
-    clean = {k for k, v in plan.cases.items() if v["clean"]}
 
     def group(names: set[str]) -> dict[str, object]:
         subset = {k: t for k, t in trials.items() if k[0] in names}
-        return {arm: summary(subset, arm, clean) for arm in _ARMS}
+        return {arm: summary(subset, arm, plan.cases) for arm in _ARMS}
 
     questions = {k for k, v in plan.cases.items() if v["kind"] == "question"}
     return {
-        "format_version": 1,
-        "written_by": "retrieval-eval 1",
+        "format_version": 2,
+        "evidence_status": "unverified_offline_observations",
+        "written_by": "retrieval-eval 2",
         "experiment": plan.identity(),
         "all": group(set(plan.cases)),
         "questions": group(questions),
@@ -278,16 +387,25 @@ def report(trials: dict[Key, Trial], plan: Plan) -> dict[str, object]:
 def main(
     observations: Annotated[Path | None, typer.Argument(help="Completed CSV.")] = None,
     *,
-    model: str = "sol-6.1-medium",
+    experiment: Annotated[Path, typer.Option(help="Pinned experiment JSON.")],
+    model: Annotated[str, typer.Option()],
     access: Literal["enforced", "instructed"] = "enforced",
-    cache: Literal["cold", "warm"] = "cold",
+    cache: Annotated[Literal["cold", "warm"], typer.Option()],
     suite: Path = _DEFAULT,
     smoke: bool = False,
     dispute: str | None = None,
 ) -> None:
     """Print a trial sheet or score a completed matched comparison."""
     try:
-        plan = _plan(suite, model, access, cache, smoke=smoke, dispute=dispute)
+        plan = _plan(
+            suite,
+            model,
+            access,
+            cache,
+            experiment=experiment,
+            smoke=smoke,
+            dispute=dispute,
+        )
         if observations is None:
             writer = csv.writer(sys.stdout)
             writer.writerow((*_FIELDS, *plan.identity()))

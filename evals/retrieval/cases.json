@@ -308,20 +308,24 @@
     ]
   },
   "r1": {
-    "prompt": "Review only the changed result and diagnostic routing in this Python linter. The ticket requires one machine-readable report even when violations cause exit 1. Assume valid inputs, imports and logging configuration.\n\n@@ scan.py in run() @@\n-    print(json.dumps(findings))\n+    print(f'Scanned {count} files')\n+    print(json.dumps(findings), file=sys.stderr)\n     return int(bool(findings))",
+    "prompt": "Review only the changed result and diagnostic routing in this Python linter. The ticket requires one machine-readable report even when violations cause exit 1. Assume valid inputs, imports and logging configuration.\n\n@@ scan.py in run() @@\n-    sys.stdout.write(json.dumps(findings) + \"\\n\")\n+    sys.stdout.write(f\"Scanned {count} files\\n\")\n+    sys.stderr.write(json.dumps(findings) + \"\\n\")\n     return int(bool(findings))",
     "kind": "review",
     "clean": false,
     "smoke": true,
-    "expected": "Block. The progress line pollutes stdout and findings went to stderr. Send the report alone to stdout even on exit 1, with progress on stderr.",
+    "expected": "Block. The progress line pollutes stdout and findings went to stderr. Send the report alone to stdout even on exit 1. Log the operational count separately through the logger.",
     "evidence": [
       [
         "docs/standards/engineering/GENERAL.md",
         "Engineering · General standards > Errors and missing values > 11. Check that a command or request really worked > Keep command results separate from diagnostics"
+      ],
+      [
+        "docs/standards/python/GENERAL.md",
+        "Python · General standards > Errors and missing values > 12. Name the logger after its module"
       ]
     ]
   },
   "r2": {
-    "prompt": "Review only result and diagnostic routing. This Python linter must emit machine-readable findings even on exit 1. The logger writes to a separate log. Configuration failures are user-facing. Assume valid imports.\n\n@@ scan.py in run() @@\n     if config_error:\n+        print(config_error, file=sys.stderr)\n         return 2\n+    logger.info('Checked %d files', count)\n+    print(json.dumps(findings))\n     return int(bool(findings))",
+    "prompt": "Review only result and diagnostic routing. This Python linter must emit machine-readable findings even on exit 1. The logger writes to a separate log. Configuration failures are user-facing. Assume valid imports.\n\n@@ scan.py in run() @@\n     if config_error:\n+        sys.stderr.write(f\"{config_error}\\n\")\n         return 2\n+    logger.info('Checked %d files', count)\n+    sys.stdout.write(json.dumps(findings) + \"\\n\")\n     return int(bool(findings))",
     "kind": "review",
     "clean": true,
     "smoke": false,
@@ -330,6 +334,10 @@
       [
         "docs/standards/engineering/GENERAL.md",
         "Engineering · General standards > Errors and missing values > 11. Check that a command or request really worked > Keep command results separate from diagnostics"
+      ],
+      [
+        "docs/standards/python/GENERAL.md",
+        "Python · General standards > Errors and missing values > 12. Name the logger after its module"
       ]
     ]
   },
@@ -425,10 +433,6 @@
       [
         "docs/standards/ARCHITECTURE.md",
         "Architecture principles for all languages > Prevent conflicting writes at the point where data changes"
-      ],
-      [
-        "docs/standards/engineering/GENERAL.md",
-        "Engineering · General standards > Errors and missing values > 11. Check that a command or request really worked > Check that a result belongs to the current run"
       ]
     ]
   },

@@ -32,8 +32,8 @@ seed. The sheet lists trial identities in a stable order for bookkeeping.
 Run each comparison with enforced access (restrict available tools and files)
 and instructed access (give instructions and record bypasses). Separate cold
 and warm caches. Record what was reset or primed, including any provider
-cache. Never prime with answers. If cache state is unknown, disclose that
-limitation and withhold claims about the affected comparison.
+cache. Never prime with answers. If cache state is unknown, keep the observation outside matched sheets and
+report the coverage gap.
 
 | Selection | Cases | Attempts per case and workflow | Trials per sheet |
 | --- | ---: | ---: | ---: |
@@ -76,17 +76,55 @@ index at its trial location. Keep preparation outputs outside the agent's view.
 
 ## Collect and grade locally
 
-From the repository root, using the temporary directory above, generate a
-blank sheet. Replace the default model label `sol-6.1-medium` with the actual
-resolved revision via `--model` for measured runs. The label selects no provider.
+From the repository root, use the temporary directory above. Save a private
+experiment JSON object outside the agent workspace. Use the exact same bytes
+when scheduling and scoring. The sheet binds every row to the SHA-256 of
+this object and the case file. These checks detect accidental mixing.
+They cannot authenticate the source of any row.
+
+For an offline rehearsal, pin both revisions to the same checkout. For a real
+comparison, supply the reviewed base branch, base and head commits, actual
+provider, reasoning effort and agreed limits. Keep a copy of the corpus archive
+whose digest you recorded. Include any extra settings such as renderer revisions
+in the same object. Pin the exact instruction bundle for all workflows and
+reviewed shard file by SHA-256. The rehearsal uses explicit stand-ins for those
+two hashes. Do not reuse them for a trial. The seed controls the runner's
+execution order. Sheet order only rotates the starting workflow. Each sheet
+measures one revision, selected as base or head. Compare workflows within
+each revision separately.
 
 ```sh
-uv run --locked --offline python evals/retrieval/score.py --smoke > "$run/smoke.csv"
+revision=$(git rev-parse HEAD)
+digest=$(sha256sum "$run/corpus.tar")
+cat > "$run/experiment.json" <<EOF
+{
+  "base_branch": "main",
+  "base": "$revision",
+  "head": "$revision",
+  "corpus": "${digest%% *}",
+  "provider": "offline",
+  "pricing": "metered",
+  "revision": "head",
+  "seed": "rehearsal",
+  "instructions": "${digest%% *}",
+  "shards": "${digest%% *}",
+  "effort": "medium",
+  "token_limit": 20000,
+  "timeout_ms": 60000
+}
+EOF
+```
+
+Generate a blank sheet. For measured runs replace the offline label with the
+resolved model revision. The label selects no provider.
+
+```sh
+uv run --locked --offline python evals/retrieval/score.py --model offline --cache cold --experiment "$run/experiment.json" --smoke > "$run/smoke.csv"
 ```
 
 Omit `--smoke` for the full suite, or use `--dispute r2` for extra attempts.
-Use a new output file each time. Defaults are enforced access and cold cache.
-For example, add `--access instructed --cache warm` for another condition.
+Use a new output file each time. Access defaults to enforced. For another condition add `--access instructed`
+and change `--cache cold` to `--cache warm`.
 Use the same options when scoring.
 
 The controller keeps [cases.json](cases.json) private from each trial.
@@ -104,38 +142,66 @@ approval for a clean change. Check facts and citations mechanically where
 possible. Have an independent grader assess reasoning without seeing workflow,
 model or cost. Calibrate with human review and adjudicate disputed findings.
 Accept equivalent valid evidence. Keep the rubric, rationale and raw responses
-in the private record.
+in the private record. These scoped exercises test rule application on
+answerable tasks. They cannot establish open-ended defect discovery or correct
+abstention on unanswerable questions. Grade each requested part of a question.
+A partial answer fails correctness. Each material conclusion needs support or
+the evidence grade fails. Count each additional unsupported factual assertion
+or spurious review finding once in false findings. For clean changes, a
+rejection counts as at least one false finding and fails correctness.
 
 Fill the blank columns without changing the schedule or experiment fields.
 
 - Give every attempt a distinct `run` ID across sheets. Record `status` as
-  `ok`, `error` or `timeout`. Preserve failures and grade both fields no on failure.
+  `ok`, `error`, `timeout`, `cancelled` or `abstain`. Preserve unsuccessful
+  attempts and grade both fields no for any status other than ok. A completed
+  wrong answer is ok with a negative grade. An abstention consumes tokens.
 - Set `correct` and `evidence` to yes or no against the expected answer and
   supporting passages. Count unsupported findings in `false_findings`.
+  For a defective review, grade correctness on identifying the governing defect
+  with its consequence and correction. Grade citations independently.
+  On completed defective reviews only, set `defect_found` to yes if the agent
+  identified the defect, even if its correction was wrong, or no if it missed
+  the defect. Leave this field blank elsewhere.
   Passing requires both grades yes and zero false findings.
 - Sum provider usage across turns. Include instructions, injected documents,
   tool output and subsequent context in `input_tokens`. Include cached input
   once and report its subset in `cached_tokens`. Include reasoning once in
   `output_tokens`. Keep partial usage on failure. Record zero usage only for
   confirmed inactivity, such as a refusal before dispatch.
+- Mark `bypass` yes if the trace shows any use of a disallowed route and no
+  otherwise. Save details privately. Exclude unobservable routes from matched
+  evidence. Bypasses and attempts above the combined token limit or elapsed
+  deadline cannot pass. Keep their costs. An earlier provider timeout may
+  precede the overall deadline. Keep the specific cause privately.
 - Count tool calls in `calls`, wall time in `elapsed_ms` and cost in millionths
   of a US dollar in `cost_microusd`. Document subscription allocations and
-  pricing. Missing measurements make a comparison incomplete. Never invent
+  pricing. Metered usage requires positive cost and elapsed time. Use free
+  pricing only for a documented free route. Put non-inference charges outside
+  the sheet. Missing measurements make a comparison incomplete. Never invent
   zeroes. Record setup, indexing and shard generation and upkeep separately,
   then amortize them over observed usage.
 
 Score a completed sheet locally.
 
 ```sh
-uv run --locked --offline python evals/retrieval/score.py --smoke "$run/smoke.csv" > "$run/report.json"
+uv run --locked --offline python evals/retrieval/score.py --model offline --cache cold --experiment "$run/experiment.json" --smoke "$run/smoke.csv" > "$run/report.json"
 ```
 
 ## Interpret the report
 
 Read questions and reviews separately. Inspect lost passes, missed defects,
-false alarms on clean changes and timeouts by case. Positive `tokens_saved`
-means fewer tokens than grep across matched attempts, including failures.
-Compare the subset where both passed too. `tokens_per_correct` divides all
+false alarms on clean changes and timeouts by case. Version 2 labels every report
+`unverified_offline_observations`. No score establishes live performance.
+The signed `token_delta_vs_grep` subtracts baseline consumption from workflow
+consumption across all attempts. Failures can make this negative. Only
+`both_correct_tokens_saved` reports savings, restricted to pairs where both
+passed. It is null for no such pairs. Always show the pair count and losses.
+`missed_defects` counts explicit failures to identify a defect on completed reviews.
+`invalid_evidence` counts completed answers with missing or incorrect support.
+Count any completed clean review with unsupported findings as a false alarm, including an approval with a stray claim. Use `clean_completed` as the denominator. Check
+`zero_usage_failures`, bypasses and budget overruns before comparing ratios.
+These counts can overlap. Abstentions and execution failures are separate. `tokens_per_correct` divides all
 input and output by passes and is null if none passed. The scorer checks
 sheet consistency. It cannot authenticate measurements or enforce isolation.
 
