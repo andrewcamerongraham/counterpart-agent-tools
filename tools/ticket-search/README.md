@@ -46,10 +46,24 @@ counterpart-ticket-search [--db PATH] --repo OWNER/NAME [--served-log PATH] --re
 
 ## Retrieve complete issues
 
+If you already want the top match and matches 3 through 5, request their
+complete issue text in a single search. Replace OWNER/NAME with the repository.
+
 ```sh
-counterpart-ticket-search --repo OWNER/NAME "testing standards"
 counterpart-ticket-search --repo OWNER/NAME --select 1,3-5 "testing standards"
+```
+
+To decide after seeing the matches, save the search response. Inspect the
+numbered hits with a JSON viewer such as `jq`.
+
+```sh
 counterpart-ticket-search --repo OWNER/NAME "testing standards" > hits.json
+jq '.hits[]' hits.json
+```
+
+If positions 2 through 4 look useful, fetch them from that saved order.
+
+```sh
 counterpart-ticket-search --repo OWNER/NAME --results hits.json --select 2-4
 ```
 

@@ -31,15 +31,50 @@ relative to the repository root even when running from a subdirectory.
 ```sh
 counterpart-retrieval index
 counterpart-retrieval index --package counterpart-retrieval
+```
+
+To choose sections in this README, ask for its headings first.
+
+```sh
 counterpart-retrieval index --document tools/search/README.md
+```
+
+The heading list shows Install at position 3, Pin at 4 and Update at 5.
+To read Update first and then Install and Pin, request all three at once.
+
+```sh
+counterpart-retrieval get tools/search/README.md --select 5,3-4
+```
+
+If you already know the path, lines or heading names, skip the index.
+Each command below is a separate example.
+
+```sh
 counterpart-retrieval get tools/search/README.md
-counterpart-retrieval get tools/search/README.md --select 1,3-4
 counterpart-retrieval get tools/search/README.md --lines 5,10-15
 counterpart-retrieval get tools/search/README.md --title "counterpart-retrieval > Install" --title "counterpart-retrieval > Update"
 counterpart-retrieval get tools/search/README.md --from-title "counterpart-retrieval > Install" --to-title "counterpart-retrieval > Update"
-counterpart-retrieval index --headings | counterpart-retrieval get --results - --select 3,1-2
-counterpart-retrieval search "retrieval" | counterpart-retrieval get --results - --select 1-3
 ```
+
+### Choose passages from search results
+
+Search positions follow relevance order. Position 3 in a search can refer
+to a different document entirely. Save the response and inspect its numbered
+matches. The `jq` command displays each match and is optional.
+
+```sh
+counterpart-retrieval search retrieval > hits.json
+jq '.hits[]' hits.json
+```
+
+If matches 1, 3 and 4 look useful, request their full text in one call.
+Use the original JSON response so the numbers keep their meaning.
+
+```sh
+counterpart-retrieval get --results hits.json --select 1,3-4
+```
+
+### Index and source options
 
 `index` lists tracked and non-ignored untracked Markdown (.md), including
 empty documents. It skips symlinks and nested repositories. Missing tracked
@@ -234,12 +269,12 @@ by `markdown-headings`.
 
 Use `--results` to fetch full passages by position in the search response.
 Count from 1 in the returned hits, including hits from different collections.
-Pass a saved response or pipe one directly with `-`.
+Save the response and inspect its single hit before fetching the passage.
 
 ```sh
 counterpart-retrieval --db guide.db search fresh > hits.json
+jq '.hits[]' hits.json
 counterpart-retrieval --db guide.db get --results hits.json --select 1
-counterpart-retrieval --db guide.db search fresh | counterpart-retrieval --db guide.db get --results - --select 1
 ```
 
 The sample feed has one match. With three or more hits, use `--select 3,1-2`
