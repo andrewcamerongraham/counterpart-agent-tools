@@ -426,6 +426,190 @@ def test_served_log_has_no_text(tmp_path: Path) -> None:
     assert third["run_id"] == "unknown"
 
 
+@pytest.mark.parametrize(
+    "program",
+    [("counterpart-retrieval",), (sys.executable, "-m", "counterpart_retrieval")],
+)
+def test_batch_get_returns_full_passages_in_request_order(
+    tmp_path: Path, program: tuple[str, ...]
+) -> None:
+    db = tmp_path / "passages.db"
+    log = tmp_path / "events.jsonl"
+    first = _record("a", "First", "start\n" + "long passage " * 4000 + "end")
+    second = _record(
+        "b, c", "Second", "Café\nsecond line\u2028third\u2029fourth\x85last"
+    )
+    _ingest(db, [first, second], "source")
+    result = subprocess.run(
+        [
+            *program,
+            "--db",
+            str(db),
+            "--served-log",
+            str(log),
+            "get",
+            "--collection",
+            _COLLECTION,
+            "--id",
+            "b, c",
+            "--id",
+            "a",
+            "--id",
+            "b, c",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not result.stderr
+    assert [_json_object(line) for line in result.stdout.splitlines()] == [
+        second,
+        first,
+    ]
+    events = [
+        _json_object(line) for line in log.read_text(encoding="utf-8").splitlines()
+    ]
+    assert [(e["event"], e["collection"], e["id"], e["sha256"]) for e in events] == [
+        ("get", _COLLECTION, record["id"], record["sha256"])
+        for record in (second, first)
+    ]
+
+
+def test_batch_get_distinguishes_collections_and_checks_each_digest(
+    tmp_path: Path,
+) -> None:
+    db = tmp_path / "passages.db"
+    first = _record("same", "First", "first body")
+    second = _record("same", "Second", "second body")
+    _ingest(db, [first], "source")
+    second["collection"] = "other"
+    header = {**_header(), "collection": "other"}
+    feed = tmp_path / "other.jsonl"
+    _write(feed, json.dumps(header) + "\n" + json.dumps(second))
+    assert _run("--db", str(db), "ingest", str(feed)).returncode == 0
+    log = tmp_path / "events.jsonl"
+    result = _run(
+        "--db",
+        str(db),
+        "--served-log",
+        str(log),
+        "get",
+        "--collection",
+        "other",
+        "--id",
+        "same",
+        "--expect-sha",
+        str(second["sha256"]),
+        "--collection",
+        _COLLECTION,
+        "--id",
+        "same",
+        "--expect-sha",
+        str(first["sha256"]),
+    )
+    assert result.returncode == 0, result.stderr
+    assert [_json_object(line) for line in result.stdout.splitlines()] == [
+        second,
+        first,
+    ]
+    events = [
+        _json_object(line) for line in log.read_text(encoding="utf-8").splitlines()
+    ]
+    assert [event["collection"] for event in events] == ["other", _COLLECTION]
+
+
+@pytest.mark.parametrize(
+    ("extra", "reason"),
+    [
+        (["--id", "absent"], "no passage c absent"),
+        (["--id", "b", "--expect-sha", "wrong"], "expect-sha"),
+        (["--collection", "other"], "collection"),
+    ],
+)
+def test_batch_get_refuses_before_output_or_logging(
+    tmp_path: Path, extra: list[str], reason: str
+) -> None:
+    db = tmp_path / "passages.db"
+    log = tmp_path / "events.jsonl"
+    _ingest(
+        db, [_record("a", "First", "first"), _record("b", "Second", "second")], "source"
+    )
+    result = _run(
+        "--db",
+        str(db),
+        "--served-log",
+        str(log),
+        "get",
+        "--collection",
+        _COLLECTION,
+        "--id",
+        "a",
+        *extra,
+    )
+    assert result.returncode == 2
+    assert reason in result.stderr
+    assert not result.stdout
+    assert not log.exists()
+
+
+@pytest.mark.parametrize("last", ["b", "a"])
+def test_batch_get_rejects_a_stale_later_digest(tmp_path: Path, last: str) -> None:
+    db = tmp_path / "passages.db"
+    log = tmp_path / "events.jsonl"
+    first = _record("a", "First", "first")
+    _ingest(db, [first, _record("b", "Second", "second")], "source")
+    result = _run(
+        "--db",
+        str(db),
+        "--served-log",
+        str(log),
+        "get",
+        "--collection",
+        _COLLECTION,
+        "--id",
+        "a",
+        "--id",
+        last,
+        "--expect-sha",
+        str(first["sha256"]),
+        "--expect-sha",
+        "wrong",
+    )
+    assert result.returncode == 2
+    assert f"passage {_COLLECTION} {last} changed" in result.stderr
+    assert not result.stdout
+    assert not log.exists()
+
+
+def test_batch_get_logs_only_records_written_before_output_fails(
+    tmp_path: Path,
+) -> None:
+    db = tmp_path / "passages.db"
+    log = tmp_path / "events.jsonl"
+    first = _record("a", "First", "ASCII")
+    _ingest(db, [first, _record("b", "Second", "Café")], "source")
+    result = _run(
+        "--db",
+        str(db),
+        "--served-log",
+        str(log),
+        "get",
+        "--collection",
+        _COLLECTION,
+        "--id",
+        "a",
+        "--id",
+        "b",
+        environment={"PYTHONIOENCODING": "ascii:strict"},
+    )
+    assert result.returncode == 1
+    assert "ascii" in result.stderr
+    assert _json_object(result.stdout) == first
+    assert _json_object(log.read_text(encoding="utf-8"))["id"] == "a"
+
+
 def test_served_log_default_location(tmp_path: Path) -> None:
     db = tmp_path / "search.sqlite"
     _ingest(db, [_record("p1", "T", "needle")], "feed")
@@ -473,7 +657,7 @@ class _FakeRefreshOnOutput(io.StringIO):
         Kind: fake
         Replaces: the command's standard output stream
         Reason: a concurrent refresh cannot be timed reliably at the first write
-        Real behaviour: search logs the displayed versions across a real ingest
+        Real behaviour: search and get log the displayed versions during a refresh
         Limitation: cannot verify terminal buffering or operating system scheduling
     """
 
@@ -520,6 +704,37 @@ def test_refresh_during_output(tmp_path: Path, *, incomplete: bool) -> None:
         _json_object(log.read_text().splitlines()[-1])["sha256"]
         == replacement["sha256"]
     )
+
+
+def test_batch_get_uses_the_original_versions_during_refresh(tmp_path: Path) -> None:
+    db = tmp_path / "search.db"
+    log = tmp_path / "events"
+    original = [_record(i, "title", "original") for i in ("a", "b")]
+    _ingest(db, original, "original")
+    replacement = _record("a", "title", "replacement")
+    args = [
+        "--db",
+        str(db),
+        "--served-log",
+        str(log),
+        "get",
+        "--collection",
+        _COLLECTION,
+        "--id",
+        "a",
+        "--id",
+        "b",
+    ]
+    with redirect_stdout(_FakeRefreshOnOutput(db, replacement)) as output:
+        assert main(args) == 0
+    assert [_json_object(line) for line in output.getvalue().splitlines()] == original
+    events = [
+        _json_object(line) for line in log.read_text(encoding="utf-8").splitlines()
+    ]
+    assert [event["sha256"] for event in events] == [
+        record["sha256"] for record in original
+    ]
+    assert _run(*args).returncode == 2
 
 
 def test_existing_ranker_constructors() -> None:
