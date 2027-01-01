@@ -136,6 +136,16 @@ Path("orders.db").unlink()
 - If you cannot parse the reply, include the bad text in the error, but never include secrets.
 [subprocess — Subprocess management](https://docs.python.org/3/library/subprocess.html) · [json — JSON encoder and decoder](https://docs.python.org/3/library/json.html)
 
+#### Keep command results separate from diagnostics
+
+Reserve standard output (`stdout`) for the result a caller requested. Send user-facing errors and progress displays to standard error (`stderr`). Use the project logger for operational events and debugging. Keep console logs off the result stream so callers can save or pipe the result unchanged.
+
+A linter’s findings belong on `stdout` even when they cause a failing exit status. If the linter cannot read its configuration, explain the failure on `stderr`. Log the number of files scanned separately so the saved report stays valid JSON.
+
+Library code should return its result or write to a destination supplied by the caller. Let the application configure logging.
+
+[Command Line Interface Guidelines · Output](https://clig.dev/#output)
+
 #### Check that a result belongs to the current run
 
 Use a fresh output path or verify that the result belongs to this run. Remove stale output only from a path the run owns exclusively. When readers share a file, replace it atomically after validating the new result.
