@@ -52,6 +52,14 @@ put a comment such as `# test-text: allow exact wire format` immediately above
 the line that opens the string. Review the reason for each exception.
 Unsuppressed findings block the commit hook and CI.
 
+When testing the checker itself, follow [rule 78](engineering/GENERAL.md#78-test-the-cases-a-reader-could-easily-get-wrong).
+Keep layout-sensitive Python examples in [test fixtures](../../tests/fixtures/test_text/)
+with a `.py.txt` suffix so formatters and test discovery leave them alone.
+For example, the [adjacent Markdown literals](../../tests/fixtures/test_text/adjacent_markdown.py.txt)
+must trigger findings on lines 2, 3 and 4. Copy the example unchanged to a
+tracked Python file in the temporary repository. Adding a leading blank
+line would shift all three diagnostics.
+
 The lockfile selects the custom ty build on Linux x86-64 (glibc 2.35 or newer) and macOS on Intel and Apple silicon. Linux x86-64 systems with musl or older glibc cannot install this wheel and have no automatic fallback. Other operating system and architecture combinations use upstream ty. Linux CI runs the custom checks for every change.
 
 We tested these settings with Ruff 0.17.6 and [ty 1.5.0+untyped.call.2](https://github.com/andrewcamerongraham/ruff/releases/tag/ty-1.5.0-untyped-call.2). That ty build adds checks for calls to unannotated functions and mismatched validators passed to `attrs` fields. The settings alone cannot add those checks to another build.

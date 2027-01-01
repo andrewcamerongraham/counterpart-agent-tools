@@ -1,0 +1,11 @@
+import textwrap
+
+def render(name):
+    """Example.
+Preserved documentation.
+"""
+    return textwrap.dedent(f"""\
+        title: {name}
+
+          nested content
+        """)

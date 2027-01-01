@@ -1,0 +1,10 @@
+def render(name):
+    plain = """first
+second
+    """
+    raw = r"""first
+        second
+"""
+    return f"""hello {name}
+goodbye
+"""
