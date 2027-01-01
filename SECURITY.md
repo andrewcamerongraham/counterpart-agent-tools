@@ -12,7 +12,7 @@ Tools read a secret by name. They use this pattern:
 3. Read the command's standard output.
 4. Fail loudly when the result is empty.
 
-Tools never call 1Password. This pattern supplies a secret but does not hide it from a same-user agent. A same-user process can read the environment and the command output.
+Tools never call a password manager directly. The command configured in `NAME_COMMAND` can retrieve the secret from any password manager. This pattern supplies a secret but does not hide it from a same-user agent. A same-user process can read the environment and the command output.
 
 This repository documents the pattern. The resolver implementation belongs to a later ticket. Until that resolver exists, a tool that needs a secret follows the pattern directly.
 
