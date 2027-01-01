@@ -10,3 +10,8 @@ CHILD_NOTE = (
     'To report progress without ending your turn, run `dg note "<text>"`. Your '
     "final message of each turn is returned to the caller."
 )
+
+
+def refusal(reason: str) -> str:
+    """Return what the helper is told when the caller refuses its request."""
+    return f"The caller refused that request: {reason}"
