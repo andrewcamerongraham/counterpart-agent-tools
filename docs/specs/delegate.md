@@ -41,6 +41,12 @@ long-lived control channel.
 | Skill | 7 | `skills/delegate/SKILL.md`: how a caller uses the CLI. |
 | Release gate | 8 | The live scenario set on all three vendors, the soak, and the Codex bypass caller (HITL). |
 
+The core rebuild (andrewcamerongraham/counterpart-agent-tools#65) ships Claude only. Codex
+returns in #66 and OpenCode in #67, on the same vendor port. A helper's own helpers return in
+#68, `dg bg` in #69, the stall notice in #70, and `dg resume` with full crash recovery in #71.
+Until #71, a supervisor that dies is restarted on the next `wait`, `send` or `status`, and it
+resumes the vendor session; a turn the crash cut off is not resumed.
+
 ## Run folder
 
 `$DG_ROOT/<run id>/` (default root `$XDG_STATE_HOME/counterpart-delegate/runs`). Folders are 0700 and files 0600
