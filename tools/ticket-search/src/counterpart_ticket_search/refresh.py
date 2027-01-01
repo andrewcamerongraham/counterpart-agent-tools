@@ -155,7 +155,9 @@ def _stored(
             record = fetch_passage(connection, collection, str(number))
             if record is not None:
                 stored[number] = record
-    except sqlite3.Error:
+    except sqlite3.Error as error:
+        if error.sqlite_errorcode == sqlite3.SQLITE_NOTADB:
+            raise
         return {}
     finally:
         connection.close()
