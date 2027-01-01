@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+name: Python standards
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: Python standards release version, without the tag prefix
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  standards:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the consumer
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.13"
+      - name: Install the consumer's locked tools
+        run: uv sync --locked
+      - name: Install the pinned standards checker
+        env:
+          STANDARDS_RELEASE: ${{ inputs.release }}
+        run: >-
+          uv tool install
+          "git+https://github.com/andrewcamerongraham/counterpart-agent-tools@python-standards-v${STANDARDS_RELEASE}#subdirectory=tools/standards-check"
+      - name: Check the release and exceptions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: standards-check check --base "$BASE_SHA"
+      - name: Lint
+        run: uv run --locked ruff check .
+      - name: Format
+        run: uv run --locked ruff format --check .
+      - name: Types
+        run: uv run --locked mypy .
