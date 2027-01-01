@@ -9,6 +9,12 @@ Each tool is a small, typed command-line program with a thin [Agent Skills](http
 
 **Status:** early. Every unit is built from a ticket in this repository's issue tracker; nothing is released yet.
 
+## Launch an agent
+
+Run `cpart-launch claude`, `cpart-launch codex` or `cpart-launch opencode` in
+your checkout. Review the paths on first use. Use the launcher for resumes
+too. [Set up the host and add the fallback to AGENTS.md](tools/search/README.md#launch-an-agent-with-the-full-path-index).
+
 ## Retrieval evaluations
 
 [Counterpart Retrieval](tools/search/README.md#launch-an-agent-with-the-full-path-index)

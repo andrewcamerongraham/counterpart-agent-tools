@@ -12,6 +12,7 @@ dependencies = ["attrs>=26.1.0,<27", "typer>=0.29.3,<0.30"]
 
 [project.scripts]
 counterpart-retrieval = "counterpart_retrieval.cli:main"
+cpart-launch = "counterpart_retrieval.cli:launch_main"
 
 [build-system]
 requires = ["uv_build>=0.12.13,<0.13"]

@@ -13,3 +13,5 @@ def _state_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(state / "xdg"))
     monkeypatch.setenv("HOME", str(state / "home"))
     monkeypatch.setenv("LOCALAPPDATA", str(state / "local"))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    monkeypatch.delenv("COUNTERPART_TRUSTED_INDEX", raising=False)

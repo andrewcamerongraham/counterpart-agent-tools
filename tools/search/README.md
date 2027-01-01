@@ -25,38 +25,85 @@ Change the tag in the install command and run it again.
 
 ## Launch an agent with the full path index
 
-Managed hosts should append the complete path inventory to their system
-instructions on **every launch and resume**. Keep the task separate. Preserve
-the host’s existing instructions. Choose a trusted host command that accepts
-an additional instruction file. The launcher supplies one file argument and
-inherits standard input. The host controls permissions, models and persistence.
-
-First inspect `counterpart-retrieval index --paths` in the intended checkout.
-Store the reviewed JSON outside the checkout, in a location controlled by the
-operator. Keep filenames containing instructions or private information out
-of the approved set. Never regenerate approval automatically from an incoming
-branch. The list covers paths only. Document contents can change independently.
-
-For example, with a host that accepts an additional system prompt file, set
-`APPROVED_INDEX` to the reviewed file and use the host's append option.
-This example uses [Claude Code’s CLI](https://code.claude.com/docs/en/cli-reference).
-The command accepts any host with the same file-based interface.
+Run one command from the checkout you want the agent to work in. Each
+example is independent. Use a trusted installation of Retrieval and the
+host, especially when reviewing somebody else's branch.
 
 ```sh
-counterpart-retrieval launch --trusted-index "$APPROVED_INDEX" -- claude --append-system-prompt-file '{index_file}'
+cpart-launch claude
+cpart-launch codex
+cpart-launch opencode
 ```
 
-The wrapper regenerates the inventory, checks it against the approved copy,
-then substitutes a private temporary file for the single placeholder. It
-removes that file when the foreground command exits. A change to the path
-list stops the launch until the new inventory is reviewed. Hosts without a
-file option can call `index --paths` through their own trusted adapter.
+The launcher adds the complete Markdown path list to the host's instructions.
+Your task and flags stay separate. The first interactive launch displays the
+paths and asks for confirmation. Check for private filenames and instructions
+disguised as paths. Approval applies to all three hosts in this checkout.
+The platform state directory stores a digest of the approved list under
+`counterpart-retrieval/approved`. A path change requires a new review.
+Document edits alone leave the list unchanged. Fetch current text with `get`.
 
-For interactive sessions, include this fallback in repository guidance that
-the host actually loads. After compaction, a summary mentioning an index
-does not contain the inventory. Check that the paths are still available.
+Use the wrapper again on **every resume**. For example, to continue the most
+recent session with the selected host, use one of these commands.
 
-> If the repository index is missing, get it with `counterpart-retrieval index --paths` (the docs index tool). Reuse a supplied index.
+```sh
+cpart-launch claude --continue
+cpart-launch codex resume --last
+cpart-launch opencode --continue
+```
+
+| Host | How it receives the index |
+| --- | --- |
+| [Claude Code](https://code.claude.com/docs/en/cli-reference) | The launcher appends a temporary instruction file to the existing system prompt. |
+| [Codex](https://developers.openai.com/codex/config-reference/) | The launcher sets `developer_instructions` for this process. It preserves built-in instructions. The inventory is visible in process arguments and subject to OS argument length limits. |
+| [OpenCode](https://opencode.ai/docs/instructions/) | The launcher adds a file to the child’s `OPENCODE_CONFIG_CONTENT` instructions and uses a standalone server to load that configuration. |
+
+Use a separate Codex setup if you already customize developer instructions.
+The launcher rejects a conflicting command-line setting or top-level user
+setting. Check any additional profile and project settings before use.
+For file-based hosts the temporary file lasts until the foreground command
+exits. Start in the target checkout and keep the same working tree.
+
+### Automation and custom hosts
+
+A noninteractive launch needs prior approval or a reviewed JSON file outside
+the checkout. Inspect the output of `counterpart-retrieval index --paths` and
+keep the approved copy under operator control. Set `COUNTERPART_TRUSTED_INDEX`
+to that file for the short command, or pass it explicitly. The launcher
+compares the fresh inventory with the file on every invocation. Never replace
+the approved copy automatically from an incoming branch.
+
+```sh
+counterpart-retrieval launch --trusted-index "$APPROVED_INDEX" -- codex
+```
+
+The long command also accepts a custom host. Pass one literal `{index_file}`
+argument where the host expects an additional instruction file. For example,
+the explicit form of the Claude adapter is
+
+```sh
+counterpart-retrieval launch -- claude --append-system-prompt-file '{index_file}'
+```
+
+### Set up repository guidance
+
+Add this section to the checkout’s `AGENTS.md` or the equivalent instructions
+your agent loads. It covers direct launches and recovery after compaction.
+A summary that mentions an index may have lost the actual paths.
+
+```markdown
+## Repository documentation
+
+Use Counterpart Retrieval for documentation instead of grep or direct reads.
+Reuse the supplied path index. If it is missing, including after compaction,
+run `counterpart-retrieval index --paths`. For a large tree, add a directory.
+Find topics with `counterpart-retrieval evidence "topic"` or add `--keyword`
+when no local model is configured. Use `counterpart-retrieval search --literal`
+for exact identifiers. Read documents with `counterpart-retrieval get PATH`.
+Use `counterpart-retrieval index --document PATH` for section numbers and
+`counterpart-retrieval get PATH --select 1,3-5` to batch complete passages.
+Check the governing source and its exceptions before deciding.
+```
 
 ## Evaluation results
 
@@ -90,7 +137,7 @@ without an index recovered it with one call when tools were enabled.
 
 The managed default prioritizes keeping inventory separate from user input.
 The trials tested a developer channel and an ordinary task. They did not
-measure a native system prompt, the example host or long conversations.
+measure a native system prompt, all three adapters or long conversations.
 Verify each host’s effective instructions after compaction before rollout.
 See the [evaluation protocol](../../evals/retrieval/README.md) for local
 runs, comparison with grep and offline scoring. CI runs no agents.

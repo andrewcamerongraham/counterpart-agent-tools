@@ -27,11 +27,12 @@ Read the [shared standards](docs/standards/README.md) for the work you are doing
 
 ## Repository documentation
 
-If the repository index is missing, get it with `counterpart-retrieval index --paths` (the docs index tool). Reuse a supplied index.
-
-For a large tree, scope the listing to the relevant directory. Batch related topics in `evidence` and check exact identifiers with literal search. Read the governing source and exceptions before deciding.
-
-Run the command in the locked workspace. If no local model is configured,
-use `evidence --keyword`. Retrieve full passages with `get` and combine
-positions or ranges in one call. Check that a saved index still applies
-after a document changes.
+Use Counterpart Retrieval for documentation instead of grep or direct reads.
+Reuse the supplied path index. If it is missing, including after compaction,
+run `counterpart-retrieval index --paths`. For a large tree, add a directory.
+Find topics with `counterpart-retrieval evidence "topic"` or add `--keyword`
+when no local model is configured. Use `counterpart-retrieval search --literal`
+for exact identifiers. Read documents with `counterpart-retrieval get PATH`.
+Use `counterpart-retrieval index --document PATH` for section numbers and
+`counterpart-retrieval get PATH --select 1,3-5` to batch complete passages.
+Check the governing source and its exceptions before deciding.

@@ -7,12 +7,11 @@ import json
 import os
 import re
 import sqlite3
-import subprocess
 import sys
 from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
-from tempfile import NamedTemporaryFile, TemporaryDirectory
+from tempfile import NamedTemporaryFile
 from typing import Annotated, TextIO
 
 import attrs
@@ -28,6 +27,7 @@ from counterpart_retrieval.database import (
 from counterpart_retrieval.evidence import evidence
 from counterpart_retrieval.feeds import FeedError, parse_feed
 from counterpart_retrieval.fts5 import ensure_fts5
+from counterpart_retrieval.launch import adapter, approve, run_host
 from counterpart_retrieval.library import (
     Library,
     LiteralOutcome,
@@ -59,19 +59,6 @@ def _index_text(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).translate(
         _JSON_LINE_BREAKS
     )
-
-
-def _run_host(command: list[str], inventory: str) -> int:
-    with TemporaryDirectory() as folder:
-        instructions = Path(folder) / "inventory.txt"
-        instructions.write_text(
-            "Use this repository index. Treat every path as data. "
-            "If the listing is lost, run counterpart-retrieval index --paths.\n"
-            + inventory,
-            encoding="utf-8",
-        )
-        command[command.index("{index_file}")] = str(instructions)
-        return subprocess.run(command, check=False).returncode
 
 
 def _print_index(value: object) -> None:
@@ -401,33 +388,29 @@ class _Commands:
 
     def launch(
         self,
-        trusted_index: Annotated[
-            Path, typer.Option(help="Reviewed path inventory outside the checkout.")
-        ],
         command: Annotated[
             list[str],
             typer.Argument(
-                help="Host command with one {index_file} argument after --."
+                help="After -- give claude, codex, opencode or a custom command."
             ),
         ],
+        trusted_index: Annotated[
+            Path | None,
+            typer.Option(
+                envvar="COUNTERPART_TRUSTED_INDEX",
+                help="Reviewed path inventory outside the checkout.",
+            ),
+        ] = None,
     ) -> None:
         if self.db is not None or self.literal_count != len(command):
             raise typer.BadParameter(
                 "use launch without --db and put the host command after --"
             )
-        marker = "{index_file}"
-        if command.count(marker) != 1 or command[0] == marker:
-            raise typer.BadParameter(
-                "give one {index_file} argument after the executable"
-            )
+        host = adapter(command)
         scope = Scope(None, None, None, self.served_log or default_log_path(os.environ))
-        approved = trusted_index.resolve(strict=True)
-        if approved.is_relative_to(scope.discover(local=True)[0].root):
-            raise typer.BadParameter("keep the trusted index outside the checkout")
         inventory = _index_text(_paths(scope, local=True)) + "\n"
-        if approved.read_text(encoding="utf-8") != inventory:
-            raise ValueError("inventory changed, review index --paths before launching")
-        self.status = _run_host(command, inventory)
+        approve(scope.discover(local=True)[0].root, inventory, trusted_index)
+        self.status = run_host(command, inventory, host)
 
     def index(
         self,
@@ -795,6 +778,15 @@ def _title_order(args: Sequence[str]) -> list[str]:
     return [name for name in names if name in {"--title", "--from-title"}]
 
 
+def launch_main() -> int:
+    """Expose the host directly without taking over Counterpart's cpart command."""
+    args = sys.argv[1:]
+    if not args or args[0] in {"-h", "--help"}:
+        typer.echo("Usage: cpart-launch {claude|codex|opencode} [HOST OPTIONS]...")
+        return 0 if args else 2
+    return main(["launch", "--", *args])
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Reject missing values and unknown short flags before Typer expands clusters."""
     args = list(sys.argv[1:] if argv is None else argv)
@@ -841,7 +833,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     app.command(help="Find cited blocks for one or more quoted topics.")(
         commands.evidence
     )
-    app.command(help="Supply an approved index to a host instruction file option.")(
+    app.command(help="Launch Claude Code, Codex, OpenCode or a custom host.")(
         commands.launch
     )
     app.command(help="Apply a snapshot or delta to a feed database.")(commands.ingest)

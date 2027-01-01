@@ -8,6 +8,7 @@ import os
 import shlex
 import subprocess
 import textwrap
+import tomllib
 from pathlib import Path
 from typing import cast
 
@@ -730,3 +731,162 @@ def test_managed_launch_rejects_checkout_approval(tmp_path: Path) -> None:
         "cat",
         "{index_file}",
     )
+
+
+def _host_spy(directory: Path, name: str) -> Path:
+    """Capture host arguments and contents while the file exists.
+
+    Test double:
+        Kind: spy
+        Replaces: Claude Code, Codex or OpenCode executable
+        Reason: live model sessions require a local subscription and network access
+        Real behaviour: the launcher passes instructions and returns the exit code
+        Limitation: cannot establish what a model receives or remembers
+    """
+    program = directory / name
+    program.write_bytes((Path(__file__).parent / "fixtures/host_spy.py").read_bytes())
+    program.chmod(0o700)
+    return program
+
+
+@pytest.mark.parametrize("host", ["claude", "codex", "opencode"])
+def test_short_launch_and_resume(tmp_path: Path, host: str) -> None:
+    repo = tmp_path / "project"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / 'a "quoted" 🐍.md').write_text("# Private body")
+    inventory = _run(repo, "index", "--paths").decode()
+    _host_spy(tmp_path, host)
+    env = {**os.environ, "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"]}
+    env["OPENCODE_CONFIG_CONTENT"] = json.dumps(
+        {"instructions": ["existing.md"], "theme": "dark"}
+    )
+    command = ["cpart-launch", host]
+    task = "Keep $PATH separate"
+    extra = ["--resume", "abc", task] if host == "claude" else ["resume", "abc", task]
+    if host == "opencode":
+        extra = ["run", "--continue", task]
+    master, slave = os.openpty()
+    try:
+        os.write(master, b"y\n")
+        result = subprocess.run(
+            command,
+            cwd=repo,
+            env=env,
+            stdin=slave,
+            stdout=subprocess.PIPE,
+            stderr=slave,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        preview = os.read(master, 4096)
+    finally:
+        os.close(master)
+        os.close(slave)
+    assert result.returncode == 7, preview
+    assert b"quoted" in preview
+    command = ["counterpart-retrieval", "launch", "--", host]
+    assert b"Private body" not in preview
+    for suffix in ([], extra):
+        result = subprocess.run(
+            [*command, *suffix],
+            cwd=repo,
+            env=env,
+            input="",
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 7, result.stderr
+        args, text = json.loads(result.stdout)
+        assert args[2:] == suffix
+        if host == "claude":
+            assert args[0] == "--append-system-prompt-file"
+            assert not Path(args[1]).exists()
+        elif host == "opencode":
+            assert args[0] == "--standalone"
+            config = args[1]
+            assert config["theme"] == "dark"
+            assert config["instructions"][0] == "existing.md"
+            assert not Path(config["instructions"][1]).exists()
+        else:
+            assert args[0] == "-c"
+            text = tomllib.loads(args[1])["developer_instructions"]
+        assert text.endswith(inventory)
+        assert "Private body" not in text
+        assert task not in text
+    (repo / "new.md").write_text("# Newly added")
+    _refusal(repo, 1, "review the index", *command[1:])
+
+
+def test_conflicting_launch_options(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "rules.md").write_text("# Rules")
+    for args in (
+        ("codex", "-c", "developer_instructions='replacement'"),
+        ("codex", "exec", "--config=developer_instructions='replacement'"),
+        ("claude", "--append-system-prompt-file", "override.txt"),
+        ("opencode", "--server", "remote"),
+    ):
+        _refusal(tmp_path, 2, "conflicting", "launch", "--", *args)
+
+
+def test_automation_requires_exact_approved_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "example"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "readme.md").write_text("# Start")
+    approved = tmp_path / "trusted.json"
+    approved.write_bytes(_run(repo, "index", "--paths"))
+    monkeypatch.setenv("COUNTERPART_TRUSTED_INDEX", str(approved))
+    host = str(_host_spy(tmp_path, "opencode"))
+    monkeypatch.setenv("OPENCODE_CONFIG_CONTENT", '{"instructions": "bad"}')
+    _refusal(
+        repo, 1, "expected a list of OpenCode instruction paths", "launch", "--", host
+    )
+    (repo / "new.md").write_text("# More")
+    _refusal(repo, 1, "inventory changed", "launch", "--", host)
+
+
+def test_declined_index_stays_unapproved(tmp_path: Path) -> None:
+    repo = tmp_path / "example"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "readme.md").write_text("# Start")
+    host = str(_host_spy(tmp_path, "claude"))
+    master, slave = os.openpty()
+    try:
+        os.write(master, b"n\n")
+        result = subprocess.run(
+            ["cpart-launch", host],
+            cwd=repo,
+            stdin=slave,
+            stderr=slave,
+            stdout=subprocess.PIPE,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 1
+        assert not result.stdout
+        assert b"index approval declined" in os.read(master, 4096)
+    finally:
+        os.close(master)
+        os.close(slave)
+    _refusal(repo, 1, "review the index", "launch", "--", host)
+
+
+def test_host_must_use_approved_checkout(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "rules.md").write_text("# Rules")
+    for command in (
+        ("codex", "-C/other"),
+        ("opencode", "run", "--dir", "/other"),
+        ("claude", "--worktree", "--append-system-prompt-file", "{index_file}"),
+    ):
+        _refusal(
+            tmp_path, 2, "launch from the target checkout", "launch", "--", *command
+        )
