@@ -2,9 +2,14 @@
 # SPDX-License-Identifier: MPL-2.0
 """The supervisor ends its vendor's processes and never loses an answer."""
 
+import subprocess
+from collections.abc import Callable
 from pathlib import Path
+from typing import override
 
 import attrs
+import pytest
+from counterpart_delegate import background
 from counterpart_delegate.proctree import alive
 from counterpart_delegate.records import mailbox
 from counterpart_delegate.records.run import PendingRequest, Run, RunConfig
@@ -18,6 +23,7 @@ from counterpart_delegate.vendors.port import (
     Written,
 )
 from fake_claude import dg, fake_env, until
+from fake_mailbox import fake_failed_append
 
 SILENT_WITH_CHILD = """\
 import json
@@ -177,3 +183,57 @@ def test_a_message_is_delivered_only_once_written(tmp_path: Path) -> None:
     assert run.state().delivered == 0
     supervisor.handle(Written(session.tags[0]))
     assert run.state().delivered == seq
+
+
+@attrs.define
+class PassingSession(RecordingSession):
+    """Schedule failures between passes, which live vendor timing cannot guarantee.
+
+    This cannot prove real signal delivery order.
+    """
+
+    steps: list[Callable[[], None]] = attrs.field(factory=list)
+
+    @override
+    def next_signal(self, timeout: float) -> Signal | None:
+        """Run the next step, if any, and give no signal."""
+        if self.steps:
+            self.steps.pop(0)()
+        return None if timeout >= 0 else None
+
+
+def test_a_failed_job_post_is_retried_by_the_next_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The loop survives a job message it cannot post and posts it on a later pass."""
+    config = RunConfig("r1", "claude", "hi", ".")
+    run = Run.create(tmp_path / "r1", config, 0.0)
+    jobs = background.jobs_folder(run)
+    jobs.mkdir()
+    leader = subprocess.Popen(["sleep", "300"], start_new_session=True)
+    stat = (Path("/proc") / str(leader.pid) / "stat").read_text(encoding="utf-8")
+    start_time = stat.rsplit(")", 1)[-1].split()[19]
+    (jobs / "j1.pid").write_text(f"{leader.pid} {start_time} make", encoding="utf-8")
+    leader.kill()
+    leader.wait()
+    real_append = mailbox.append
+
+    full_disk = fake_failed_append(OSError(28, "No space left on device"))
+
+    def stop() -> None:
+        run.request_stop()
+
+    session = PassingSession(
+        steps=[
+            lambda: monkeypatch.setattr(mailbox, "append", full_disk),
+            lambda: monkeypatch.setattr(mailbox, "append", real_append),
+            lambda: None,
+            lambda: None,
+            stop,
+        ]
+    )
+    Supervisor(run, config, session, None, resume=False).loop()
+    senders = [r.get("sender") for r in mailbox.read_after(run.inbox_path, 0)]
+    assert senders == ["bg:j1"]
+    assert not (jobs / "j1.pid").exists()
+    assert not (jobs / "j1.done").exists()
