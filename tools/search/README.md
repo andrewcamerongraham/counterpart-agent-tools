@@ -343,7 +343,10 @@ that topic. A change to a date, amount or identifier keeps the variant
 distinct. Verify exact values against source. Topics take turns
 filling the result list. Blocks end on complete lines and normally fit in
 1,300 characters. A longer line stays whole. A model may encode fewer tokens
-than the full source contains.
+than the full source contains. For one topic, eight distinct strong word
+matches can fill all eight default positions even when a relevant passage
+appears only in the semantic ranking. Increase `--limit` or try another
+wording before drawing conclusions about missing material.
 
 ### Configure a trusted local embedding provider
 

@@ -271,19 +271,22 @@ def test_launch_passes_data_to_selected_reader(tmp_path: Path) -> None:
 def test_compaction_requires_retained_inventory(tmp_path: Path) -> None:
     script = "evals/retrieval/continuity.py"
     data = tmp_path / "trial.json"
-    index = {"corpus": ["a.md", "b.md"]}
+    index = {"project": ["a.md", "b.md"]}
     window: dict[str, object] = {
         "id": "w1",
         "messages": [],
         "answer": index,
         "calls": [],
     }
-    trial = {"index": index, "role": "user", "windows": [window]}
+    second = dict(
+        window, id="w2", messages=[{"role": "user", "text": json.dumps(index)}]
+    )
+    trial = {"index": index, "role": "user", "windows": [window, second]}
     for retained, calls, status in (
         (index, [], 0),
         (None, [], 1),
         (index, ["index"], 1),
-        ({"corpus": ["a.md"]}, [], 1),
+        ({"project": ["a.md"]}, [], 1),
     ):
         window["messages"] = [{"role": "user", "text": json.dumps(retained)}]
         window["calls"] = calls
@@ -292,3 +295,19 @@ def test_compaction_requires_retained_inventory(tmp_path: Path) -> None:
             [sys.executable, script, data], capture_output=True, check=False
         )
         assert result.returncode == status
+
+    window["messages"] = [{"role": "assistant", "text": json.dumps(index)}]
+    data.write_text(json.dumps(trial))
+    result = subprocess.run(
+        [sys.executable, script, data], capture_output=True, check=False
+    )
+    assert result.returncode == 1
+    assert not json.loads(result.stdout.splitlines()[0])["retained"]
+    for windows in ([second], [second, second]):
+        trial["windows"] = windows
+        data.write_text(json.dumps(trial))
+        result = subprocess.run(
+            [sys.executable, script, data], capture_output=True, check=False
+        )
+        assert result.returncode == 2
+        assert b"distinct compaction events" in result.stderr

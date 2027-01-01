@@ -8,6 +8,8 @@ from typing import TypedDict, cast
 
 import typer
 
+_MIN_WINDOWS = 2
+
 
 class Message(TypedDict):
     role: str
@@ -27,24 +29,44 @@ class Trial(TypedDict):
     windows: list[Window]
 
 
+def _inventory(value: object) -> bool:
+    if not isinstance(value, dict) or not value:
+        return False
+    for source, paths in cast(dict[str, object], value).items():
+        if not source.strip() or not isinstance(paths, list) or not paths:
+            return False
+        for path in cast(list[object], paths):
+            if not isinstance(path, str) or not path.strip():
+                return False
+    return True
+
+
+def _matches(line: str, index: dict[str, list[str]]) -> bool:
+    try:
+        parsed: object = json.loads(line)
+    except json.JSONDecodeError:
+        return False
+    return parsed == index
+
+
 def score(path: Path) -> None:
     """Require every recorded window to preserve the index without another read."""
     trial = cast(Trial, json.loads(path.read_bytes()))
     windows = trial["windows"]
     role = trial["role"]
     index = trial["index"]
-    if role not in {"user", "developer", "system"} or not index.get("corpus", []):
+    if role not in {"user", "developer", "system"} or not _inventory(index):
         raise typer.BadParameter("Expected a launch role and a nonempty inventory")
-    ids = {w["id"] for w in windows}
-    if not windows or "" in ids or len(ids) != len(windows):
-        raise typer.BadParameter("Expected distinct compaction events")
+    ids = {w["id"].strip() for w in windows}
+    if len(windows) < _MIN_WINDOWS or "" in ids or len(ids) != len(windows):
+        raise typer.BadParameter("Expected two or more distinct compaction events")
     passed = True
     for window in windows:
         retained = any(
-            message["role"] == role and json.loads(line) == index
+            message["role"] == role and _matches(line, index)
             for message in window["messages"]
             for line in message["text"].splitlines()
-            if line.startswith('{"corpus":')
+            if line.lstrip().startswith("{")
         )
         recalled = window["answer"] == index and window["calls"] == []
         typer.echo(

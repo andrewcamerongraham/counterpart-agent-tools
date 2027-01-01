@@ -676,6 +676,19 @@ def test_multiple_blocks_one_passage(project: Path) -> None:
     assert by_id == third
 
 
+def _refusal(cwd: Path, status: int, reason: str, *args: str) -> None:
+    result = subprocess.run(
+        ["counterpart-retrieval", *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == status
+    assert reason in result.stderr
+    assert not result.stdout
+
+
 def test_managed_launch_keeps_task_separate(tmp_path: Path) -> None:
     repo = tmp_path / "project"
     repo.mkdir()
@@ -692,10 +705,11 @@ def test_managed_launch_keeps_task_separate(tmp_path: Path) -> None:
     temporary = _run(repo, *args, "echo", "{index_file}").decode().strip()
     assert Path(temporary).is_absolute()
     assert not Path(temporary).exists()
-    _run(repo, *args, "echo", "missing", ok=False)
-    _run(repo, *args, "echo", "{index_file}", "{index_file}", ok=False)
+    reason = "give one {index_file} argument"
+    _refusal(repo, 2, reason, *args, "echo", "missing")
+    _refusal(repo, 2, reason, *args, "echo", "{index_file}", "{index_file}")
     (repo / "new.md").write_text("# Changed paths")
-    _run(repo, *args, "cat", "{index_file}", ok=False)
+    _refusal(repo, 1, "inventory changed", *args, "cat", "{index_file}")
     trusted.write_bytes(_run(repo, "index", "--paths"))
     assert b"new.md" in _run(repo, *args, "cat", "{index_file}")
 
@@ -705,13 +719,14 @@ def test_managed_launch_rejects_checkout_approval(tmp_path: Path) -> None:
     (tmp_path / "rules.md").write_text("# Rules")
     approved = tmp_path / "approval.json"
     approved.write_bytes(_run(tmp_path, "index", "--paths"))
-    _run(
+    _refusal(
         tmp_path,
+        2,
+        "keep the trusted index outside",
         "launch",
         "--trusted-index",
         str(approved),
         "--",
         "cat",
         "{index_file}",
-        ok=False,
     )
