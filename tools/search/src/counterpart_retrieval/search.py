@@ -22,6 +22,7 @@ class SearchOutcome:
     notices: list[str]
     hits: list[dict[str, object]]
     exit_code: int
+    served: tuple[tuple[str, str, str], ...] = ()
 
 
 def run_search(
@@ -83,5 +84,6 @@ def run_search(
         status=status,
         notices=notices,
         hits=hits,
+        served=tuple((c.collection, c.id, c.sha256) for c in selected),
         exit_code=0 if status == "COMPLETE" else 2,
     )
