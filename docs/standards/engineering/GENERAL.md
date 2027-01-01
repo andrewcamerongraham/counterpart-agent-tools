@@ -300,9 +300,11 @@ def _get_cached_document(path: Path) -> Document:
 
 ## Names and layout
 
-### 29. Choose names that are clear without the module name
+### 29. Choose names that communicate intent clearly at the point of use
 
-A reader often sees only the name. Prefer concise, descriptive exports that fit the project and make sense on their own. Distinguish generic exports by purpose.
+A reader should understand the purpose of a function from its name, arguments and return type. Avoid redundant wording and unnecessary implementation details.
+
+Choose exported names that make sense without the module name. Distinguish similar exports by purpose.
 
 ```python
 # Bad: at the call, nobody can tell what is being exported
@@ -711,7 +713,8 @@ def test_version_10_does_not_sort_before_version_9() -> None:
     assert sort_versions(["10", "9"]) == ["9", "10"]
 ```
 
-- Name the test after the wrong result that the special case prevents.
+- Name each test so a reader can tell what behaviour it checks and what outcome to expect. For a special case, name the wrong result it prevents.
+- Give fixtures and parameters names that explain their roles. If the test needs prose to explain its purpose, rename it or split it first.
 - Use an input on which the obvious approach gives the wrong answer.
 - Test empty input, both settings of each option and surprising results.
 - For conversions, convert the result back and check that you get the original.
