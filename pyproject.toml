@@ -15,6 +15,7 @@ dev = [
     "counterpart-credentials",
     "counterpart-standards-check",
     "counterpart-comment-gate",
+    "counterpart-delegate",
     "attrs>=26.1.0,<27",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
@@ -28,6 +29,7 @@ counterpart-retrieval = { workspace = true }
 counterpart-credentials = { workspace = true }
 counterpart-standards-check = { workspace = true }
 counterpart-comment-gate = { workspace = true }
+counterpart-delegate = { workspace = true }
 # Other platforms use the upstream release.
 ty = [
     { url = "https://github.com/andrewcamerongraham/ruff/releases/download/ty-1.5.0-untyped-call.2/ty-1.5.0%2Buntyped.call.2-py3-none-manylinux_2_35_x86_64.whl", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },

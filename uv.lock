@@ -17,6 +17,7 @@ members = [
     "counterpart-agent-tools",
     "counterpart-comment-gate",
     "counterpart-credentials",
+    "counterpart-delegate",
     "counterpart-retrieval",
     "counterpart-standards-check",
 ]
@@ -162,6 +163,7 @@ dev = [
     { name = "attrs" },
     { name = "counterpart-comment-gate" },
     { name = "counterpart-credentials" },
+    { name = "counterpart-delegate" },
     { name = "counterpart-retrieval" },
     { name = "counterpart-standards-check" },
     { name = "mypy" },
@@ -181,6 +183,7 @@ dev = [
     { name = "attrs", specifier = ">=26.1.0,<27" },
     { name = "counterpart-comment-gate", editable = "tools/comment-gate" },
     { name = "counterpart-credentials", editable = "tools/credentials" },
+    { name = "counterpart-delegate", editable = "tools/delegate" },
     { name = "counterpart-retrieval", editable = "tools/search" },
     { name = "counterpart-standards-check", editable = "tools/standards-check" },
     { name = "mypy", specifier = ">=2.4.1" },
@@ -212,6 +215,17 @@ requires-dist = [
 name = "counterpart-credentials"
 version = "0.0.0"
 source = { editable = "tools/credentials" }
+
+[[package]]
+name = "counterpart-delegate"
+version = "0.0.0"
+source = { editable = "tools/delegate" }
+dependencies = [
+    { name = "attrs" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "attrs", specifier = ">=26.1.0,<27" }]
 
 [[package]]
 name = "counterpart-retrieval"
