@@ -3,7 +3,7 @@
 
 # counterpart-agent-tools
 
-A collection of vendor-agnostic tools and skills.
+A collection of vendor-agnostic tools, skills, and standards docs for agents.
 
 Each tool is a small, typed command-line program with a thin [Agent Skills](https://agentskills.io/specification) `SKILL.md` that tells a coding agent when to call it. The tools work with any agent vendor.
 
