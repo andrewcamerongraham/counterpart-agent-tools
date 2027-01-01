@@ -3,6 +3,9 @@
 
 # Python standards
 
+Apply the [shared architecture principles](ARCHITECTURE.md) during design and review.
+Check who can change each operational limit and where its default is defined.
+
 These are the shared Python standards for the operator's repositories. They are for every Python author in those repositories, and a repository consumes them by release pin, not by copy.
 
 A repository adopts the release when it writes the three pins and runs `standards-check sync`. `standards-check check` then proves that the pins and the synced files agree. The sections follow the Google Python Style Guide order, and each rule names the check that enforces it.
