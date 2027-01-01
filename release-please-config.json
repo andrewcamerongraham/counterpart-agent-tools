@@ -23,6 +23,10 @@
     "tools/delegate": {
       "release-type": "python",
       "package-name": "delegate"
+    },
+    "tools/notify": {
+      "release-type": "python",
+      "package-name": "notify"
     }
   }
 }
