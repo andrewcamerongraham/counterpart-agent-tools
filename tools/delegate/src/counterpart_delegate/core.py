@@ -23,8 +23,9 @@ from typing import IO
 
 import attrs
 
-from counterpart_delegate.adapter import Adapter
+from counterpart_delegate.adapter import Adapter, Transport
 from counterpart_delegate.claude import ClaudeAdapter
+from counterpart_delegate.codex import CodexAdapter
 from counterpart_delegate.domain import (
     Deadline,
     DepthRefused,
@@ -42,6 +43,7 @@ from counterpart_delegate.domain import (
     RunStatus,
     StdinMode,
 )
+from counterpart_delegate.opencode import OpenCodeAdapter
 
 __all__ = [
     "build_environment",
@@ -87,7 +89,11 @@ _EXIT_CODES = {
     RunStatus.output_cap: 1,
     RunStatus.interrupted: 1,
 }
-_ADAPTERS: dict[str, Adapter] = {"claude": ClaudeAdapter()}
+_ADAPTERS: dict[str, Adapter] = {
+    "claude": ClaudeAdapter(),
+    "codex": CodexAdapter(),
+    "opencode": OpenCodeAdapter(),
+}
 
 
 @attrs.define
@@ -102,6 +108,8 @@ class _PumpOutcome:
     stream: ProgressStream
     timed_out: bool
     interrupted: bool
+    completed: bool
+    transport_ended: bool = False
 
 
 @attrs.define
@@ -188,7 +196,7 @@ def check_depth(environment: Mapping[str, str], maximum: int = MAX_DEPTH) -> Non
 
 
 def build_environment(
-    adapter: Adapter, request: RunRequest, depth: int
+    adapter: Adapter, request: RunRequest, depth: int, state: object | None = None
 ) -> dict[str, str]:
     """Build a fresh child environment from the allowlist and depth."""
     base = {
@@ -196,18 +204,20 @@ def build_environment(
         for name in COMMON_ENVIRONMENT
         if name in request.environment
     }
-    for name in adapter.secret_names():
+    for name in adapter.environment_names():
         value = request.environment.get(name)
         if value is not None:
             base[name] = value
-    environment = adapter.build_environment(base)
+    environment = adapter.build_environment(base, state)
     environment["COUNTERPART_DELEGATE_DEPTH"] = str(depth + 1)
     return environment
 
 
-def _spawn(adapter: Adapter, request: RunRequest, depth: int) -> _Child:
+def _spawn(
+    adapter: Adapter, request: RunRequest, depth: int, state: object | None
+) -> _Child:
     command = adapter.build_command(request)
-    environment = build_environment(adapter, request, depth)
+    environment = build_environment(adapter, request, depth, state)
     mode = request.mode if request.mode is not None else adapter.default_mode
     stdin: int | IO[bytes] | None
     if adapter.stdin_mode(mode) == StdinMode.closed:
@@ -249,6 +259,7 @@ def _spawn(adapter: Adapter, request: RunRequest, depth: int) -> _Child:
         adapter=adapter,
         mode=mode,
         run_dir=request.out_dir,
+        transport=state,
         signal_group=send_group,
     )
     return _Child(handle=handle, process=process, command=command)
@@ -257,7 +268,8 @@ def _spawn(adapter: Adapter, request: RunRequest, depth: int) -> _Child:
 def spawn(adapter: Adapter, request: RunRequest) -> ProcessHandle:
     """Start the child with a new session and the request's boundary."""
     depth = read_depth(request.environment)
-    return _spawn(adapter, request, depth).handle
+    state = adapter.start_run(request)
+    return _spawn(adapter, request, depth, state).handle
 
 
 def kill_process_group(handle: ProcessHandle, sig: int = signal.SIGKILL) -> None:
@@ -277,6 +289,18 @@ def enforce_timeout(handle: ProcessHandle, deadline: Deadline) -> None:
         kill_process_group(handle)
 
 
+def _record_event(
+    handle: ProcessHandle, event: ProgressEvent, events: list[ProgressEvent]
+) -> None:
+    events.append(event)
+    if event.session_id is not None:
+        handle.identifiers["session_id"] = event.session_id
+    if event.thread_id is not None:
+        handle.identifiers["thread_id"] = event.thread_id
+    if event.turn_id is not None:
+        handle.identifiers["turn_id"] = event.turn_id
+
+
 def _consume_line(
     adapter: Adapter,
     handle: ProcessHandle,
@@ -288,7 +312,7 @@ def _consume_line(
     event = adapter.parse_progress(RawEvent(source=source, line=text, data={}))
     if event is None:
         return
-    events.append(event)
+    _record_event(handle, event, events)
     if handle.stdin is None:
         return
     stream = ProgressStream(
@@ -334,13 +358,96 @@ def _consume_remaining(
         pending.clear()
 
 
+def _stream(events: Sequence[ProgressEvent]) -> ProgressStream:
+    return ProgressStream(
+        events=tuple(events),
+        stdout=b"",
+        stderr=b"",
+        truncated=False,
+        answer=None,
+    )
+
+
+def _write_all(
+    stdin: IO[bytes],
+    payload: bytes,
+    interrupt: _InterruptState,
+    deadline: Deadline,
+) -> bool:
+    descriptor = stdin.fileno()
+    try:
+        os.set_blocking(descriptor, False)
+    except OSError:
+        return True
+    view = memoryview(payload)
+    try:
+        while view:
+            if interrupt.is_set():
+                return False
+            remaining = deadline.expires_at - time.monotonic()
+            if remaining <= 0:
+                return False
+            try:
+                written = os.write(descriptor, view)
+            except BlockingIOError:
+                select.select([], [descriptor], [], min(0.05, remaining))
+                continue
+            except OSError:
+                return True
+            view = view[written:]
+        return True
+    finally:
+        try:
+            os.set_blocking(descriptor, True)
+        except OSError:
+            pass
+
+
+def _write_next_input(
+    adapter: Adapter,
+    handle: ProcessHandle,
+    events: Sequence[ProgressEvent],
+    sent: int,
+    interrupt: _InterruptState,
+    deadline: Deadline,
+) -> int | None:
+    if handle.stdin is None:
+        return sent
+    payload = adapter.next_input(handle, _stream(events), sent)
+    if payload is None:
+        return sent
+    if not _write_all(handle.stdin, payload, interrupt, deadline):
+        return None
+    return sent + payload.count(b"\n")
+
+
+def _read_transport(
+    adapter: Adapter,
+    handle: ProcessHandle,
+    transport: Transport,
+    events: list[ProgressEvent],
+    deadline: Deadline,
+    max_bytes: int,
+    total: int,
+    interrupt: _InterruptState,
+) -> tuple[int, bool, bool, bool]:
+    """Read one non-blocking transport batch and record its events."""
+    outcome = transport.read(deadline, max_bytes - total, interrupt.is_set)
+    for raw in outcome.events:
+        event = adapter.parse_progress(raw)
+        if event is not None:
+            _record_event(handle, event, events)
+    return outcome.bytes_read, outcome.truncated, outcome.done, outcome.ended
+
+
 def _pump(
     handle: ProcessHandle,
     deadline: Deadline,
     max_bytes: int,
     interrupt: _InterruptState,
+    initial_sent: int = 0,
 ) -> _PumpOutcome:
-    return _OutputPump(handle, deadline, max_bytes, interrupt).run()
+    return _OutputPump(handle, deadline, max_bytes, interrupt, initial_sent).run()
 
 
 class _OutputPump:
@@ -352,6 +459,7 @@ class _OutputPump:
         deadline: Deadline,
         max_bytes: int,
         interrupt: _InterruptState,
+        initial_sent: int = 0,
     ) -> None:
         self.handle = handle
         self.deadline = deadline
@@ -366,7 +474,11 @@ class _OutputPump:
         self.truncated = False
         self.timed_out = False
         self.interrupted = False
+        self.completed = False
+        self.transport_ended = False
         self.total = 0
+        self.sent = initial_sent
+        self.transport: Transport | None = None
         self.open_streams = 2
         self.read_fd, self.write_fd = os.pipe()
         self.interrupt.read_fd = self.read_fd
@@ -436,16 +548,115 @@ class _OutputPump:
         self.selector.close()
         os.close(self.read_fd)
         os.close(self.write_fd)
-        if self.handle.stdin is not None:
+        if self.transport is not None:
+            try:
+                self.transport.close()
+            except OSError:
+                pass
+        if not self.interrupted and self.handle.stdin is not None:
             try:
                 self.handle.stdin.close()
             except OSError:
                 pass
             self.handle.stdin = None
 
+    def read_transport(self, transport: Transport) -> None:
+        try:
+            bytes_read, was_truncated, done, ended = _read_transport(
+                self.adapter,
+                self.handle,
+                transport,
+                self.events,
+                self.deadline,
+                self.max_bytes,
+                self.total,
+                self.interrupt,
+            )
+        except TimeoutError:
+            self.timed_out = True
+            return
+        except InterruptedError:
+            self.interrupted = True
+            return
+        except OSError:
+            kill_process_group(self.handle)
+            raise
+        self.total += bytes_read
+        if was_truncated:
+            self.truncated = True
+        if done:
+            self.completed = True
+        if ended:
+            self.transport_ended = True
+
+    def advance_input(self) -> None:
+        if self.transport is not None:
+            return
+        try:
+            opened = self.adapter.open_transport(
+                self.handle,
+                _stream(self.events),
+                self.deadline,
+                self.interrupt.is_set,
+            )
+        except TimeoutError:
+            self.timed_out = True
+            return
+        except InterruptedError:
+            self.interrupted = True
+            return
+        except LaunchFailure, OSError:
+            kill_process_group(self.handle)
+            raise
+        if opened is not None:
+            self.transport = opened
+            transport_fd = opened.fileno()
+            if transport_fd >= 0:
+                self.selector.register(transport_fd, selectors.EVENT_READ)
+            else:
+                self.transport = None
+        if self.transport is None:
+            self.write_input()
+
+    def write_input(self) -> None:
+        written = _write_next_input(
+            self.adapter,
+            self.handle,
+            self.events,
+            self.sent,
+            self.interrupt,
+            self.deadline,
+        )
+        if written is None:
+            if self.interrupt.is_set():
+                self.interrupted = True
+            else:
+                self.timed_out = True
+            return
+        self.sent = written
+        if self.adapter.run_complete(_stream(self.events)):
+            self.completed = True
+
+    def step(self, remaining: float) -> bool:
+        if self.transport is not None:
+            self.read_transport(self.transport)
+            if (
+                self.timed_out
+                or self.interrupted
+                or self.truncated
+                or self.completed
+                or self.transport_ended
+            ):
+                return False
+        self.read_ready(remaining)
+        if self.truncated:
+            return False
+        self.advance_input()
+        return not (self.timed_out or self.interrupted or self.completed)
+
     def run(self) -> _PumpOutcome:
         try:
-            while self.open_streams > 0:
+            while self.open_streams > 0 or self.transport is not None:
                 if self.interrupt.is_set():
                     self.interrupted = True
                     break
@@ -453,8 +664,7 @@ class _OutputPump:
                 if remaining <= 0:
                     self.timed_out = True
                     break
-                self.read_ready(remaining)
-                if self.truncated:
+                if not self.step(remaining):
                     break
         finally:
             self.close()
@@ -466,7 +676,11 @@ class _OutputPump:
             answer=None,
         )
         return _PumpOutcome(
-            stream=stream, timed_out=self.timed_out, interrupted=self.interrupted
+            stream=stream,
+            timed_out=self.timed_out,
+            interrupted=self.interrupted,
+            completed=self.completed,
+            transport_ended=self.transport_ended,
         )
 
 
@@ -517,15 +731,64 @@ def _wait(
             continue
 
 
-def _interrupt(adapter: Adapter, request: RunRequest, child: _Child) -> None:
+def _stop_after_interrupt(
+    adapter: Adapter,
+    request: RunRequest,
+    child: _Child,
+    deadline: Deadline,
+) -> None:
     mode = request.mode if request.mode is not None else adapter.default_mode
+    stop = adapter.stop_after_interrupt(mode)
+    if not stop:
+        _close_stdin(child.handle)
     try:
         if adapter.capabilities(mode).interrupt:
             adapter.interrupt(child.handle)
         else:
             kill_process_group(child.handle)
-    except NotSupported:
+    except NotSupported, OSError:
         kill_process_group(child.handle)
+    if stop:
+        _grace(child.process)
+        kill_process_group(child.handle)
+        child.process.wait()
+        _close_stdin(child.handle)
+    else:
+        _wait(child, deadline)
+
+
+def _close_stdin(handle: ProcessHandle) -> None:
+    if handle.stdin is not None:
+        try:
+            handle.stdin.close()
+        except OSError:
+            pass
+        handle.stdin = None
+
+
+def _grace(process: subprocess.Popen[bytes], seconds: float = 0.5) -> None:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if process.poll() is not None:
+            return
+        time.sleep(0.02)
+
+
+def _reap_transport_end(child: _Child) -> tuple[int, bool]:
+    """Stop and reap a child whose transport ended before its terminal event."""
+    process = child.process
+    if process.poll() is None:
+        _grace(process)
+    exited_by_itself = process.poll() is not None
+    if not exited_by_itself:
+        kill_process_group(child.handle)
+    exit_status, _, _ = _wait(child, None)
+    return exit_status, exited_by_itself
+
+
+def _return_code(process: subprocess.Popen[bytes]) -> int:
+    code = process.returncode
+    return code if isinstance(code, int) else 1
 
 
 def _write_initial_input(
@@ -534,44 +797,13 @@ def _write_initial_input(
     handle: ProcessHandle,
     interrupt: _InterruptState,
     deadline: Deadline,
-) -> bool:
+) -> int | None:
     payload = adapter.initial_input(request)
     if payload is None or handle.stdin is None:
-        return True
-    descriptor = handle.stdin.fileno()
-    try:
-        os.set_blocking(descriptor, False)
-    except OSError:
-        return True
-    view = memoryview(payload)
-    try:
-        while view:
-            if interrupt.is_set():
-                return False
-            remaining = deadline.expires_at - time.monotonic()
-            if remaining <= 0:
-                return False
-            try:
-                written = os.write(descriptor, view)
-            except BlockingIOError:
-                select.select([], [descriptor], [], min(0.05, remaining))
-                continue
-            except OSError:
-                return True
-            view = view[written:]
-        return True
-    finally:
-        try:
-            os.set_blocking(descriptor, True)
-        except OSError:
-            pass
-
-
-def _last_result(events: Sequence[ProgressEvent]) -> Mapping[str, object] | None:
-    for event in reversed(events):
-        if event.raw.get("type") == "result":
-            return event.raw
-    return None
+        return 0
+    if not _write_all(handle.stdin, payload, interrupt, deadline):
+        return None
+    return payload.count(b"\n")
 
 
 def _redact(text: str, secrets: Sequence[str]) -> str:
@@ -734,6 +966,7 @@ class _Turn:
         self.run_id = _run_id_for(self.directory)
         self.depth_value: int | None = None
         self.adapter: Adapter | None = None
+        self.state: object | None = None
         self.prompt = b""
         self.answer = ""
         self.events: list[ProgressEvent] = []
@@ -762,7 +995,8 @@ class _Turn:
             raise LaunchFailure(f"working directory is not a directory: {resolved.cwd}")
         if self.interrupt.is_set():
             raise _InterruptedError
-        child = _spawn(self.adapter, resolved, depth)
+        self.state = self.adapter.start_run(resolved)
+        child = _spawn(self.adapter, resolved, depth, self.state)
         self.command = child.command
         self.collect(self.adapter, resolved, child)
 
@@ -773,12 +1007,17 @@ class _Turn:
             expires_at=now + resolved.timeout_seconds,
             timeout_seconds=resolved.timeout_seconds,
         )
+        child.handle.deadline = deadline
         delivered = _write_initial_input(
             adapter, resolved, child.handle, self.interrupt, deadline
         )
-        if delivered:
+        if delivered is not None:
             outcome = _pump(
-                child.handle, deadline, resolved.max_output_bytes, self.interrupt
+                child.handle,
+                deadline,
+                resolved.max_output_bytes,
+                self.interrupt,
+                delivered,
             )
         else:
             interrupted = self.interrupt.is_set()
@@ -792,6 +1031,7 @@ class _Turn:
                 ),
                 timed_out=not interrupted,
                 interrupted=interrupted,
+                completed=False,
             )
         self.stderr_bytes = outcome.stream.stderr
         self.events = list(outcome.stream.events)
@@ -819,8 +1059,8 @@ class _Turn:
         if outcome.interrupted:
             self.status = RunStatus.interrupted
             self.error = "interrupted by signal"
-            _interrupt(adapter, resolved, child)
-            self.exit_status, _, _ = _wait(child, deadline)
+            _stop_after_interrupt(adapter, resolved, child, deadline)
+            self.exit_status = _return_code(child.process)
         elif outcome.stream.truncated:
             self.status = RunStatus.output_cap
             self.error = f"output exceeded {resolved.max_output_bytes} bytes"
@@ -831,6 +1071,21 @@ class _Turn:
             self.error = f"timed out after {resolved.timeout_seconds:g} seconds"
             kill_process_group(child.handle)
             self.exit_status, _, _ = _wait(child, None)
+        elif outcome.completed:
+            kill_process_group(child.handle)
+            self.exit_status, _, _ = _wait(child, None)
+            self.status = classify_result(adapter, self.exit_status, stream)
+            if self.status == RunStatus.launch_failure:
+                self.error = adapter.vendor_error(stream) or "child failed"
+            else:
+                self.error = None
+        elif outcome.transport_ended:
+            self.exit_status, exited_by_itself = _reap_transport_end(child)
+            self.status = RunStatus.launch_failure
+            if exited_by_itself and self.exit_status != 0:
+                self.error = f"child exited {self.exit_status}"
+            else:
+                self.error = "server closed the event stream before the terminal event"
         else:
             self.wait(adapter, resolved, child, deadline, stream)
 
@@ -848,19 +1103,19 @@ class _Turn:
         if was_interrupted:
             self.status = RunStatus.interrupted
             self.error = "interrupted by signal"
-            _interrupt(adapter, resolved, child)
-            self.exit_status, _, _ = _wait(child, deadline)
+            _stop_after_interrupt(adapter, resolved, child, deadline)
+            self.exit_status = _return_code(child.process)
         elif expired:
             self.status = RunStatus.timeout
             self.error = f"timed out after {resolved.timeout_seconds:g} seconds"
         else:
             self.status = classify_result(adapter, self.exit_status, stream)
             if self.status == RunStatus.launch_failure:
-                result = _last_result(self.events)
+                vendor_error = adapter.vendor_error(stream)
                 if self.exit_status != 0:
                     self.error = f"child exited {self.exit_status}"
-                elif result is not None and result.get("is_error") is True:
-                    self.error = "vendor error result"
+                elif vendor_error is not None:
+                    self.error = vendor_error
                 else:
                     self.error = "child failed"
             else:
@@ -924,6 +1179,8 @@ class _Turn:
             "depth": self.depth_value,
         }
         secrets = _secret_values(self.adapter, self.request.environment)
+        if self.adapter is not None:
+            secrets += self.adapter.generated_secrets(self.state)
         write_answer(self.directory, self.answer)
         _write_events(self.directory / "events.jsonl", self.events, secrets)
         _write_stderr(self.directory / "stderr.log", self.stderr_bytes, secrets)
