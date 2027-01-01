@@ -142,8 +142,8 @@ lists and inclusive ranges against the displayed order before serving records.
 ## Feeds
 
 Use a feed when another tool supplies passages. A collection is a named group
-of passages in a database. The feed author chose `manual` for a user manual.
-Here, `--collection manual --id setup` asks for the manual’s setup passage.
+of passages in a database. The feed author named this group `product-docs`.
+Here, `--collection product-docs --id setup` asks for the product setup passage.
 A different collection, such as `policies`, can have its own `setup` passage.
 For repository documents, use `get PATH` directly. Retrieval works out the
 collection from the source.
@@ -154,15 +154,15 @@ Collection names must be nonempty. Numbers must remain finite when decoded,
 including values inside metadata and locators.
 
 ```jsonl
-{"schema_version":1,"kind":"snapshot","collection":"manual","source_scope":"guide.md"}
-{"schema_version":1,"collection":"manual","id":"setup","title":"Setup","locator":{"path":"guide.md","line":1},"text":"Use a fresh database.","sha256":"236ccfd0151f6ef910b1865264d575348372570dd8ad5236108ce75d86432c7b","splitter_version":"manual/1","metadata":{}}
+{"schema_version":1,"kind":"snapshot","collection":"product-docs","source_scope":"guide.md"}
+{"schema_version":1,"collection":"product-docs","id":"setup","title":"Setup","locator":{"path":"guide.md","line":1},"text":"Use a fresh database.","sha256":"236ccfd0151f6ef910b1865264d575348372570dd8ad5236108ce75d86432c7b","splitter_version":"example/1","metadata":{}}
 ```
 
 Import the feed into a fresh database and read the passage back.
 
 ```sh
 counterpart-retrieval --db guide.db ingest guide.jsonl
-counterpart-retrieval --db guide.db get --collection manual --id setup
+counterpart-retrieval --db guide.db get --collection product-docs --id setup
 ```
 
 The second command returns the passage from the second line. The collection
@@ -246,9 +246,9 @@ For a collection containing the example headings, these commands select
 two exact titles, an inclusive title range and three source line spans.
 
 ```sh
-counterpart-retrieval --db guide.db get --collection manual --title "42" --title "2. Setup > Testing"
-counterpart-retrieval --db guide.db get --collection manual --index build --from-title "2. Setup" --to-title "3. Usage"
-counterpart-retrieval --db guide.db get --collection manual --document guide.md --lines 10,25-40,60
+counterpart-retrieval --db guide.db get --collection product-docs --title "42" --title "2. Setup > Testing"
+counterpart-retrieval --db guide.db get --collection product-docs --index build --from-title "2. Setup" --to-title "3. Usage"
+counterpart-retrieval --db guide.db get --collection product-docs --document guide.md --lines 10,25-40,60
 ```
 
 Titles match the entire stored heading path, including case, punctuation
@@ -296,12 +296,12 @@ response can still contain usable hits.
 Use `--index` with `--select` to choose a list of passages, an inclusive
 range or both. Pass the rendered `INDEX.md` file or its directory. Count
 passage rows from 1 across all documents, skipping document headings.
-These examples assume at least eight indexed passages in the manual collection.
+These examples assume at least eight indexed passages in the `product-docs` collection.
 
 ```sh
-counterpart-retrieval --db guide.db get --collection manual --index build --select 1,4,7
-counterpart-retrieval --db guide.db get --collection manual --index build --select 3-6
-counterpart-retrieval --db guide.db get --collection manual --index build --select 8,2-4,3
+counterpart-retrieval --db guide.db get --collection product-docs --index build --select 1,4,7
+counterpart-retrieval --db guide.db get --collection product-docs --index build --select 3-6
+counterpart-retrieval --db guide.db get --collection product-docs --index build --select 8,2-4,3
 ```
 
 The last command returns passages 8, 2, 3 and 4 in that order. You can also
@@ -319,7 +319,7 @@ is a complete JSON passage record, including its full text. A single ID still
 returns one record. IDs are opaque, so spaces and commas inside an ID are preserved.
 
 ```sh
-counterpart-retrieval --db guide.db get --collection manual --id setup --id troubleshooting
+counterpart-retrieval --db guide.db get --collection product-docs --id setup --id troubleshooting
 ```
 
 For passages from different collections, supply one collection per ID.
@@ -327,7 +327,7 @@ The first collection goes with the first ID, the second with the second ID,
 and so on. The same ID in two collections identifies two different passages.
 
 ```sh
-counterpart-retrieval --db guide.db get --collection manual --id setup --collection policies --id setup
+counterpart-retrieval --db guide.db get --collection product-docs --id setup --collection policies --id setup
 ```
 
 All reads share one database snapshot. The command prints each distinct
