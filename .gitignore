@@ -6,3 +6,6 @@ __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
+
+# Live-check reports from evals/delegate; attached to tickets, never committed.
+evals/delegate/reports/
