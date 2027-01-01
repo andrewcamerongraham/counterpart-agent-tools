@@ -57,3 +57,7 @@ We tested these settings with Ruff 0.17.6 and [ty 1.5.0+untyped.call.2](https://
 ## Type checker additions
 
 For projects using the shared ty settings, limit import exceptions to named dependencies. Use the narrowest matching module name. Record the reason and check whether the exception can be removed when upgrading the dependency.
+
+## Apply the shared Rust settings
+
+Use the [Rust settings and workspace check](../../config/rust/README.md) to apply the same lints to every package. Cargo lets a package skip the workspace defaults unless it explicitly opts in.
