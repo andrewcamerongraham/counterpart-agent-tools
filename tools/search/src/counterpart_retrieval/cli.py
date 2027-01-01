@@ -26,11 +26,12 @@ from counterpart_retrieval.database import (
 )
 from counterpart_retrieval.feeds import FeedError, parse_feed
 from counterpart_retrieval.fts5 import ensure_fts5
+from counterpart_retrieval.library import Library, digest
 from counterpart_retrieval.markdown import snapshot
 from counterpart_retrieval.named import NamedSelection
 from counterpart_retrieval.records import PassageRecord, record_json
-from counterpart_retrieval.render import render_index
-from counterpart_retrieval.search import run_search
+from counterpart_retrieval.render import read_shards, render_index
+from counterpart_retrieval.search import SearchOutcome, run_search
 from counterpart_retrieval.selection import select_hits, select_passages
 from counterpart_retrieval.served_log import (
     append_events,
@@ -38,6 +39,7 @@ from counterpart_retrieval.served_log import (
     make_event,
     search_events,
 )
+from counterpart_retrieval.sources import Scope
 
 __all__ = ["main"]
 
@@ -80,15 +82,7 @@ def _write_events(path: Path | None, events: Sequence[dict[str, str]]) -> None:
         )
 
 
-def _run_search(
-    db: str,
-    query: Sequence[str],
-    collections: Sequence[str],
-    rankers: Sequence[str],
-    limit: int,
-    served_log: Path | None,
-) -> int:
-    outcome = run_search(db, query, collections, rankers, limit)
+def _print_search(outcome: SearchOutcome, served_log: Path | None) -> int:
     _line(
         json.dumps(
             {
@@ -202,6 +196,59 @@ def _serve(records: Sequence[PassageRecord], served_log: Path | None) -> int:
     return 0
 
 
+def _document(
+    scope: Scope, path: str, expected: list[str], served_log: Path | None
+) -> int:
+    [(source, name)] = scope.files(path, local=True)
+    data = source.read(name)
+    sha = digest(data)
+    if expected and expected != [sha]:
+        raise typer.BadParameter(f"document {name} changed (sha256 {sha})")
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
+    event = make_event(
+        "document", source.collection, digest(name.encode()), sha, os.environ
+    )
+    _write_events(served_log, [event])
+    return 0
+
+
+@attrs.frozen
+class _DocumentRequest:
+    scope: Scope
+    path: str | None
+    named: NamedSelection
+    identifiers: list[str]
+    selection: str | None
+    results: Path | None
+    expected: list[str]
+
+    def run(self, served_log: Path | None) -> int:
+        if self.path is not None and self.results is not None:
+            raise typer.BadParameter("use a path or saved results separately")
+        selectors = attrs.evolve(self.named, document=None)
+        if self.path is not None and not (
+            selectors.active() or self.identifiers or self.selection is not None
+        ):
+            return _document(self.scope, self.path, self.expected, served_log)
+        if self.named.lines is not None:
+            selectors = self.named
+        with closing(open_database(":memory:")) as connection:
+            library = Library(connection)
+            library.load(self.scope, self.path, local=self.path is not None)
+            keys = library.select(
+                selectors, self.identifiers, self.selection, self.results
+            )
+            requests = _passage_requests(
+                [c for c, _ in keys], [i for _, i in keys], self.expected
+            )
+            records = _read_passages(connection, requests)
+            if records is None:
+                return 2
+            qualified = library.qualify(records)
+        return _serve(qualified, served_log)
+
+
 @attrs.frozen
 class _IndexCheck:
     root: Path
@@ -266,7 +313,10 @@ class _Commands:
         self,
         *,
         db: Annotated[
-            str | None, typer.Option(help="The SQLite database file.")
+            str | None,
+            typer.Option(
+                help="SQLite file for explicit feeds. Omit for repository docs."
+            ),
         ] = None,
         version: Annotated[
             bool, typer.Option("--version", callback=_version, is_eager=True)
@@ -292,9 +342,66 @@ class _Commands:
     ) -> None:
         self.status = _run_ingest(self._database(), feed)
 
+    def index(
+        self,
+        repo: Annotated[
+            str | None,
+            typer.Option("--repo", "--source", help="Checkout path or source name."),
+        ] = None,
+        package: Annotated[
+            str | None, typer.Option(help="Declared package name.")
+        ] = None,
+        sources: Annotated[
+            Path | None, typer.Option(help="Consumer-approved offline sources.")
+        ] = None,
+        document: Annotated[
+            str | None, typer.Option(help="Show headings for this root-relative path.")
+        ] = None,
+        shards: Path | None = None,
+        *,
+        headings: Annotated[
+            bool, typer.Option("--headings", help="List numbered passages.")
+        ] = False,
+    ) -> None:
+        if self.db is not None:
+            raise typer.BadParameter("index discovers documents without --db")
+        include = headings or document is not None or shards is not None
+        with closing(open_database(":memory:")) as connection:
+            library = Library(connection)
+            library.load(
+                Scope(
+                    repo,
+                    package,
+                    sources,
+                    self.served_log or default_log_path(os.environ),
+                ),
+                document,
+                local=document is not None,
+                headings=include,
+                shards=read_shards(shards) if shards is not None else {},
+            )
+            _line(
+                json.dumps(
+                    library.inventory(headings=include),
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ).translate(_JSON_LINE_BREAKS)
+            )
+        self.status = 0
+
     def search(
         self,
         query: list[str],
+        repo: Annotated[
+            str | None,
+            typer.Option("--repo", "--source", help="Checkout path or source name."),
+        ] = None,
+        package: Annotated[
+            str | None, typer.Option(help="Declared package name.")
+        ] = None,
+        sources: Annotated[
+            Path | None, typer.Option(help="Consumer-approved offline sources.")
+        ] = None,
         collection: Annotated[
             list[str] | None,
             typer.Option(help="Repeat to include multiple collections."),
@@ -307,18 +414,45 @@ class _Commands:
         for word in query[: len(query) - self.literal_count]:
             if _looks_like_option(word):
                 raise typer.BadParameter(f"unknown option {word}")
-        db = self._database()
-        self.status = _run_search(
-            db,
-            query,
-            collection or [],
-            ranker or [],
-            limit,
-            self.served_log,
-        )
+        if self.db is not None:
+            if any(x is not None for x in (repo, package, sources)):
+                raise typer.BadParameter("use --db or a documentation scope")
+            outcome = run_search(
+                self._database(), query, collection or [], ranker or [], limit
+            )
+        else:
+            if bool(collection):
+                raise typer.BadParameter("--collection requires --db")
+            with closing(open_database(":memory:")) as connection:
+                library = Library(connection)
+                library.load(
+                    Scope(
+                        repo,
+                        package,
+                        sources,
+                        self.served_log or default_log_path(os.environ),
+                    ),
+                    None,
+                    local=False,
+                )
+                outcome = library.search(query, ranker or [], limit)
+        self.status = _print_search(outcome, self.served_log)
 
     def get(
         self,
+        path: Annotated[
+            str | None, typer.Argument(help="Root-relative document path.")
+        ] = None,
+        repo: Annotated[
+            str | None,
+            typer.Option("--repo", "--source", help="Checkout path or source name."),
+        ] = None,
+        package: Annotated[
+            str | None, typer.Option(help="Declared package name.")
+        ] = None,
+        sources: Annotated[
+            Path | None, typer.Option(help="Consumer-approved offline sources.")
+        ] = None,
         collection: Annotated[
             list[str] | None,
             typer.Option(help="One collection for all IDs or one per ID, in order."),
@@ -359,8 +493,9 @@ class _Commands:
             typer.Option(help="Supply one digest per ID or omit all digests."),
         ] = None,
     ) -> None:
-        db = self._database()
-        documents = document or []
+        documents = list(document or [])
+        if path is not None:
+            documents.append(path)
         if len(documents) > 1:
             raise typer.BadParameter("give only one --document")
         terms = lines or []
@@ -374,6 +509,45 @@ class _Commands:
         )
         collections = collection or []
         expected = expect_sha or []
+        if self.db is None:
+            if collections or index is not None:
+                raise typer.BadParameter("--collection and --index require --db")
+            request = _DocumentRequest(
+                Scope(
+                    repo,
+                    package,
+                    sources,
+                    self.served_log or default_log_path(os.environ),
+                ),
+                named.document,
+                named,
+                identifier or [],
+                select,
+                results,
+                expected,
+            )
+            try:
+                self.status = request.run(self.served_log)
+            except ValueError as error:
+                raise typer.BadParameter(str(error)) from error
+            return
+        if any(x is not None for x in (path, repo, package, sources)):
+            raise typer.BadParameter("use --db or a documentation scope")
+        self._feed_get(
+            named, collections, identifier or [], index, results, select, expected
+        )
+
+    def _feed_get(
+        self,
+        named: NamedSelection,
+        collections: list[str],
+        identifier: list[str],
+        index: Path | None,
+        results: Path | None,
+        select: str | None,
+        expected: list[str],
+    ) -> None:
+        db = self._database()
         order = None
         requests: list[_PassageRequest] | None = None
         try:
@@ -477,7 +651,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for index, option in enumerate(args[:end]):
         if option in {"--help", "-h", "--version"}:
             break
-        if option == "--legacy" or not _looks_like_option(option):
+        if option in {"--legacy", "--headings"} or not _looks_like_option(option):
             continue
         if not option.startswith("--"):
             _line(f"counterpart-retrieval: unknown option {option}", stream=sys.stderr)
@@ -501,17 +675,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         rich_markup_mode=None,
         no_args_is_help=False,
         context_settings={"help_option_names": ["-h", "--help"]},
-        help="Store passages in SQLite FTS5 and search them.",
+        help="Discover, search and read documentation from the current worktree.",
     )
-    app.command(help="Apply one feed.")(commands.ingest)
+    app.command(help="List repository documents or numbered headings.")(commands.index)
+    app.command(help="Apply a snapshot or delta to a feed database.")(commands.ingest)
     app.command(
-        help="Search stored passages.",
+        help="Search documentation or an explicit feed.",
         context_settings={"ignore_unknown_options": True},
     )(commands.search)
-    app.command(
-        help="Print complete passages in request order, one JSON object per line."
-    )(commands.get)
-    app.command(help="Verify the database.")(commands.check)
+    app.command(help="Read a full document or select complete passages.")(commands.get)
+    app.command(help="Verify a feed database and optional rendered index.")(
+        commands.check
+    )
     app.command(help="Print a Markdown snapshot feed.")(commands.markdown_headings)
     app.command(help="Render an INDEX.md from Markdown documents.")(commands.render)
     try:

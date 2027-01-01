@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Search orchestration over candidates, registered rankers and notices."""
 
+import sqlite3
 from collections import Counter
 from collections.abc import Sequence
 from contextlib import closing
@@ -11,7 +12,7 @@ import attrs
 from counterpart_retrieval.database import fetch_candidates, open_database
 from counterpart_retrieval.rankers import RankerUnavailable, get_ranker
 
-__all__ = ["SearchOutcome", "run_search"]
+__all__ = ["SearchOutcome", "run_search", "search_database"]
 
 
 @attrs.frozen
@@ -33,11 +34,24 @@ def run_search(
     limit: int,
 ) -> SearchOutcome:
     """Run one search and return its complete result."""
+    with closing(open_database(db_path)) as connection:
+        return search_database(
+            connection, query_arguments, collections, ranker_names, limit
+        )
+
+
+def search_database(
+    connection: sqlite3.Connection,
+    query_arguments: Sequence[str],
+    collections: Sequence[str],
+    ranker_names: Sequence[str],
+    limit: int,
+) -> SearchOutcome:
+    """Search a caller-owned SQLite index using the shared rankers."""
     query = " ".join(query_arguments)
     words = query.split()
     requested = dict.fromkeys(("keyword", *ranker_names))
-    with closing(open_database(db_path)) as connection:
-        candidates = fetch_candidates(connection, words, collections) if words else []
+    candidates = fetch_candidates(connection, words, collections) if words else []
     notices: list[str] = []
     scores_by_ranker: dict[str, dict[tuple[str, str], float]] = {}
     counts = Counter(c.id for c in candidates)
