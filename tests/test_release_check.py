@@ -5,11 +5,18 @@
 import json
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / ".github/scripts/release_check.py"
+WORKSPACE = """[project]
+name = "fixture"
+version = "0.0.0"
+[tool.uv.workspace]
+members = ["tools/*"]
+"""
 
 
 def git(repo: Path, *args: str) -> str:
@@ -48,7 +55,11 @@ def member(
     write(
         repo,
         f"tools/{name}/pyproject.toml",
-        f'[project]\nname = "{name}"\nversion = "0.1.0"\n'
+        textwrap.dedent(f"""\
+            [project]
+            name = "{name}"
+            version = "0.1.0"
+            """)
         + (
             f"dependencies = {json.dumps(dependencies)}\n"
             if dependencies and not workspace_only
@@ -75,12 +86,7 @@ def seed(
     git(repo, "init", "-q")
     git(repo, "config", "user.name", "Fixture")
     git(repo, "config", "user.email", "fixture@example.invalid")
-    write(
-        repo,
-        "pyproject.toml",
-        '[project]\nname = "fixture"\nversion = "0.0.0"\n'
-        '[tool.uv.workspace]\nmembers = ["tools/*"]\n',
-    )
+    write(repo, "pyproject.toml", WORKSPACE)
     for name, dependencies in graph.items():
         member(repo, name, dependencies, workspace_only=workspace_only)
     write(
@@ -273,12 +279,7 @@ def test_release_check_bootstrap(tmp_path: Path, case: str, expected: int) -> No
     git(repo, "init", "-q")
     git(repo, "config", "user.name", "Fixture")
     git(repo, "config", "user.email", "fixture@example.invalid")
-    write(
-        repo,
-        "pyproject.toml",
-        '[project]\nname = "fixture"\nversion = "0.0.0"\n'
-        '[tool.uv.workspace]\nmembers = ["tools/*"]\n',
-    )
+    write(repo, "pyproject.toml", WORKSPACE)
     # Before registration, this edge must not create an old-release obligation.
     member(repo, "credentials", [])
     member(repo, "notify", ["credentials"])
