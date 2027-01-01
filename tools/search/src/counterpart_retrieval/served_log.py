@@ -14,6 +14,7 @@ from counterpart_retrieval.search import SearchOutcome
 __all__ = [
     "search_events",
     "append_events",
+    "cache_root",
     "default_log_path",
     "make_event",
     "state_root",
@@ -82,3 +83,19 @@ def append_events(path: Path, events: Sequence[dict[str, str]]) -> None:
     with os.fdopen(descriptor, "a", encoding="utf-8") as handle:
         for event in events:
             handle.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+
+def cache_root(environment: Mapping[str, str]) -> Path:
+    """Return the platform cache directory that holds prepared models."""
+    if sys.platform == "darwin":
+        base = Path(environment.get("HOME", "~")).expanduser()
+        return base / "Library/Caches"
+    if sys.platform == "win32":
+        local = environment.get("LOCALAPPDATA")
+        if local is not None and local:
+            return Path(local)
+        return Path(environment.get("HOME", "~")).expanduser() / "AppData/Local"
+    xdg = environment.get("XDG_CACHE_HOME")
+    if xdg is not None and xdg:
+        return Path(xdg)
+    return Path(environment.get("HOME", "~")).expanduser() / ".cache"

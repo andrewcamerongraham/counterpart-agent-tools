@@ -3,6 +3,7 @@
 """Store passages in SQLite FTS5 and search them."""
 
 from counterpart_retrieval.cli import main
+from counterpart_retrieval.embeddings import EmbeddingRanker
 from counterpart_retrieval.rankers import (
     KeywordRanker,
     Ranker,
@@ -14,6 +15,7 @@ from counterpart_retrieval.records import Candidate, PassageRecord
 
 __all__ = [
     "Candidate",
+    "EmbeddingRanker",
     "KeywordRanker",
     "PassageRecord",
     "Ranker",
