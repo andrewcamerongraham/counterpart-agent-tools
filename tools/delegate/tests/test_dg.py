@@ -5,15 +5,13 @@
 import json
 import os
 import signal
-import subprocess
 import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from counterpart_delegate.jsonv import loads_object
-from counterpart_delegate.store import FINISHED, Run
+from fake_claude import dg, end_runs, fake_env
 
 FAKE_CLAUDE = """\
 import json
@@ -47,59 +45,19 @@ for line in sys.stdin:
 """
 
 WAIT = "20"
+USAGE_ERROR = 2
+REFUSED = 4
+NOT_PENDING = 5
 
 
-@pytest.fixture(name="env")
-def fake_env(tmp_path: Path) -> Iterator[dict[str, str]]:
-    """Use a scripted Claude because a real session requires network and payment.
+@pytest.fixture
+def env(tmp_path: Path) -> Iterator[dict[str, str]]:
+    """Yield an environment whose Claude is the fake and whose runs are private.
 
-    This cannot establish what a live model chooses or which events it produces.
+    Every run the test started is ended afterwards.
     """
-    fake = tmp_path / "fake_claude.py"
-    fake.write_text(FAKE_CLAUDE, encoding="utf-8")
-    launcher = tmp_path / "claude"
-    launcher.write_text(f'#!/bin/sh\nexec {sys.executable} {fake} "$@"\n')
-    launcher.chmod(0o755)
-    config = tmp_path / "config.json"
-    config.write_text(
-        json.dumps({"vendors": {"claude": {"executable": str(launcher)}}}),
-        encoding="utf-8",
-    )
-    clean = {k: v for k, v in os.environ.items() if not k.startswith("DG_")}
-    env = {
-        **clean,
-        "DG_ROOT": str(tmp_path / "runs"),
-        "DG_CONFIG": str(config),
-        "CLAUDE_CODE_OAUTH_TOKEN": "fake-token-for-tests",
-    }
-    yield env
-    root = tmp_path / "runs"
-    for config_file in root.glob("*/config.json"):
-        run = Run(config_file.parent.name, root)
-        if run.state().status not in FINISHED:
-            dg(env, "stop", run.id)
-            deadline = time.monotonic() + 10
-            while run.state().status not in FINISHED and time.monotonic() < deadline:
-                time.sleep(0.05)
-            assert run.state().status in FINISHED
-
-
-def dg(env: dict[str, str], *args: str) -> tuple[int, list[dict[str, object]]]:
-    """Run `dg` and return its exit status and the JSON lines it printed."""
-    done = subprocess.run(
-        [sys.executable, "-m", "counterpart_delegate", *args],
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=60,
-        check=False,
-    )
-    lines = [
-        dict[str, object](loads_object(line))
-        for line in done.stdout.splitlines()
-        if line.strip()
-    ]
-    return done.returncode, lines
+    yield fake_env(tmp_path, FAKE_CLAUDE)
+    end_runs(tmp_path)
 
 
 def start(env: dict[str, str], prompt: str) -> tuple[str, dict[str, object]]:
@@ -177,14 +135,14 @@ def test_answer_to_an_unknown_request_is_refused(env: dict[str, str]) -> None:
     """Answering a request the helper never made exits 5."""
     run, _ = start(env, "hello")
     code, lines = dg(env, "answer", run, "nosuchqid", "blue")
-    assert code == 5
+    assert code == NOT_PENDING
     assert "nosuchqid" in str(lines[0]["refused"])
 
 
 def test_helper_commands_refuse_outside_a_run(env: dict[str, str]) -> None:
     """`dg ask` outside a delegate run exits 2 rather than hanging."""
     code, lines = dg(env, "ask", "anyone there?")
-    assert code == 2
+    assert code == USAGE_ERROR
     assert "inside a delegate run" in str(lines[0]["refused"])
 
 
@@ -206,6 +164,6 @@ def test_admission_command_can_refuse_a_start(
         "--prompt",
         "hello",
     )
-    assert code == 4
+    assert code == REFUSED
     assert lines[0]["refused"] == "over budget"
     assert not (tmp_path / "runs").exists() or not any((tmp_path / "runs").iterdir())
