@@ -141,6 +141,13 @@ lists and inclusive ranges against the displayed order before serving records.
 
 ## Feeds
 
+Use a feed when another tool supplies passages. A collection is a named group
+of passages in a database. The feed author chose `manual` for a user manual.
+Here, `--collection manual --id setup` asks for the manual’s setup passage.
+A different collection, such as `policies`, can have its own `setup` passage.
+For repository documents, use `get PATH` directly. Retrieval works out the
+collection from the source.
+
 Save this snapshot as `guide.jsonl`. The first line identifies the collection
 and scope. Each following line contains one passage from that scope.
 Collection names must be nonempty. Numbers must remain finite when decoded,
