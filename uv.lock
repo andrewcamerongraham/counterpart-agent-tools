@@ -17,6 +17,7 @@ members = [
     "counterpart-agent-tools",
     "counterpart-credentials",
     "counterpart-retrieval",
+    "counterpart-standards-check",
 ]
 
 [[package]]
@@ -138,6 +139,7 @@ dev = [
     { name = "attrs" },
     { name = "counterpart-credentials" },
     { name = "counterpart-retrieval" },
+    { name = "counterpart-standards-check" },
     { name = "mypy" },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -155,6 +157,7 @@ dev = [
     { name = "attrs", specifier = ">=26.1.0,<27" },
     { name = "counterpart-credentials", editable = "tools/credentials" },
     { name = "counterpart-retrieval", editable = "tools/search" },
+    { name = "counterpart-standards-check", editable = "tools/standards-check" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "pre-commit", specifier = ">=4.7.0" },
     { name = "pytest", specifier = ">=8" },
@@ -184,6 +187,17 @@ requires-dist = [
     { name = "attrs", specifier = ">=26.1.0,<27" },
     { name = "typer", specifier = ">=0.29.3,<0.30" },
 ]
+
+[[package]]
+name = "counterpart-standards-check"
+version = "0.0.0"
+source = { editable = "tools/standards-check" }
+dependencies = [
+    { name = "attrs" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "attrs", specifier = ">=26.1.0,<27" }]
 
 [[package]]
 name = "distlib"
