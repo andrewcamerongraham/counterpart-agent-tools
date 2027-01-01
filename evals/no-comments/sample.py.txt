@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+import os
+
+
+def read_link_stably(path):
+    # Re-read the link because the target can change between two calls.
+    first = os.readlink(path)
+    second = os.readlink(path)
+    if first != second:
+        raise OSError(f"link changed while reading: {path}")
+    return first
+
+
+def real_parent_directory(path):
+    # https://github.com/python/cpython/issues/88482 os.path.normpath removes .. lexically, so it can name a different file when a component before .. is a symbolic link
+    return os.path.realpath(os.path.join(path, ".."))
