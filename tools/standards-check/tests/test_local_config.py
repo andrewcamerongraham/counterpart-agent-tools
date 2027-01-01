@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Local differences and their history are checked with real Git, offline."""
 
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,13 @@ from standards_helpers import commit, pins, prepare, run, write
 @pytest.mark.parametrize(
     ("path", "content"),
     [
-        ("tools/x/pyproject.toml", '[tool.ruff.lint]\nignore = ["ANN"]\n'),
+        (
+            "tools/x/pyproject.toml",
+            textwrap.dedent("""\
+            [tool.ruff.lint]
+            ignore = ["ANN"]
+            """),
+        ),
         ("a/ruff.toml", "# local\n"),
         ("a/.ruff.toml", "# local\n"),
         ("a/mypy.ini", "[mypy]\n"),
@@ -24,8 +31,22 @@ from standards_helpers import commit, pins, prepare, run, write
 def test_nested_config_unlisted_fails(tmp_path: Path, path: str, content: str) -> None:
     """Report each unlisted local config and accept a reasoned exception."""
     release = prepare(tmp_path)
-    write(tmp_path, "tools/y/pyproject.toml", '[project]\nname = "fixture"\n')
-    write(tmp_path, "setup.cfg", "[metadata]\nname = fixture\n")
+    write(
+        tmp_path,
+        "tools/y/pyproject.toml",
+        textwrap.dedent("""\
+        [project]
+        name = "fixture"
+        """),
+    )
+    write(
+        tmp_path,
+        "setup.cfg",
+        textwrap.dedent("""\
+        [metadata]
+        name = fixture
+        """),
+    )
     write(tmp_path, ".gitignore", "b/ruff.toml\n")
     write(tmp_path, "b/ruff.toml", "# ignored\n")
     result = run(tmp_path, "check")

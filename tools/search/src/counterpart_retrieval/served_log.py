@@ -12,6 +12,7 @@ from pathlib import Path
 from counterpart_retrieval.search import SearchOutcome
 
 __all__ = [
+    "cache_root",
     "search_events",
     "append_events",
     "default_log_path",
@@ -28,14 +29,25 @@ def state_root(environment: Mapping[str, str]) -> Path:
         base = Path(environment.get("HOME", "~")).expanduser()
         return base / "Library/Application Support"
     if sys.platform == "win32":
-        local = environment.get("LOCALAPPDATA")
-        if local is not None and local:
+        local = environment.get("LOCALAPPDATA", "")
+        if local:
             return Path(local)
         return Path(environment.get("HOME", "~")).expanduser() / "AppData/Local"
-    xdg = environment.get("XDG_STATE_HOME")
-    if xdg is not None and xdg:
+    xdg = environment.get("XDG_STATE_HOME", "")
+    if xdg:
         return Path(xdg)
     return Path(environment.get("HOME", "~")).expanduser() / ".local/state"
+
+
+def cache_root(environment: Mapping[str, str]) -> Path:
+    """Locate rebuildable user caches independently of durable state."""
+    home = Path(environment.get("HOME", "~")).expanduser()
+    if sys.platform == "darwin":
+        return home / "Library/Caches"
+    if sys.platform == "win32":
+        return Path(environment.get("LOCALAPPDATA") or home / "AppData/Local")
+    xdg = Path(environment.get("XDG_CACHE_HOME", ""))
+    return xdg if xdg.is_absolute() else home / ".cache"
 
 
 def default_log_path(environment: Mapping[str, str]) -> Path:
@@ -76,9 +88,11 @@ def append_events(path: Path, events: Sequence[dict[str, str]]) -> None:
     """Append the events to the log, creating its directory and file."""
     if not events:
         return
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for directory in reversed(path.parents):
+        if not directory.exists():
+            directory.mkdir(mode=0o700, exist_ok=True)
     flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY
     descriptor = os.open(path, flags, 0o600)
     with os.fdopen(descriptor, "a", encoding="utf-8") as handle:
         for event in events:
-            handle.write(json.dumps(event, ensure_ascii=False) + "\n")
+            handle.write(json.dumps(event) + "\n")

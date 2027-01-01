@@ -1,10 +1,10 @@
 {
   "tools/search": "0.0.0",
+  "tools/ticket-search": "0.0.0",
   "tools/credentials": "0.0.0",
   "tools/standards-check": "0.0.0",
   "tools/comment-gate": "0.0.0",
   "tools/delegate": "0.0.0",
   "tools/notify": "0.0.0",
-  "tools/gemini-search": "0.0.0",
-  "tools/ticket-search": "0.0.0"
+  "tools/gemini-search": "0.0.0"
 }

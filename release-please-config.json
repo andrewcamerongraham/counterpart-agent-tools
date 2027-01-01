@@ -8,6 +8,10 @@
       "release-type": "python",
       "package-name": "retrieval"
     },
+    "tools/ticket-search": {
+      "release-type": "python",
+      "package-name": "ticket-search"
+    },
     "tools/credentials": {
       "release-type": "python",
       "package-name": "credentials"
@@ -31,10 +35,6 @@
     "tools/gemini-search": {
       "release-type": "python",
       "package-name": "gemini-search"
-    },
-    "tools/ticket-search": {
-      "release-type": "python",
-      "package-name": "ticket-search"
     }
   }
 }

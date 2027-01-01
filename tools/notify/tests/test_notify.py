@@ -8,6 +8,7 @@ import json
 import socket
 import subprocess
 import sys
+import textwrap
 import threading
 import time
 import urllib.parse
@@ -29,10 +30,14 @@ _USER = "test-user-value"
 
 
 class FakePushover:
-    """Serve Pushover replies locally without a paid account or real delivery.
+    """Exercise the notification service offline.
 
-    Fixed, delayed and oversized replies exercise client deadlines and
-    limits. They do not establish the provider's policy or device receipt.
+    Test double:
+        Kind: fake
+        Replaces: notification service
+        Reason: real requests could notify a device
+        Real behaviour: the client sends HTTP requests to a local server
+        Limitation: cannot verify delivery to a device
     """
 
     def __init__(
@@ -130,6 +135,15 @@ def fake_pushover(
     drip_interval: float = 0.2,
     close_delimited: bool = False,
 ) -> Generator[FakePushover]:
+    """Exercise the notification service offline.
+
+    Test double:
+        Kind: fake
+        Replaces: notification service
+        Reason: real requests could notify a device
+        Real behaviour: the client sends HTTP requests to a local server
+        Limitation: cannot verify delivery to a device
+    """
     server = FakePushover(
         status=status,
         body=body,
@@ -191,10 +205,14 @@ def run_command(
 
 
 def write_fake_program(directory: Path, name: str, source: str) -> Path:
-    """Replace desktop and credential programs on PATH with real Python children.
+    """Exercise the desktop and provider commands offline.
 
-    The tests cannot require a desktop session or secret store. Recorded argv
-    and exit codes cannot verify real banners or provider authentication.
+    Test double:
+        Kind: fake
+        Replaces: desktop and provider commands
+        Reason: tests run without a desktop or credential store
+        Real behaviour: real processes record arguments and exit codes
+        Limitation: cannot verify banners or authentication
     """
     path = directory / name
     path.write_text("\n".join((f"#!{sys.executable}", source, "")), encoding="utf-8")
@@ -205,12 +223,12 @@ def write_fake_program(directory: Path, name: str, source: str) -> Path:
 def recording_program(
     directory: Path, name: str, record: Path, *, exit_code: int = 0
 ) -> Path:
-    source = (
-        "import json, sys\n"
-        f"with open({str(record)!r}, 'a', encoding='utf-8') as handle:\n"
-        "    handle.write(json.dumps(sys.argv[1:]) + '\\n')\n"
-        f"raise SystemExit({exit_code})\n"
-    )
+    source = textwrap.dedent("""\
+            import json, sys
+            with open({record!r}, 'a', encoding='utf-8') as handle:
+                handle.write(json.dumps(sys.argv[1:]) + '\\n')
+            raise SystemExit({exit_code})
+            """).format(record=str(record), exit_code=exit_code)
     return write_fake_program(directory, name, source)
 
 

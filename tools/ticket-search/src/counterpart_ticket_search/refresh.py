@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: MPL-2.0
 """Refresh one repository's issues into a counterpart-retrieval snapshot feed."""
 
+import hashlib
 import json
+import os
 import re
 import sqlite3
 from collections.abc import Callable, Sequence
@@ -11,9 +13,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+import attrs
 from counterpart_retrieval.database import fetch_passage, ingest, open_database
 from counterpart_retrieval.feeds import parse_feed
 from counterpart_retrieval.records import PassageRecord, passage_digest, record_json
+from counterpart_retrieval.served_log import cache_root, default_log_path
+
+from counterpart_ticket_search.github import Listing
 
 __all__ = [
     "FetchFunction",
@@ -27,7 +33,7 @@ ListingFunction = Callable[[str], object]
 FetchFunction = Callable[[str, int], object]
 
 _RFC3339 = re.compile(
-    r"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})"
+    r"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:[0-5]\d)"
 )
 
 
@@ -58,7 +64,10 @@ def _instant(value: str) -> datetime:
         raise ValueError("not an RFC 3339 time") from error
     if parsed.tzinfo is None:
         raise ValueError("not an RFC 3339 time")
-    return parsed.astimezone(UTC)
+    try:
+        return parsed.astimezone(UTC)
+    except OverflowError as error:
+        raise ValueError("time outside UTC range") from error
 
 
 def _listing(value: object) -> list[tuple[int, datetime]]:
@@ -98,7 +107,7 @@ def _new_record(repo: str, number: int, raw: object) -> PassageRecord:
     if not isinstance(raw, dict):
         raise IssueFailure(number)
     issue = cast(dict[str, object], raw)
-    if "pull_request" in issue:
+    if "body" not in issue or "pull_request" in issue:
         raise IssueFailure(number)
     issue_number = issue.get("number")
     if not isinstance(issue_number, int) or isinstance(issue_number, bool):
@@ -155,7 +164,9 @@ def _stored(
             record = fetch_passage(connection, collection, str(number))
             if record is not None:
                 stored[number] = record
-    except sqlite3.Error:
+    except sqlite3.OperationalError as error:
+        if str(error) != "no such table: passages":
+            raise
         return {}
     finally:
         connection.close()
@@ -176,32 +187,83 @@ def _feed(collection: str, repo: str, records: Sequence[PassageRecord]) -> str:
     return "\n".join(lines) + "\n"
 
 
+@attrs.frozen
+class Snapshot:
+    """Records visible to the caller during this refresh."""
+
+    db: str
+    records: dict[str, PassageRecord]
+
+
+def _database(
+    db: Path | None, repo: str, scope: str | None, served_log: Path | None
+) -> Path:
+    key = scope or hashlib.sha256(repo.encode()).hexdigest()
+    path = db or cache_root(os.environ) / "counterpart-ticket-search" / (
+        key + ".sqlite"
+    )
+    if db is None and (
+        not path.is_absolute() or path.is_symlink() or path.parent.is_symlink()
+    ):
+        raise ValueError("invalid ticket cache location")
+    log = served_log or default_log_path(os.environ)
+    if path.resolve() == log.resolve() or (
+        path.exists() and log.exists() and path.samefile(log)
+    ):
+        raise ValueError("the database and served log must be separate")
+    if (
+        db is None
+        and os.name == "posix"
+        and path.parent.exists()
+        and path.parent.stat().st_mode & 0o077
+    ):
+        raise ValueError("ticket cache directory must be private")
+    return path
+
+
 def refresh(
-    db: str,
+    db: Path | None,
     repo: str,
     listing: ListingFunction,
     fetch: FetchFunction,
-) -> None:
+    served_log: Path | None = None,
+) -> Snapshot:
     """Refresh one repository's issues into the database as one snapshot."""
     collection = f"github-issues/{repo}"
     try:
         raw_listing = listing(repo)
     except Exception as error:
         raise ListingFailure from error
-    listed = _listing(raw_listing)
-    stored = _stored(db, collection, [number for number, _ in listed])
+    scope = raw_listing.scope if isinstance(raw_listing, Listing) else None
+    listed = _listing(
+        raw_listing.nodes if isinstance(raw_listing, Listing) else raw_listing
+    )
+    path = _database(db, repo, scope, served_log)
+    stored = _stored(str(path), collection, [number for number, _ in listed])
     records: list[PassageRecord] = []
     for number, updated in listed:
         existing = stored.get(number)
-        if existing is not None and _stored_instant(existing) == updated:
+        if (
+            existing is not None
+            and existing.metadata.get("scope") == scope
+            and _stored_instant(existing) == updated
+        ):
             records.append(existing)
             continue
         try:
             raw = fetch(repo, number)
         except Exception as error:
             raise IssueFailure(number) from error
-        records.append(_new_record(repo, number, raw))
+        record = _new_record(repo, number, raw)
+        if scope is not None:
+            record.metadata["scope"] = scope
+        records.append(record)
     text = _feed(collection, repo, records)
     header, operations = parse_feed(text)
-    with closing(open_database(db)) as connection:
+    if db is None:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if os.name == "posix" and path.parent.stat().st_mode & 0o077:
+            raise ValueError("ticket cache directory must be private")
+    with closing(open_database(str(path))) as connection:
         ingest(connection, header, operations)
+    return Snapshot(str(path), {record.id: record for record in records})

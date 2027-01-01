@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Byte ownership is observable through sync and check."""
 
+import textwrap
 from importlib import resources
 from importlib.metadata import version
 from pathlib import Path
@@ -92,18 +93,17 @@ def test_synced_config_is_read(tmp_path: Path) -> None:
     assert after_mypy.returncode == 1
     assert "[no-untyped-def]" in after_mypy.stdout + after_mypy.stderr
 
-    passing = (
-        '"""Small fixture module for configuration checks."""\n'
-        "\n"
-        "import json  # noqa: F401 — imported to prove the suppression form\n"
-        "import typing\n"
-        "\n"
-        "\n"
-        "def f(value: typing.Any) -> int:  "
-        "# type: ignore[explicit-any]  # boundary\n"
-        '    """Return the number of items in a sized value."""\n'
-        "    return len(value)\n"
-    )
+    passing = textwrap.dedent('''\
+            """Small fixture module for configuration checks."""
+
+            import json  # noqa: F401 — imported to prove the suppression form
+            import typing
+
+
+            def f(value: typing.Any) -> int:  # type: ignore[explicit-any]  # boundary
+                """Return the number of items in a sized value."""
+                return len(value)
+            ''')
     write(root, "m.py", passing)
     clean_ruff = run_tool(
         root, "ruff", "check", "--output-format", "json", ".", env=environment
@@ -124,17 +124,18 @@ def test_record_rule_reaches_consumer(tmp_path: Path) -> None:
     write(
         tmp_path,
         "record.py",
-        '''"""Example record."""
+        textwrap.dedent('''\
+            """Example record."""
 
-from dataclasses import dataclass
+            from dataclasses import dataclass
 
 
-@dataclass
-class Record:
-    """One customer record."""
+            @dataclass
+            class Record:
+                """One customer record."""
 
-    name: str
-''',
+                name: str
+            '''),
     )
     result = run(tmp_path, "sync", "--root", str(tmp_path))
     assert result.returncode == 0, result.stderr

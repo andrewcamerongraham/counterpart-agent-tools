@@ -21,20 +21,24 @@ Run `counterpart-ticket-search --version` first. The supported range is
 range, stop and print this install command:
 
 ```sh
-uv tool install "counterpart-ticket-search @ git+https://github.com/andrewcamerongraham/counterpart-agent-tools@<ticket-search-tag>#subdirectory=tools/ticket-search"
+uv tool install --no-sources --with "counterpart-retrieval @ git+https://github.com/andrewcamerongraham/counterpart-agent-tools@<retrieval-tag>#subdirectory=tools/search" "counterpart-ticket-search @ git+https://github.com/andrewcamerongraham/counterpart-agent-tools@<ticket-search-tag>#subdirectory=tools/ticket-search"
 ```
 
 The skill never installs anything.
 
 ## Search
 
-Give the repository explicitly, and keep the database outside the checkout:
+Give the repository explicitly. The command chooses a private cache.
+Use `--db PATH` only to select an existing or custom database.
 
 ```sh
-counterpart-ticket-search \
-  --db "${XDG_STATE_HOME:-$HOME/.local/state}/ticket-search/OWNER-NAME.sqlite" \
-  --repo OWNER/NAME "QUESTION"
+counterpart-ticket-search --repo OWNER/NAME "QUESTION"
+counterpart-ticket-search --repo OWNER/NAME --select 1,3-5 "QUESTION"
 ```
+
+Use numbered hit positions to retrieve complete issues in one call.
+For an existing response use `--results FILE --select 1,3-5` instead of the
+question. A changed or missing selection requires a fresh search.
 
 The command refreshes that repository's issues into the database, then searches
 them. The search is keyword search, so ask with more than one phrasing. An

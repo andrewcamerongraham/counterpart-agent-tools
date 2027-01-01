@@ -8,6 +8,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import textwrap
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -25,11 +26,14 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def fake_provider(source: str, *args: str, directory: Path | None = None) -> str:
-    """Build a Python command, optionally with a bare executable name for PATH.
+    """Exercise the credential command offline.
 
-    A real provider would require a credential store and secrets. The fake
-    controls arguments, streams and lifetime while the resolver runs a real
-    child. It cannot verify a provider's authentication or output format.
+    Test double:
+        Kind: fake
+        Replaces: credential command
+        Reason: a live provider needs private credentials
+        Real behaviour: the resolver runs a real child process
+        Limitation: cannot verify live authentication
     """
     if directory is None:
         return shlex.join([sys.executable, "-c", source, *args])
@@ -173,10 +177,10 @@ def test_process_safeguards(
     pid_file: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    source = (
-        "import os, pathlib, sys, time\n"
-        f"pathlib.Path({str(pid_file)!r}).write_text(str(os.getpid()))\n"
-    )
+    source = textwrap.dedent("""\
+            import os, pathlib, sys, time
+            pathlib.Path({pid_file!r}).write_text(str(os.getpid()))
+            """).format(pid_file=str(pid_file))
     if mode == "stdin":
         source += "print('eof' if sys.stdin.buffer.read() == b'' else 'leaked')"
     elif mode == "timeout":

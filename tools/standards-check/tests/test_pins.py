@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Pin checks through the installed CLI in real temporary repositories."""
 
+import textwrap
 from pathlib import Path
 
 from standards_check.cli import PinConfig, parse_config
@@ -19,7 +20,12 @@ def test_pin_mismatch_fails(tmp_path: Path) -> None:
     write(
         tmp_path,
         ".github/workflows/standards.yml",
-        f"jobs:\n  check:\n    with:\n      release: {different}\n",
+        textwrap.dedent("""\
+            jobs:
+              check:
+                with:
+                  release: {different}
+            """).format(different=different),
     )
     result = run(tmp_path, "check")
     assert result.returncode == 1
@@ -39,8 +45,14 @@ def test_pin_mismatch_fails(tmp_path: Path) -> None:
     write(
         tmp_path,
         ".github/workflows/standards.yml",
-        f"env:\n  release: {release}\njobs:\n  check:\n"
-        f'    with:\n      release: "{release}"\n',
+        textwrap.dedent("""\
+            env:
+              release: {release}
+            jobs:
+              check:
+                with:
+                  release: "{release2}"
+            """).format(release=release, release2=release),
     )
     result = run(tmp_path, "check")
     assert result.returncode == 1

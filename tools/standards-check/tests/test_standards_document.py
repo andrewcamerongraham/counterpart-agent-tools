@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MPL-2.0
 """The human document and the machine mapping agree."""
 
+import textwrap
+
 from standards_helpers import (
     SECTION_NUMBER,
     home_of,
@@ -103,7 +105,10 @@ def test_standards_document_matches_mapping() -> None:
         for error in validate_document(no_sources, controlled)
     )
 
-    machine = good + "\nEnforcement: ruff E731\n"
+    machine = good + textwrap.dedent("""\
+
+        Enforcement: ruff E731
+        """)
     assert any(
         "Enforcement:" in error for error in validate_document(machine, controlled)
     )

@@ -26,11 +26,14 @@ class RecordedRequest:
 
 
 class FakeGemini:
-    """Serve synthetic model replies, redirects and pages over loopback.
+    """Exercise the search and evaluation service offline.
 
-    Real search and evaluation calls require a paid account and internet
-    access. The fake exercises HTTP and parsing but cannot verify live
-    grounding, redirect behavior, page contents, model judgments or billing.
+    Test double:
+        Kind: fake
+        Replaces: search and evaluation service
+        Reason: live searches require credentials and a network
+        Real behaviour: the client handles HTTP and parses responses
+        Limitation: cannot verify model quality or billing
     """
 
     def __init__(self) -> None:
@@ -136,6 +139,15 @@ class FakeGemini:
 
 @contextmanager
 def fake_gemini() -> Generator[FakeGemini]:
+    """Exercise the search and evaluation service offline.
+
+    Test double:
+        Kind: fake
+        Replaces: search and evaluation service
+        Reason: live searches require credentials and a network
+        Real behaviour: the client handles HTTP and parses responses
+        Limitation: cannot verify model quality or billing
+    """
     server = FakeGemini()
     server.start()
     try:

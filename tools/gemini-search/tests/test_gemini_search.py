@@ -6,6 +6,7 @@ import importlib.metadata
 import json
 import subprocess
 import sys
+import textwrap
 from collections.abc import Mapping
 from pathlib import Path
 from textwrap import dedent
@@ -39,10 +40,14 @@ def run_command(
 
 
 def write_fake_provider(directory: Path, name: str, source: str) -> Path:
-    """Run a fake credential command without a real provider or secret store.
+    """Exercise the credential command offline.
 
-    The resolver exercises PATH and real subprocesses. These replies
-    cannot verify authentication or the provider's command format.
+    Test double:
+        Kind: fake
+        Replaces: credential command
+        Reason: a live provider needs private credentials
+        Real behaviour: the resolver runs a real child process
+        Limitation: cannot verify live authentication
     """
     path = directory / name
     path.write_text("\n".join((f"#!{sys.executable}", source, "")), encoding="utf-8")
@@ -291,11 +296,11 @@ def test_key_through_resolver(tmp_path: Path) -> None:
         invalid_bin = invalid_root / "path"
         invalid_bin.mkdir(parents=True)
         record = invalid_root / "key-ran"
-        source = (
-            "from pathlib import Path\n"
-            f"Path({str(record)!r}).write_text('ran', encoding='utf-8')\n"
-            f"print({_KEY!r})"
-        )
+        source = textwrap.dedent("""\
+                from pathlib import Path
+                Path({record!r}).write_text('ran', encoding='utf-8')
+                print({_KEY!r})\
+                """).format(record=str(record), _KEY=_KEY)
         program = write_fake_provider(invalid_bin, "key-provider", source)
         env = environment(
             invalid_root,

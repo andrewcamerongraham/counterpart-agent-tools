@@ -7,7 +7,7 @@ import io
 import json
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import redirect_stdout
 from pathlib import Path
 from typing import cast, override
@@ -146,9 +146,14 @@ def _listed(number: int, updated_at: str) -> dict[str, object]:
 
 
 class _FakeListing:
-    """Supply fixed issue lists because live tracker updates are unpredictable.
+    """Exercise the live issue listing offline.
 
-    This cannot verify GitHub pagination or tracker availability.
+    Test double:
+        Kind: stub
+        Replaces: the live issue listing
+        Reason: issue changes and errors must be repeatable
+        Real behaviour: records calls during snapshot validation and deletion
+        Limitation: cannot check real tracker permissions
     """
 
     def __init__(self, values: Sequence[object]) -> None:
@@ -166,10 +171,14 @@ class _FakeListing:
 
 
 class _FakeFetch:
-    """Supply controlled issue changes and failures without a live tracker.
+    """Exercise the issue body fetch offline.
 
-    GitHub cannot reliably reproduce these cases on demand. This does not
-    verify the live response format or permissions.
+    Test double:
+        Kind: stub
+        Replaces: the issue body fetch
+        Reason: a live issue cannot reliably fail or change on demand
+        Real behaviour: records calls as refresh selects and validates issues
+        Limitation: cannot verify GitHub availability
     """
 
     def __init__(
@@ -198,14 +207,31 @@ def _result(returncode: int, stdout: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _page(*nodes: dict[str, object]) -> dict[str, object]:
-    return {"data": {"repository": {"issues": {"nodes": list(nodes)}}}}
+def _page(
+    *nodes: dict[str, object],
+    more: bool = False,
+    viewer: str = "one",
+    identity: str = "R1",
+) -> dict[str, object]:
+    info = {"hasNextPage": more, "endCursor": "x" if more else None}
+    issues = {"nodes": list(nodes), "pageInfo": info}
+    return {
+        "data": {
+            "viewer": {"id": viewer},
+            "repository": {"id": identity, "issues": issues},
+        }
+    }
 
 
 class _FakeGh:
-    """Replay command results because a real gh invocation requires network access.
+    """Exercise the gh subprocess offline.
 
-    This cannot verify that the installed client accepts the arguments.
+    Test double:
+        Kind: stub
+        Replaces: the gh subprocess
+        Reason: the offline suite cannot contact GitHub
+        Real behaviour: records calls during argument and page processing
+        Limitation: cannot check installed client behavior
     """
 
     def __init__(self, results: Sequence[subprocess.CompletedProcess[str]]) -> None:
@@ -606,7 +632,10 @@ def test_wrapper_matches_core_search(
         "5",
     )
     assert core.returncode == 0
-    assert wrapper_output == core.stdout
+    wrapper = json.loads(wrapper_output)
+    for hit in wrapper["hits"]:
+        assert hit.pop("ticket_version")
+    assert wrapper == json.loads(core.stdout)
 
     record = _json_object(_core_get(db, _COLLECTION, "1", tmp_path / "get.jsonl"))
     assert record["id"] == "1"
@@ -651,13 +680,13 @@ def test_default_listing_pages(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pages = [
-        _page({"number": 1, "updatedAt": "2024-01-01T00:00:00Z"}),
+        _page({"number": 1, "updatedAt": "2024-01-01T00:00:00Z"}, more=True),
         _page({"number": 2, "updatedAt": "2024-01-02T00:00:00Z"}),
     ]
     fake = _FakeGh([_result(0, json.dumps(pages))])
     monkeypatch.setattr(github, "run_gh", fake)
     listing = github.default_listing(_REPO)
-    assert listing == [
+    assert listing.nodes == [
         {"number": 1, "updatedAt": "2024-01-01T00:00:00Z"},
         {"number": 2, "updatedAt": "2024-01-02T00:00:00Z"},
     ]
@@ -722,6 +751,28 @@ def test_default_listing_pages(
     assert not missing_db.exists()
 
 
+class _FakeRefreshOnOutput(io.StringIO):
+    """Exercise the command output stream offline.
+
+    Test double:
+        Kind: fake
+        Replaces: the command output stream
+        Reason: process scheduling cannot guarantee a refresh during output
+        Real behaviour: a real database changes while the command delivers results
+        Limitation: cannot verify terminal buffering
+    """
+
+    def __init__(self, callback: Callable[[], None]) -> None:
+        super().__init__()
+        self.callback = callback
+
+    @override
+    def write(self, text: str, /) -> int:
+        if not self.tell():
+            self.callback()
+        return super().write(text)
+
+
 def test_log_during_refresh(tmp_path: Path) -> None:
     db = tmp_path / "issues.db"
     log = tmp_path / "events"
@@ -743,42 +794,32 @@ def test_log_during_refresh(tmp_path: Path) -> None:
                 == 0
             )
 
-    class FakeRefreshOnOutput(io.StringIO):
-        """Trigger a real refresh at the first write to control its timing.
+    def during_output() -> None:
+        for i in ("1", "2"):
+            original[i] = _json_object(
+                _core_get(db, _COLLECTION, i, tmp_path / "gets")
+            )["sha256"]
+        with redirect_stdout(io.StringIO()):
+            assert (
+                main(
+                    [
+                        "--db",
+                        str(db),
+                        "--repo",
+                        _REPO,
+                        "--served-log",
+                        str(tmp_path / "other"),
+                        "needle",
+                    ],
+                    listing=_FakeListing([[_listed(1, second)]]),
+                    fetch=_FakeFetch(
+                        {1: _issue(1, body="needle changed", updated_at=second)}
+                    ),
+                )
+                == 0
+            )
 
-        Independent processes cannot reliably pause at this boundary. This
-        does not test operating system scheduling or output buffering.
-        """
-
-        @override
-        def write(self, text: str, /) -> int:
-            if not self.tell():
-                for i in ("1", "2"):
-                    original[i] = _json_object(
-                        _core_get(db, _COLLECTION, i, tmp_path / "gets")
-                    )["sha256"]
-                with redirect_stdout(io.StringIO()):
-                    assert (
-                        main(
-                            [
-                                "--db",
-                                str(db),
-                                "--repo",
-                                _REPO,
-                                "--served-log",
-                                str(tmp_path / "other"),
-                                "needle",
-                            ],
-                            listing=_FakeListing([[_listed(1, second)]]),
-                            fetch=_FakeFetch(
-                                {1: _issue(1, body="needle changed", updated_at=second)}
-                            ),
-                        )
-                        == 0
-                    )
-            return super().write(text)
-
-    with redirect_stdout(FakeRefreshOnOutput()) as output:
+    with redirect_stdout(_FakeRefreshOnOutput(during_output)) as output:
         assert (
             main(
                 args,
@@ -801,3 +842,198 @@ def test_log_during_refresh(tmp_path: Path) -> None:
     assert updated["text"] == "needle changed"
     assert _core_get(db, _COLLECTION, "2", tmp_path / "gets").returncode == 2
     assert json.loads(log.read_text().splitlines()[-1])["sha256"] == updated["sha256"]
+
+
+def test_cache_and_batch(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    when = "2024-01-01T00:00:00Z"
+    nodes = [_listed(i, when) for i in (10, 20, 30)]
+    listing = _FakeListing([nodes, nodes, nodes, nodes, nodes, nodes[:2]])
+    fetch = _FakeFetch({i: _issue(i, body="needle complete") for i in (10, 20, 30)})
+    log = tmp_path / "events"
+    args = ["--repo", _REPO, "--served-log", str(log)]
+    assert main([*args, "needle"], listing=listing, fetch=fetch) == 0
+    saved = tmp_path / "hits.json"
+    saved.write_text(capsys.readouterr().out, encoding="utf-8")
+    hits = json.loads(saved.read_text())["hits"]
+    order = [h["id"] for h in hits]
+    for source in (["needle"], ["--results", str(saved)]):
+        assert (
+            main([*args, "--select", "3,1-2,1", *source], listing=listing, fetch=fetch)
+            == 0
+        )
+        rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+        assert [row["id"] for row in rows] == [order[2], *order[:2]]
+        assert all(row["text"] == "needle complete" for row in rows)
+    assert fetch.calls == [10, 20, 30]
+    before = log.read_bytes()
+    assert [json.loads(line)["event"] for line in before.splitlines()] == [
+        "search_hit"
+    ] * 3 + ["get"] * 6
+    for select in ("2-1", "1,4", "1-3"):
+        assert (
+            main(
+                [*args, "--select", select, "--results", str(saved)],
+                listing=listing,
+                fetch=fetch,
+            )
+            == 2
+        )
+        assert capsys.readouterr().out == ""
+        assert log.read_bytes() == before
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_viewer_and_repo_scope(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    explicit: bool,
+) -> None:
+    node = _listed(1, "2024-01-01T00:00:00Z")
+    args = ["--repo", _REPO, "needle"]
+    if explicit:
+        args = ["--db", str(tmp_path / "custom.db"), *args]
+    for viewer, identity, body in [
+        ("one", "R1", "alpha"),
+        ("two", "R1", "beta"),
+        ("two", "R2", "gamma"),
+    ]:
+        page = _page(node, viewer=viewer, identity=identity)
+        fake = _FakeGh(
+            [
+                _result(0, json.dumps([page])),
+                _result(0, json.dumps(_issue(1, body=f"needle {body}"))),
+            ]
+        )
+        monkeypatch.setattr(github, "run_gh", fake)
+        assert main(args) == 0
+        assert body in json.loads(capsys.readouterr().out)["hits"][0]["snippet"]
+    for pages in (
+        [],
+        [_page(node, more=True)],
+        [_page(node, more=True), _page(viewer="other")],
+    ):
+        monkeypatch.setattr(github, "run_gh", _FakeGh([_result(0, json.dumps(pages))]))
+        assert main(args) == 2
+        _assert_refresh_failure(capsys, "refresh failed: listing")
+
+
+def test_changed_saved_issue(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = "2024-01-01T00:00:00Z"
+    second = "2024-01-02T00:00:00Z"
+    args = ["--repo", _REPO]
+    listing = _FakeListing([[_listed(1, first)], [_listed(1, second)]])
+    assert (
+        main(
+            [*args, "needle"],
+            listing=listing,
+            fetch=_FakeFetch({1: _issue(1, body="needle")}),
+        )
+        == 0
+    )
+    saved = tmp_path / "result.json"
+    saved.write_text(capsys.readouterr().out, encoding="utf-8")
+    fetch = _FakeFetch({1: _issue(1, updated_at=second, body="changed")})
+    assert (
+        main(
+            [*args, "--results", str(saved), "--select", "1"],
+            listing=listing,
+            fetch=fetch,
+        )
+        == 2
+    )
+    output = capsys.readouterr()
+    assert "changed" in output.err and output.out == ""
+
+
+def test_state_only_change_refuses_saved_hit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = "2024-01-01T00:00:00Z"
+    second = "2024-01-02T00:00:00Z"
+    args = ["--repo", _REPO]
+    listing = _FakeListing([[_listed(1, first)], [_listed(1, second)]])
+    assert main([*args, "body"], listing=listing, fetch=_FakeFetch({1: _issue(1)})) == 0
+    saved = tmp_path / "result.json"
+    saved.write_text(capsys.readouterr().out, encoding="utf-8")
+    fetch = _FakeFetch({1: _issue(1, updated_at=second, state="closed")})
+    assert (
+        main(
+            [*args, "--results", str(saved), "--select", "1"],
+            listing=listing,
+            fetch=fetch,
+        )
+        == 2
+    )
+    output = capsys.readouterr()
+    assert "changed" in output.err and output.out == ""
+
+
+def test_log_alias(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    db = tmp_path / "custom.db"
+    db.touch()
+    log = tmp_path / "log"
+    log.hardlink_to(db)
+    assert (
+        main(
+            ["--repo", _REPO, "--db", str(db), "--served-log", str(log), "word"],
+            listing=_FakeListing([[]]),
+            fetch=_FakeFetch({}),
+        )
+        == 2
+    )
+    assert "separate" in capsys.readouterr().err
+    assert db.read_bytes() == b""
+
+
+@pytest.mark.parametrize(
+    "timestamp", ["2024-01-01T00:00:00+01:75", "0001-01-01T00:00:00+01:00"]
+)
+def test_bad_time(timestamp: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert (
+        main(
+            ["--repo", _REPO, "word"],
+            listing=_FakeListing([[_listed(1, timestamp)]]),
+            fetch=_FakeFetch({}),
+        )
+        == 2
+    )
+    _assert_refresh_failure(capsys, "refresh failed: listing")
+
+
+def test_missing_body(capsys: pytest.CaptureFixture[str]) -> None:
+    issue = _issue(1)
+    del issue["body"]
+    listing = _FakeListing([[_listed(1, "2024-01-01T00:00:00Z")]])
+    assert (
+        main(["--repo", _REPO, "word"], listing=listing, fetch=_FakeFetch({1: issue}))
+        == 2
+    )
+    _assert_refresh_failure(capsys, "refresh failed: issue 1")
+
+
+def test_saved_hit_checks_scope_on_stdin(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ["--repo", _REPO]
+    node = _listed(1, "2024-01-01T00:00:00Z")
+    first = _page(node)
+    second = _page(node, identity="replacement")
+    pages = [first, first, second]
+    gh = _FakeGh([_result(0, json.dumps([page])) for page in pages])
+    fetch = _FakeFetch({1: _issue(1)})
+    monkeypatch.setattr(github, "run_gh", gh)
+    assert main([*args, "body"], fetch=fetch) == 0
+    saved = capsys.readouterr().out
+    select = [*args, "--results", "-", "--select", "1"]
+    monkeypatch.setattr(sys, "stdin", io.StringIO(saved))
+    assert main(select, fetch=fetch) == 0
+    assert json.loads(capsys.readouterr().out)["text"] == "body"
+    monkeypatch.setattr(sys, "stdin", io.StringIO(saved))
+    assert main(select, fetch=fetch) == 2
+    output = capsys.readouterr()
+    assert "scope changed" in output.err and output.out == ""
+    assert fetch.calls == [1, 1]

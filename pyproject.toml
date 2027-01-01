@@ -11,13 +11,13 @@ dependencies = []
 
 [dependency-groups]
 dev = [
-    "counterpart-retrieval",
-    "counterpart-credentials",
-    "counterpart-standards-check",
-    "counterpart-comment-gate",
-    "counterpart-delegate",
-    "counterpart-notify",
     "counterpart-gemini-search",
+    "counterpart-notify",
+    "counterpart-delegate",
+    "counterpart-comment-gate",
+    "counterpart-standards-check",
+    "counterpart-credentials",
+    "counterpart-retrieval",
     "counterpart-ticket-search",
     "attrs>=26.1.0,<27",
     "mypy>=2.4.1",
@@ -28,13 +28,13 @@ dev = [
 ]
 
 [tool.uv.sources]
-counterpart-retrieval = { workspace = true }
-counterpart-credentials = { workspace = true }
-counterpart-standards-check = { workspace = true }
-counterpart-comment-gate = { workspace = true }
-counterpart-delegate = { workspace = true }
-counterpart-notify = { workspace = true }
 counterpart-gemini-search = { workspace = true }
+counterpart-notify = { workspace = true }
+counterpart-delegate = { workspace = true }
+counterpart-comment-gate = { workspace = true }
+counterpart-standards-check = { workspace = true }
+counterpart-credentials = { workspace = true }
+counterpart-retrieval = { workspace = true }
 counterpart-ticket-search = { workspace = true }
 # Other platforms use the upstream release.
 ty = [

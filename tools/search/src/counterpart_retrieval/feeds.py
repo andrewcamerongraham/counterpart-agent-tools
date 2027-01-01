@@ -2,12 +2,11 @@
 # SPDX-License-Identifier: MPL-2.0
 """Parse and validate snapshot and delta feeds before any database change."""
 
-import json
 from typing import cast
 
 import attrs
 
-from counterpart_retrieval.records import PassageRecord, passage_digest
+from counterpart_retrieval.records import PassageRecord, loads_object, passage_digest
 
 __all__ = [
     "Delete",
@@ -15,6 +14,7 @@ __all__ = [
     "FeedHeader",
     "Upsert",
     "parse_feed",
+    "parse_passage",
 ]
 
 _HEADER_KEYS = frozenset({"schema_version", "kind", "collection", "source_scope"})
@@ -101,7 +101,8 @@ def _sha256(value: object) -> str:
     return result
 
 
-def _passage(value: object) -> PassageRecord:
+def parse_passage(value: object) -> PassageRecord:
+    """Validate a passage from a feed or an in-memory producer."""
     raw = _object(value, "passage record")
     if set(raw) != _RECORD_KEYS:
         raise ValueError("passage record has the wrong keys")
@@ -147,7 +148,7 @@ def _delta(value: object) -> tuple[str, FeedOperation]:
     if keys == {"op", "record"}:
         if _text(raw["op"], "op") != "upsert":
             raise ValueError("op must be upsert for a record line")
-        record = _passage(raw["record"])
+        record = parse_passage(raw["record"])
         return record.id, Upsert(record)
     if keys == {"op", "id"}:
         if _text(raw["op"], "op") != "delete":
@@ -168,17 +169,17 @@ def parse_feed(text: str) -> tuple[FeedHeader, list[FeedOperation]]:
     if not lines:
         raise FeedError(1, "feed is empty")
     try:
-        header = _header(json.loads(lines[0]))
-    except (json.JSONDecodeError, ValueError) as error:
+        header = _header(loads_object(lines[0]))
+    except ValueError as error:
         raise FeedError(1, str(error)) from error
     operations: list[FeedOperation] = []
     seen: set[str] = set()
     for number, line in enumerate(lines[1:], 2):
         try:
-            value: object = json.loads(line)
+            value = loads_object(line)
             operation: FeedOperation
             if header.kind == "snapshot":
-                record = _passage(value)
+                record = parse_passage(value)
                 identifier = record.id
                 operation = Upsert(record)
             else:
@@ -193,7 +194,7 @@ def parse_feed(text: str) -> tuple[FeedHeader, list[FeedOperation]]:
             if identifier in seen:
                 raise ValueError("id appears twice in one feed")
             seen.add(identifier)
-        except (json.JSONDecodeError, ValueError) as error:
+        except ValueError as error:
             raise FeedError(number, str(error)) from error
         operations.append(operation)
     return header, operations

@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 import tomllib
 from collections.abc import Sequence
 from importlib.metadata import version
@@ -150,14 +151,21 @@ def pins(root: Path, release: str, exceptions: Sequence[tuple[str, str]] = ()) -
     write(
         root,
         ".github/workflows/standards.yml",
-        f'jobs:\n  standards:\n    with:\n      release: "{release}"\n',
+        textwrap.dedent("""\
+            jobs:
+              standards:
+                with:
+                  release: "{release}"
+            """).format(release=release),
     )
     config = f"release = {json.dumps(release)}\n"
     for path, reason in exceptions:
-        config += (
-            f"\n[[exceptions]]\npath = {json.dumps(path)}\n"
-            f"reason = {json.dumps(reason)}\n"
-        )
+        config += textwrap.dedent("""\
+
+                [[exceptions]]
+                path = {path}
+                reason = {reason}
+                """).format(path=json.dumps(path), reason=json.dumps(reason))
     write(root, "python-standards.toml", config)
 
 

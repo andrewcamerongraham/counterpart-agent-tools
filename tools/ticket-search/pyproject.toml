@@ -8,7 +8,7 @@ description = "Refresh one repository's issues and search them"
 readme = "README.md"
 requires-python = ">=3.14"
 license = "MPL-2.0"
-dependencies = ["counterpart-retrieval"]
+dependencies = ["counterpart-retrieval", "typer>=0.29.3,<0.30", "attrs>=26.1.0,<27"]
 
 [project.scripts]
 counterpart-ticket-search = "counterpart_ticket_search.cli:main"

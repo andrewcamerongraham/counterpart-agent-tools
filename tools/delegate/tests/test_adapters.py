@@ -8,6 +8,7 @@ import os
 import signal
 import subprocess
 import sys
+import textwrap
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -854,14 +855,23 @@ def _failure_case(
     cwd.mkdir(parents=True)
     prompt = _prompt(base / "prompt.md")
     if mode is None:
-        write_fake_vendor(bin_dir, "opencode", "import sys\nsys.exit(1)\n")
+        write_fake_vendor(
+            bin_dir,
+            "opencode",
+            textwrap.dedent("""\
+            import sys
+            sys.exit(1)
+            """),
+        )
     elif mode == "sleep":
         write_fake_vendor(
             bin_dir,
             "opencode",
-            "import os, time\n"
-            f"open({str(base / 'pid')!r}, 'w').write(str(os.getpid()))\n"
-            "time.sleep(60)\n",
+            textwrap.dedent("""\
+                import os, time
+                open({argument1!r}, 'w').write(str(os.getpid()))
+                time.sleep(60)
+                """).format(argument1=str(base / "pid")),
         )
     else:
         write_fake_vendor(bin_dir, "opencode", _opencode_source(mode, base))
@@ -1003,14 +1013,16 @@ def test_adapter_inputs(tmp_path: Path) -> None:
     write_fake_vendor(
         codex_bin,
         "codex",
-        f"""import json, os, sys
-with open({str(codex_environment)!r}, "w", encoding="utf-8") as handle:
-    json.dump(dict(os.environ), handle)
-sys.stdout.write(json.dumps({{
-    "type": "item.completed", "item": {{"type": "agent_message", "text": "ok"}}
-}}) + "\\n")
-sys.stdout.flush()
-""",
+        textwrap.dedent("""\
+            import json, os, sys
+            with open({codex_environment!r}, "w", encoding="utf-8") as handle:
+                json.dump(dict(os.environ), handle)
+            sys.stdout.write(json.dumps({{
+                "type": "item.completed",
+                "item": {{"type": "agent_message", "text": "ok"}}
+            }}) + "\\n")
+            sys.stdout.flush()
+            """).format(codex_environment=str(codex_environment)),
     )
     codex_request = RunRequest(
         adapter="codex",
@@ -1051,14 +1063,15 @@ sys.stdout.flush()
     write_fake_vendor(
         opencode_bin,
         "opencode",
-        f"""import json, os, sys
-with open({str(opencode_environment)!r}, "w", encoding="utf-8") as handle:
-    json.dump(dict(os.environ), handle)
-sys.stdout.write(json.dumps({{
-    "type": "text", "part": {{"text": "ok", "messageID": "m1"}}
-}}) + "\\n")
-sys.stdout.flush()
-""",
+        textwrap.dedent("""\
+            import json, os, sys
+            with open({opencode_environment!r}, "w", encoding="utf-8") as handle:
+                json.dump(dict(os.environ), handle)
+            sys.stdout.write(json.dumps({{
+                "type": "text", "part": {{"text": "ok", "messageID": "m1"}}
+            }}) + "\\n")
+            sys.stdout.flush()
+            """).format(opencode_environment=str(opencode_environment)),
     )
     opencode_request = RunRequest(
         adapter="opencode",

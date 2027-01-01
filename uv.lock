@@ -297,11 +297,17 @@ name = "counterpart-ticket-search"
 version = "0.0.0"
 source = { editable = "tools/ticket-search" }
 dependencies = [
+    { name = "attrs" },
     { name = "counterpart-retrieval" },
+    { name = "typer" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "counterpart-retrieval", editable = "tools/search" }]
+requires-dist = [
+    { name = "attrs", specifier = ">=26.1.0,<27" },
+    { name = "counterpart-retrieval", editable = "tools/search" },
+    { name = "typer", specifier = ">=0.29.3,<0.30" },
+]
 
 [[package]]
 name = "distlib"

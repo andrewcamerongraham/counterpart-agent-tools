@@ -28,7 +28,8 @@ Update the tags in the install command and run it again.
 
 ```text
 counterpart-ticket-search --version
-counterpart-ticket-search --db PATH --repo OWNER/NAME [--served-log PATH] [--limit N] QUESTION...
+counterpart-ticket-search [--db PATH] --repo OWNER/NAME [--served-log PATH] [--limit N] [--select LIST] QUESTION...
+counterpart-ticket-search [--db PATH] --repo OWNER/NAME [--served-log PATH] --results FILE|- --select LIST
 ```
 
 `python -m counterpart_ticket_search` runs the same command.
@@ -37,18 +38,47 @@ counterpart-ticket-search --db PATH --repo OWNER/NAME [--served-log PATH] [--lim
 - `--repo` is `OWNER/NAME`. OWNER is one or more ASCII letters, digits or `-`,
   and does not start with `-`. NAME is one or more ASCII letters, digits, `.`,
   `_` or `-`, does not start with `-`, and is not `.` or `..`. Any other value
-  is an `argparse` usage error: exit 2, no JSON, and no `gh` call.
-- `--db`, `--served-log` and `--limit` mean what they mean for
+  is a Typer usage error: exit 2, no JSON, and no `gh` call.
+- `--served-log` and `--limit` mean what they mean for
   `counterpart-retrieval`. `--limit` defaults to 10.
 - One run does a refresh and then a search, in that order. The refresh prints
   nothing.
+
+## Retrieve complete issues
+
+```sh
+counterpart-ticket-search --repo OWNER/NAME "testing standards"
+counterpart-ticket-search --repo OWNER/NAME --select 1,3-5 "testing standards"
+counterpart-ticket-search --repo OWNER/NAME "testing standards" > hits.json
+counterpart-ticket-search --repo OWNER/NAME --results hits.json --select 2-4
+```
+
+Positions start at one in displayed order, independently of issue numbers and
+title prefixes. Increase `--limit` for more hits. Lists and inclusive ranges
+keep the first occurrence of each position. Use `--results -` for stdin.
+The wrapper refreshes visibility and checks each selected issue against its
+saved digest. A missing, changed or foreign selection fails before delivery.
+Each selected issue produces one complete JSON passage and one get event.
+A query without selection logs just the hits shown.
+
+## Storage
+
+By default the wrapper uses the platform cache root (XDG cache home or
+`~/.cache` on Linux, Library/Caches on macOS, local app data on Windows).
+The private counterpart-ticket-search directory contains disposable SQLite
+files named by a digest of the GitHub host, viewer ID, repository ID and
+OWNER/NAME. Supply `--db PATH` to reuse an explicit database. Both modes
+check the current listing before serving issues. Stored metadata includes
+the scope digest so an account or repository change requires fresh bodies.
+Use a separate file for the served log. The cache contains issue text.
+Keep the database and saved responses private.
 
 ## Issue boundary
 
 The producer reads the tracker only through two replaceable functions. A caller
 passes them to the command's Python `main` function as keyword arguments.
 
-- The listing function takes `OWNER/NAME` and returns the complete list of the
+- The listing function takes `OWNER/NAME` and returns a scoped listing with the complete list of the
   repository's issues, open and closed, without pull requests and without
   bodies. Each entry has the issue `number` and its `updatedAt` time.
 - The fetch function takes `OWNER/NAME` and one number, and returns the whole
@@ -60,7 +90,7 @@ It uses `-f`, not `-F`, so that `gh` sends owner and name as strings. QUERY
 declares `$owner: String!`, `$name: String!` and `$endCursor: String`, and
 selects the repository's issues with `first: 100`, `after: $endCursor`,
 `nodes { number updatedAt }` and `pageInfo { hasNextPage endCursor }`. `--slurp`
-gives a JSON list of pages. The default listing joins the
+gives a JSON list of pages. The listing also requests the viewer and repository IDs. It rejects inconsistent pagination and changed identities. The default listing joins the
 `data.repository.issues.nodes` of every page, in order. A nonzero `gh` exit,
 output that is not JSON, output that is not a list, a page with the key
 `errors`, or a page without `data.repository.issues.nodes` is a listing failure.
@@ -80,7 +110,7 @@ The refresh writes one `snapshot` feed for the collection
 with no case change. Give the repository in one fixed form.
 
 1. The command calls the listing function before it opens `--db`. A listing is
-   invalid when it is not a list, when an entry has no `number` that is a
+   invalid when its nodes are not a list, when an entry has no `number` that is a
    positive integer and not a boolean, when an `updatedAt` is not an RFC 3339
    time with a time zone, or when a number occurs twice.
 2. When `--db` exists, the command reads, for each listed number, the stored
@@ -88,7 +118,7 @@ with no case change. Give the repository in one fixed form.
    `counterpart-retrieval` package, and these reads add no served-log event. When
    `--db` does not exist, nothing is stored, and the command does not create the
    file before every needed fetch has succeeded.
-3. The command fetches an issue only when it has no stored passage, or when the
+3. The command fetches an issue only when it has no stored passage in this scope, or when the
    stored `metadata.updated_at` and the listed `updatedAt` are different
    instants. A fetched object is invalid when it is not an object, when its
    `number` differs from the requested number, when it has the key
@@ -106,15 +136,21 @@ the issue title; `text` is the body, or the empty string when the body is null;
 `locator` is `{"repo": "OWNER/NAME", "number": <number>, "url": <html_url>}`;
 `splitter_version` is `github-issues/1`; `metadata` is
 `{"state": <state>, "updated_at": <the fetched object's own updated_at>}`; and
-`sha256` follows the core rule. Because `metadata.updated_at` keeps the fetched
+`sha256` follows the core rule. The GitHub adapter also stores the scope digest in metadata. Because `metadata.updated_at` keeps the fetched
 object's own time, an object that is older than its listing is fetched again on
 the next run. The feed passes the core's feed validation, and the core applies
 it in one transaction.
 
 ## Results
 
+Each wrapper hit adds `ticket_version`, a digest of the issue metadata including
+its state, update time and visibility scope. This lets saved selections detect
+state changes even when the body is unchanged. Apart from that field, normal
+search output follows the shared command.
+
+
 After a complete refresh, the command runs the core search with the question
-words, the collection `github-issues/OWNER/NAME` and `--limit`. Its standard
+words, the collection `github-issues/OWNER/NAME` and `--limit`. Apart from ticket_version, its standard
 output, its exit status and its served-log events are the same as for
 `counterpart-retrieval --db PATH search QUESTION... --collection github-issues/OWNER/NAME --limit N`
 on the refreshed database.

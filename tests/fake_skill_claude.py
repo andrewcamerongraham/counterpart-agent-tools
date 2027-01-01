@@ -7,10 +7,14 @@ from pathlib import Path
 
 
 def write_fake_claude(bin_dir: Path, record_dir: Path, *, result: str) -> None:
-    """Replace Claude because live calls require credentials and spend vendor usage.
+    """Exercise the vendor executable offline.
 
-    The one-shot adapter passes the prompt in argv with stdin closed.
-    Scripted replies cannot prove live authentication or model behavior.
+    Test double:
+        Kind: fake
+        Replaces: vendor executable
+        Reason: live calls need credentials and incur charges
+        Real behaviour: the adapter runs a child and reads its output
+        Limitation: cannot verify the live vendor protocol
     """
     event: dict[str, object] = {"type": "result", "result": result}
     record_dir.mkdir(parents=True, exist_ok=True)

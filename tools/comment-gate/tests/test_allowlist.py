@@ -5,6 +5,7 @@
 import shutil
 import subprocess
 import sys
+import textwrap
 from collections.abc import Mapping
 from pathlib import Path
 from textwrap import dedent
@@ -104,10 +105,12 @@ def test_allowlist_python(tmp_path: Path) -> None:
     result = _run([str(bare)])
     assert result.returncode == 1
     assert result.stdout == (
-        f"comment not allowed: {bare}:3\n"
-        f"comment not allowed: {bare}:4\n"
-        f"comment not allowed: {bare}:5\n"
-        f"comment not allowed: {bare}:6\n"
+        textwrap.dedent("""\
+            comment not allowed: {bare}:3
+            comment not allowed: {bare2}:4
+            comment not allowed: {bare3}:5
+            comment not allowed: {bare4}:6
+            """).format(bare=bare, bare2=bare, bare3=bare, bare4=bare)
     )
     assert result.stderr == ""
 

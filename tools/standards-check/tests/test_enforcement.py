@@ -5,6 +5,7 @@
 import configparser
 import json
 import re
+import textwrap
 import tomllib
 from collections.abc import Sequence
 from pathlib import Path
@@ -196,8 +197,13 @@ def test_enforcement_mapping_matches_shipped_config(tmp_path: Path) -> None:
 
     without_enum_check = tables(
         tomllib.loads(
-            '[[rule]]\nnumber = 1\ntitle = "Closed values"\n'
-            'home = "221-type-annotated-code"\nenforcement = ["ruff E501"]\n'
+            textwrap.dedent("""\
+                [[rule]]
+                number = 1
+                title = "Closed values"
+                home = "221-type-annotated-code"
+                enforcement = ["ruff E501"]
+                """)
         ),
         "rule",
     )
@@ -227,8 +233,14 @@ def test_enforcement_mapping_matches_shipped_config(tmp_path: Path) -> None:
 
     sample = tmp_path / "sample.py"
     sample.write_text(
-        '"""Sample."""\n\n\ndef length(value: str) -> int:\n'
-        '    """Return the length."""\n    return len(value)\n',
+        textwrap.dedent('''\
+            """Sample."""
+
+
+            def length(value: str) -> int:
+                """Return the length."""
+                return len(value)
+            '''),
         encoding="utf-8",
     )
     result = run_tool(
@@ -258,7 +270,13 @@ def test_enforcement_mapping_matches_shipped_config(tmp_path: Path) -> None:
 
     bad_mypy = tmp_path / "bad-mypy.ini"
     bad_mypy.write_text(
-        "[mypy]\nstrict = True\n\n[mypy-legacy]\ndisallow_any_explicit = False\n",
+        textwrap.dedent("""\
+            [mypy]
+            strict = True
+
+            [mypy-legacy]
+            disallow_any_explicit = False
+            """),
         encoding="utf-8",
     )
     bad_ruff = tmp_path / "bad-ruff.toml"
@@ -269,7 +287,12 @@ def test_enforcement_mapping_matches_shipped_config(tmp_path: Path) -> None:
 
     made_up_mypy = tmp_path / "made-up-mypy.ini"
     made_up_mypy.write_text(
-        "[mypy]\nstrict = True\ndisallow_made_up = True\n", encoding="utf-8"
+        textwrap.dedent("""\
+            [mypy]
+            strict = True
+            disallow_made_up = True
+            """),
+        encoding="utf-8",
     )
     made_up = run_tool(
         tmp_path, "mypy", "--config-file", str(made_up_mypy), str(sample)

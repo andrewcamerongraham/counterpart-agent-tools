@@ -11,6 +11,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import textwrap
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -89,21 +90,22 @@ OPENCODE = Vendor(
 
 
 def _emit_answer(vendor: Vendor, text: str) -> str:
-    return (
-        f"event = {vendor.answer_event!r}\n"
-        f'event = json.loads(json.dumps(event).replace("__ANSWER__", {text!r}))\n'
-        'sys.stdout.write(json.dumps(event) + "\\n")\n'
-        "sys.stdout.flush()\n"
-    )
+    return textwrap.dedent("""\
+            event = {answer_event!r}
+            event = json.loads(json.dumps(event).replace("__ANSWER__", {text!r}))
+            sys.stdout.write(json.dumps(event) + "\\n")
+            sys.stdout.flush()
+            """).format(answer_event=vendor.answer_event, text=text)
 
 
 def _emit_non_answer(vendor: Vendor, secret_expression: str) -> str:
-    return (
-        f"event = {vendor.non_answer_event!r}\n"
-        "event = json.loads("
-        f'json.dumps(event).replace("__SECRET__", {secret_expression}))\n'
-        'sys.stdout.write(json.dumps(event) + "\\n")\n'
-        "sys.stdout.flush()\n"
+    return textwrap.dedent("""\
+            event = {non_answer_event!r}
+            event = json.loads(json.dumps(event).replace("__SECRET__", {secret}))
+            sys.stdout.write(json.dumps(event) + "\\n")
+            sys.stdout.flush()
+            """).format(
+        non_answer_event=vendor.non_answer_event, secret=secret_expression
     )
 
 
@@ -271,12 +273,15 @@ def test_hang_times_out(tmp_path: Path, vendor: Vendor) -> None:
     write_fake_vendor(
         bin_dir,
         vendor.name,
-        f"""import json, os, subprocess, sys, time
-child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-with open({str(pids_path)!r}, "w", encoding="utf-8") as handle:
-    json.dump([os.getpid(), child.pid], handle)
-time.sleep(60)
-""",
+        textwrap.dedent("""\
+            import json, os, subprocess, sys, time
+            child = subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(60)"]
+            )
+            with open({pids_path!r}, "w", encoding="utf-8") as handle:
+                json.dump([os.getpid(), child.pid], handle)
+            time.sleep(60)
+            """).format(pids_path=str(pids_path)),
     )
     out = tmp_path / "out"
     started = time.monotonic()
@@ -309,11 +314,15 @@ def test_stdin_closed(tmp_path: Path, vendor: Vendor) -> None:
     write_fake_vendor(
         bin_dir,
         vendor.name,
-        f"""import json, sys
-sys.stdin.buffer.read()
-with open({str(argv_path)!r}, "w", encoding="utf-8") as handle:
-    json.dump(sys.argv[1:], handle)
-{_emit_answer(vendor, "closed")}""",
+        textwrap.dedent("""\
+            import json, sys
+            sys.stdin.buffer.read()
+            with open({argv_path!r}, "w", encoding="utf-8") as handle:
+                json.dump(sys.argv[1:], handle)
+            {event2}\
+            """).format(
+            argv_path=str(argv_path), event2=_emit_answer(vendor, "closed")
+        ),
     )
     out = tmp_path / "out"
     read_fd, write_fd = os.pipe()
@@ -358,11 +367,14 @@ with open({str(argv_path)!r}, "w", encoding="utf-8") as handle:
 def test_empty_answer_fails(tmp_path: Path, vendor: Vendor) -> None:
     prompt = _prompt(tmp_path)
     templates = (
-        """import sys
-sys.exit(0)
-""",
-        f"""import json, sys
-{_emit_answer(vendor, "")}""",
+        textwrap.dedent("""\
+            import sys
+            sys.exit(0)
+            """),
+        textwrap.dedent("""\
+            import json, sys
+            {event1}\
+            """).format(event1=_emit_answer(vendor, "")),
     )
     for index, template in enumerate(templates):
         bin_dir = tmp_path / f"bin-{index}"
@@ -399,10 +411,14 @@ def test_served_identity(tmp_path: Path, vendor: Vendor) -> None:
     write_fake_vendor(
         bin_dir,
         vendor.name,
-        f"""import json, sys
-with open({str(argv_path)!r}, "w", encoding="utf-8") as handle:
-    json.dump(sys.argv[1:], handle)
-{init}{_emit_answer(vendor, "served")}""",
+        textwrap.dedent("""\
+            import json, sys
+            with open({argv_path!r}, "w", encoding="utf-8") as handle:
+                json.dump(sys.argv[1:], handle)
+            {init}{event3}\
+            """).format(
+            argv_path=str(argv_path), init=init, event3=_emit_answer(vendor, "served")
+        ),
     )
     out = tmp_path / "out"
     result = _run(
@@ -452,8 +468,10 @@ def test_unknown_identity(tmp_path: Path, vendor: Vendor) -> None:
     write_fake_vendor(
         bin_dir,
         vendor.name,
-        f"""import json, sys
-{_emit_answer(vendor, "plain")}""",
+        textwrap.dedent("""\
+            import json, sys
+            {event1}\
+            """).format(event1=_emit_answer(vendor, "plain")),
     )
     out = tmp_path / "out"
     result = _run(
@@ -498,18 +516,22 @@ def test_nested_refused(tmp_path: Path, vendor: Vendor) -> None:
     write_fake_vendor(
         bin_dir,
         vendor.name,
-        f"""import json, os, subprocess, sys
-with open({str(marker)!r}, "a", encoding="utf-8") as handle:
-    handle.write("run\\n")
-subprocess.run(
-    {inner!r},
-    stdin=subprocess.DEVNULL,
-    capture_output=True,
-    text=True,
-    env=dict(os.environ),
-    check=False,
-)
-{_emit_answer(vendor, "outer")}""",
+        textwrap.dedent("""\
+            import json, os, subprocess, sys
+            with open({marker!r}, "a", encoding="utf-8") as handle:
+                handle.write("run\\n")
+            subprocess.run(
+                {inner!r},
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                env=dict(os.environ),
+                check=False,
+            )
+            {event3}\
+            """).format(
+            marker=str(marker), inner=inner, event3=_emit_answer(vendor, "outer")
+        ),
     )
     outer_out = tmp_path / "outer"
     result = _run(
@@ -540,8 +562,9 @@ subprocess.run(
     write_fake_vendor(
         direct_bin,
         vendor.name,
-        f"""open({str(direct_marker)!r}, "w", encoding="utf-8").write("ran")
-""",
+        textwrap.dedent("""\
+            open({direct_marker!r}, "w", encoding="utf-8").write("ran")
+            """).format(direct_marker=str(direct_marker)),
     )
     direct_out = tmp_path / "direct-out"
     direct = _run(
@@ -572,13 +595,22 @@ def test_launch_boundary(tmp_path: Path, vendor: Vendor) -> None:
     write_fake_vendor(
         bin_dir,
         vendor.name,
-        f"""import json, os, sys
-with open({str(record_path)!r}, "w", encoding="utf-8") as handle:
-    json.dump({{"cwd": os.getcwd(), "environment": dict(os.environ)}}, handle)
-secret = os.environ.get({vendor.secret_name!r}, "")
-{_emit_non_answer(vendor, "secret")}sys.stderr.write(secret + "\\n")
-sys.stderr.flush()
-{_emit_answer(vendor, "ok")}""",
+        textwrap.dedent("""\
+            import json, os, sys
+            with open({record_path!r}, "w", encoding="utf-8") as handle:
+                json.dump(
+                    {{"cwd": os.getcwd(), "environment": dict(os.environ)}}, handle
+                )
+            secret = os.environ.get({secret_name!r}, "")
+            {event3}sys.stderr.write(secret + "\\n")
+            sys.stderr.flush()
+            {event4}\
+            """).format(
+            record_path=str(record_path),
+            secret_name=vendor.secret_name,
+            event3=_emit_non_answer(vendor, "secret"),
+            event4=_emit_answer(vendor, "ok"),
+        ),
     )
     out = tmp_path / "out"
     secret = "delegate-boundary-secret"
@@ -629,13 +661,14 @@ def test_output_cap(tmp_path: Path, vendor: Vendor) -> None:
     write_fake_vendor(
         bin_dir,
         vendor.name,
-        f"""import json, os, sys, time
-with open({str(pids_path)!r}, "w", encoding="utf-8") as handle:
-    json.dump([os.getpid()], handle)
-sys.stdout.write("x" * 8192)
-sys.stdout.flush()
-time.sleep(60)
-""",
+        textwrap.dedent("""\
+            import json, os, sys, time
+            with open({pids_path!r}, "w", encoding="utf-8") as handle:
+                json.dump([os.getpid()], handle)
+            sys.stdout.write("x" * 8192)
+            sys.stdout.flush()
+            time.sleep(60)
+            """).format(pids_path=str(pids_path)),
     )
     out = tmp_path / "out"
     started = time.monotonic()
@@ -672,19 +705,24 @@ def test_interrupted(tmp_path: Path) -> None:
     write_fake_vendor(
         bin_dir,
         CLAUDE.name,
-        f"""import json, signal, sys, time
-line = sys.stdin.buffer.readline()
-with open({str(message_path)!r}, "w", encoding="utf-8") as handle:
-    handle.write(line.decode("utf-8"))
-def handler(signum, frame):
-    with open({str(sigint_path)!r}, "w", encoding="utf-8") as handle:
-        handle.write(str(signum))
-    sys.exit(0)
-signal.signal(signal.SIGINT, handler)
-with open({str(ready_path)!r}, "w", encoding="utf-8") as handle:
-    handle.write("ready")
-time.sleep(60)
-""",
+        textwrap.dedent("""\
+            import json, signal, sys, time
+            line = sys.stdin.buffer.readline()
+            with open({message_path!r}, "w", encoding="utf-8") as handle:
+                handle.write(line.decode("utf-8"))
+            def handler(signum, frame):
+                with open({sigint_path!r}, "w", encoding="utf-8") as handle:
+                    handle.write(str(signum))
+                sys.exit(0)
+            signal.signal(signal.SIGINT, handler)
+            with open({ready_path!r}, "w", encoding="utf-8") as handle:
+                handle.write("ready")
+            time.sleep(60)
+            """).format(
+            message_path=str(message_path),
+            sigint_path=str(sigint_path),
+            ready_path=str(ready_path),
+        ),
     )
     out = tmp_path / "out"
     process: subprocess.Popen[bytes] = subprocess.Popen(
@@ -725,20 +763,25 @@ def test_claude_stream_json_interrupt_waits_for_cleanup(tmp_path: Path) -> None:
     write_fake_vendor(
         bin_dir,
         CLAUDE.name,
-        f"""import json, os, signal, sys, time
-line = sys.stdin.buffer.readline()
-with open({str(pids_path)!r}, "w", encoding="utf-8") as handle:
-    json.dump([os.getpid()], handle)
-def handler(signum, frame):
-    time.sleep(1.5)
-    with open({str(marker_path)!r}, "w", encoding="utf-8") as handle:
-        handle.write("cleaned")
-    sys.exit(0)
-signal.signal(signal.SIGINT, handler)
-with open({str(ready_path)!r}, "w", encoding="utf-8") as handle:
-    handle.write("ready")
-time.sleep(60)
-""",
+        textwrap.dedent("""\
+            import json, os, signal, sys, time
+            line = sys.stdin.buffer.readline()
+            with open({pids_path!r}, "w", encoding="utf-8") as handle:
+                json.dump([os.getpid()], handle)
+            def handler(signum, frame):
+                time.sleep(1.5)
+                with open({marker_path!r}, "w", encoding="utf-8") as handle:
+                    handle.write("cleaned")
+                sys.exit(0)
+            signal.signal(signal.SIGINT, handler)
+            with open({ready_path!r}, "w", encoding="utf-8") as handle:
+                handle.write("ready")
+            time.sleep(60)
+            """).format(
+            pids_path=str(pids_path),
+            marker_path=str(marker_path),
+            ready_path=str(ready_path),
+        ),
     )
     out = tmp_path / "out"
     process: subprocess.Popen[bytes] = subprocess.Popen(
@@ -783,14 +826,15 @@ def test_stream_json_mode(tmp_path: Path) -> None:
     write_fake_vendor(
         bin_dir,
         CLAUDE.name,
-        """import json, sys
-line = sys.stdin.buffer.readline()
-message = json.loads(line)
-text = message["message"]["content"][0]["text"]
-sys.stdout.write(json.dumps({"type": "result", "result": text}) + "\\n")
-sys.stdout.flush()
-sys.stdin.buffer.read()
-""",
+        textwrap.dedent("""\
+            import json, sys
+            line = sys.stdin.buffer.readline()
+            message = json.loads(line)
+            text = message["message"]["content"][0]["text"]
+            sys.stdout.write(json.dumps({"type": "result", "result": text}) + "\\n")
+            sys.stdout.flush()
+            sys.stdin.buffer.read()
+            """),
     )
     out = tmp_path / "out"
     result = _run(
@@ -818,17 +862,19 @@ def test_child_failure(tmp_path: Path, vendor: Vendor) -> None:
     prompt = _prompt(tmp_path)
     cases = (
         (
-            f"""import json, sys
-{_emit_answer(vendor, "text")}sys.exit(2)
-""",
+            textwrap.dedent("""\
+                import json, sys
+                {event1}sys.exit(2)
+                """).format(event1=_emit_answer(vendor, "text")),
             "child exited 2",
         ),
         (
-            f"""import json, sys
-event = {vendor.error_event!r}
-sys.stdout.write(json.dumps(event) + "\\n")
-sys.stdout.flush()
-""",
+            textwrap.dedent("""\
+                import json, sys
+                event = {error_event!r}
+                sys.stdout.write(json.dumps(event) + "\\n")
+                sys.stdout.flush()
+                """).format(error_event=vendor.error_event),
             "vendor error result",
         ),
     )
@@ -866,8 +912,10 @@ def test_launch_failure(tmp_path: Path, vendor: Vendor) -> None:
     write_fake_vendor(
         good_bin,
         vendor.name,
-        f"""import json, sys
-{_emit_answer(vendor, "ok")}""",
+        textwrap.dedent("""\
+            import json, sys
+            {event1}\
+            """).format(event1=_emit_answer(vendor, "ok")),
     )
     empty_bin = tmp_path / "empty-bin"
     empty_bin.mkdir()
@@ -938,8 +986,10 @@ def test_run_record(tmp_path: Path, vendor: Vendor) -> None:
     write_fake_vendor(
         bin_dir,
         vendor.name,
-        f"""import json, sys
-{_emit_answer(vendor, "hello")}""",
+        textwrap.dedent("""\
+            import json, sys
+            {event1}\
+            """).format(event1=_emit_answer(vendor, "hello")),
     )
     out = tmp_path / "out"
     result = _run(
@@ -1013,8 +1063,9 @@ def test_sigint_before_spawn_is_interrupted(tmp_path: Path, vendor: Vendor) -> N
     write_fake_vendor(
         bin_dir,
         vendor.name,
-        f"""open({str(marker)!r}, "w", encoding="utf-8").write("ran")
-""",
+        textwrap.dedent("""\
+            open({marker!r}, "w", encoding="utf-8").write("ran")
+            """).format(marker=str(marker)),
     )
     out = tmp_path / "out"
     process: subprocess.Popen[bytes] = subprocess.Popen(
@@ -1068,18 +1119,19 @@ def test_sigint_during_reap_is_interrupted(tmp_path: Path, vendor: Vendor) -> No
     write_fake_vendor(
         bin_dir,
         vendor.name,
-        f"""import json, os, sys, time
-with open({str(pids_path)!r}, "w", encoding="utf-8") as handle:
-    json.dump([os.getpid()], handle)
-sys.stdout.write(json.dumps({{"type": "result", "result": "late"}}) + "\\n")
-sys.stdout.flush()
-null = os.open(os.devnull, os.O_WRONLY)
-os.dup2(null, 1)
-os.dup2(null, 2)
-with open({str(ready_path)!r}, "w", encoding="utf-8") as handle:
-    handle.write("ready")
-time.sleep(60)
-""",
+        textwrap.dedent("""\
+            import json, os, sys, time
+            with open({pids_path!r}, "w", encoding="utf-8") as handle:
+                json.dump([os.getpid()], handle)
+            sys.stdout.write(json.dumps({{"type": "result", "result": "late"}}) + "\\n")
+            sys.stdout.flush()
+            null = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(null, 1)
+            os.dup2(null, 2)
+            with open({ready_path!r}, "w", encoding="utf-8") as handle:
+                handle.write("ready")
+            time.sleep(60)
+            """).format(pids_path=str(pids_path), ready_path=str(ready_path)),
     )
     out = tmp_path / "out"
     process: subprocess.Popen[bytes] = subprocess.Popen(
@@ -1128,13 +1180,14 @@ def test_sigint_during_initial_input_is_interrupted(tmp_path: Path) -> None:
     write_fake_vendor(
         bin_dir,
         CLAUDE.name,
-        f"""import json, os, time
-with open({str(pids_path)!r}, "w", encoding="utf-8") as handle:
-    json.dump([os.getpid()], handle)
-with open({str(ready_path)!r}, "w", encoding="utf-8") as handle:
-    handle.write("ready")
-time.sleep(60)
-""",
+        textwrap.dedent("""\
+            import json, os, time
+            with open({pids_path!r}, "w", encoding="utf-8") as handle:
+                json.dump([os.getpid()], handle)
+            with open({ready_path!r}, "w", encoding="utf-8") as handle:
+                handle.write("ready")
+            time.sleep(60)
+            """).format(pids_path=str(pids_path), ready_path=str(ready_path)),
     )
     out = tmp_path / "out"
     process: subprocess.Popen[bytes] = subprocess.Popen(
@@ -1185,8 +1238,9 @@ def test_non_ascii_depth_is_launch_failure(tmp_path: Path, vendor: Vendor) -> No
     write_fake_vendor(
         bin_dir,
         vendor.name,
-        f"""open({str(marker)!r}, "w", encoding="utf-8").write("ran")
-""",
+        textwrap.dedent("""\
+            open({marker!r}, "w", encoding="utf-8").write("ran")
+            """).format(marker=str(marker)),
     )
     out = tmp_path / "out"
     result = _run(
@@ -1220,10 +1274,11 @@ def test_non_finite_timeout_is_launch_failure(tmp_path: Path, vendor: Vendor) ->
     write_fake_vendor(
         bin_dir,
         vendor.name,
-        f"""import time
-time.sleep(0.2)
-open({str(marker)!r}, "w", encoding="utf-8").write("ran")
-""",
+        textwrap.dedent("""\
+            import time
+            time.sleep(0.2)
+            open({marker!r}, "w", encoding="utf-8").write("ran")
+            """).format(marker=str(marker)),
     )
     for index, value in enumerate(("nan", "inf")):
         out = tmp_path / f"out-{index}"
@@ -1257,16 +1312,17 @@ def test_closed_streams_honour_timeout(tmp_path: Path, vendor: Vendor) -> None:
     write_fake_vendor(
         bin_dir,
         vendor.name,
-        f"""import json, os, sys, time
-with open({str(pids_path)!r}, "w", encoding="utf-8") as handle:
-    json.dump([os.getpid()], handle)
-sys.stdout.write(json.dumps({{"type": "result", "result": "late"}}) + "\\n")
-sys.stdout.flush()
-null = os.open(os.devnull, os.O_WRONLY)
-os.dup2(null, 1)
-os.dup2(null, 2)
-time.sleep(60)
-""",
+        textwrap.dedent("""\
+            import json, os, sys, time
+            with open({pids_path!r}, "w", encoding="utf-8") as handle:
+                json.dump([os.getpid()], handle)
+            sys.stdout.write(json.dumps({{"type": "result", "result": "late"}}) + "\\n")
+            sys.stdout.flush()
+            null = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(null, 1)
+            os.dup2(null, 2)
+            time.sleep(60)
+            """).format(pids_path=str(pids_path)),
     )
     out = tmp_path / "out"
     started = time.monotonic()
