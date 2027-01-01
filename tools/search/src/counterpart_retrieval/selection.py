@@ -9,12 +9,15 @@ from typing import cast
 
 from counterpart_retrieval.records import loads_object
 
-_ENTRY = re.compile(r"- (p[0-9a-f]{10}) \| .* \| lines [0-9]+-[0-9]+ \| .+")
+_ENTRY = re.compile(
+    r"- (?:\[([1-9][0-9]*)\] )?(p[0-9a-f]{10}) \| .* \| lines [0-9]+-[0-9]+ \| .+"
+)
 _POSITION = re.compile(r"[1-9][0-9]*")
 
 
 def _index_positions(path: Path) -> dict[str, int]:
     positions: dict[str, int] = {}
+    numbered = False
     source = path / "INDEX.md" if path.is_dir() else path
     with source.open(encoding="utf-8", newline="\n") as stream:
         for number, line in enumerate(stream, start=1):
@@ -23,7 +26,13 @@ def _index_positions(path: Path) -> dict[str, int]:
             match = _ENTRY.fullmatch(line.removesuffix("\n"))
             if match is None:
                 raise ValueError(f"invalid index entry at {source}:{number}")
-            identifier = match[1]
+            label = match[1]
+            if not positions:
+                numbered = label is not None
+            expected = str(len(positions) + 1) if numbered else None
+            if label != expected:
+                raise ValueError(f"invalid index position at {source}:{number}")
+            identifier = match[2]
             if identifier in positions:
                 raise ValueError(f"duplicate passage ID at {source}:{number}")
             positions[identifier] = len(positions)
@@ -53,23 +62,30 @@ def _select[T](rows: list[T], selection: str, aliases: dict[str, int]) -> list[T
     return [rows[position] for position in selected]
 
 
-def select_passages(index: Path, selection: str) -> list[str]:
+def select_passages(index: Path, selection: str | None) -> list[str]:
     """Resolve index positions or printed IDs in request order."""
     positions = _index_positions(index)
+    if selection is None:
+        return list(positions)
     return _select(list(positions), selection, positions)
 
 
-def _hit_key(hit: object) -> tuple[str, str]:
+def _hit_key(hit: object, position: int, *, numbered: bool) -> tuple[str, str]:
     if not isinstance(hit, dict):
         raise ValueError("expected a search hit object")
     fields = cast(dict[str, object], hit)
+    if ("position" in fields) != numbered:
+        raise ValueError("inconsistent search hit numbering")
+    label = fields.get("position", position)
+    if type(label) is not int or label != position:
+        raise ValueError(f"invalid search position at hit {position}")
     collection, identifier = fields.get("collection"), fields.get("id")
     if not isinstance(collection, str) or not isinstance(identifier, str):
         raise ValueError("each hit needs a string collection and ID")
     return collection, identifier
 
 
-def select_hits(results: Path, selection: str) -> list[tuple[str, str]]:
+def select_hits(results: Path, selection: str | None) -> list[tuple[str, str]]:
     """Use the hit order of one search response without rerunning the query."""
     text = (
         sys.stdin.read()
@@ -82,5 +98,9 @@ def select_hits(results: Path, selection: str) -> list[tuple[str, str]]:
         raise ValueError("search response is too deeply nested") from error
     if not isinstance(hits, list):
         raise ValueError("expected a search response with a hits array")
-    keys = [_hit_key(hit) for hit in cast(list[object], hits)]
+    rows = cast(list[object], hits)
+    numbered = bool(rows) and isinstance(rows[0], dict) and "position" in rows[0]
+    keys = [_hit_key(hit, i, numbered=numbered) for i, hit in enumerate(rows, start=1)]
+    if selection is None:
+        return keys
     return _select(keys, selection, {})

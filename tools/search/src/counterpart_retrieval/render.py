@@ -52,6 +52,8 @@ def _render_document(
     document: str,
     shards: Mapping[str, str],
     seen: set[str],
+    *,
+    legacy: bool,
 ) -> list[str]:
     lines: list[str] = [f"## {document}\n"]
     for record in snapshot("", root, document)[1:]:
@@ -64,20 +66,36 @@ def _render_document(
         text = cast(str, record["text"])
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
         shard = shards.get(digest, _NO_SHARD)
+        prefix = "" if legacy else f"[{len(seen)}] "
         lines.append(
-            f"- {passage_id} | {title} | "
+            f"- {prefix}{passage_id} | {title} | "
             f"lines {locator['start']}-{locator['end']} | {shard}\n"
         )
     return lines
 
 
-def render_index(root: Path, documents: Path, shards_path: str | Path) -> bytes:
+def render_index(
+    root: Path,
+    documents: Path,
+    shards_path: str | Path,
+    *,
+    legacy: bool = False,
+    output: Path | None = None,
+) -> bytes:
     """Return the complete INDEX.md bytes for the supplied inputs."""
+    target = output.resolve() if output is not None else None
+    if target is not None and target in (
+        documents.resolve(),
+        Path(shards_path).resolve(),
+    ):
+        raise ValueError(f"refusing to overwrite render input {target}")
     shards = _read_shards(shards_path)
     lines: list[str] = []
     seen: set[str] = set()
     for document in documents.read_text(encoding="utf-8").splitlines():
         if not document.strip() or document.startswith("#"):
             continue
-        lines.extend(_render_document(root, document, shards, seen))
+        if target is not None and (root / document).resolve() == target:
+            raise ValueError(f"refusing to overwrite source document {document}")
+        lines.extend(_render_document(root, document, shards, seen, legacy=legacy))
     return "".join(lines).encode("utf-8")

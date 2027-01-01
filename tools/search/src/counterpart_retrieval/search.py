@@ -64,7 +64,7 @@ def run_search(
             notices.append(f"{name}: incomplete scores")
     selected = candidates[: max(0, limit)]
     hits: list[dict[str, object]] = []
-    for candidate in selected:
+    for position, candidate in enumerate(selected, start=1):
         hit_scores = {
             name: mapping[candidate.key]
             for name, mapping in scores_by_ranker.items()
@@ -72,6 +72,8 @@ def run_search(
         }
         hits.append(
             {
+                "position": position,
+                "title": candidate.title,
                 "collection": candidate.collection,
                 "id": candidate.id,
                 "locator": candidate.locator,

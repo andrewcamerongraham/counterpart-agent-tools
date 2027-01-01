@@ -70,8 +70,11 @@ counterpart-retrieval --db PATH search QUERY... [--collection C]... [--ranker NA
 counterpart-retrieval --db PATH get --collection C [--collection C]... --id ID [--id ID]... [--expect-sha SHA]...
 counterpart-retrieval --db PATH get --results FILE|- --select LIST [--expect-sha SHA]...
 counterpart-retrieval --db PATH get --collection C --index PATH --select LIST [--expect-sha SHA]...
-counterpart-retrieval --db PATH check [--root DIR --documents FILE --shards FILE --index DIR]
-counterpart-retrieval render --root DIR --documents FILE --shards FILE --out DIR
+counterpart-retrieval --db PATH get --collection C [--index PATH] --title TITLE [--title TITLE]...
+counterpart-retrieval --db PATH get (--collection C --index PATH | --results FILE|-) --from-title TITLE --to-title TITLE
+counterpart-retrieval --db PATH get --collection C --document PATH --lines LIST
+counterpart-retrieval --db PATH check [--root DIR --documents FILE --shards FILE --index DIR [--legacy]]
+counterpart-retrieval render --root DIR --documents FILE --shards FILE --out DIR [--legacy]
 counterpart-retrieval markdown-headings --collection C --root DIR DOCUMENT
 ```
 
@@ -104,12 +107,49 @@ COMPLETE means every requested ranker ran on every candidate. A requested name t
 The output is one JSON object on standard output:
 
 ```json
-{"status": "COMPLETE", "notices": [], "hits": [{"collection": "c", "id": "p1", "locator": {}, "scores": {"keyword": 1.0}, "snippet": "[word]"}]}
+{"status": "COMPLETE", "notices": [], "hits": [{"position": 1, "title": "Example", "collection": "c", "id": "p1", "locator": {}, "scores": {"keyword": 1.0}, "snippet": "[word]"}]}
 ```
 
 `scores` maps each ranker name to that ranker's score, for each ranker that scored the hit. `snippet` is the FTS5 `snippet()` of the `text` column with `[` and `]` around matches, `...` as the ellipsis and at most 16 tokens. Use `--` before a literal term that looks like an option, such as `search -- -what`. The command exits 0 for COMPLETE and 2 for INCOMPLETE. No match is COMPLETE with an empty `hits` list.
 
+Each hit includes its one-based `position` in this response and the full stored
+`title`. Positions can change when the query, filters or limit change.
+
 ## Get
+
+### Exact titles and source lines
+
+For a collection containing the example headings, these commands select
+two exact titles, an inclusive title range and three source line spans.
+
+```sh
+counterpart-retrieval --db guide.db get --collection manual --title "42" --title "2. Setup > Testing"
+counterpart-retrieval --db guide.db get --collection manual --index build --from-title "2. Setup" --to-title "3. Usage"
+counterpart-retrieval --db guide.db get --collection manual --document guide.md --lines 10,25-40,60
+```
+
+Titles match the entire stored heading path, including case, punctuation
+and any numeric prefix. Use `--title=-example` for a title starting with
+a dash. A missing or ambiguous title rejects the batch. For duplicates,
+choose a collection and ID from the error or narrow a title lookup with
+`--document`. A search response supplied through `--results` provides its
+own collections. Title matching uses the current stored titles of the
+passages in that response or index.
+
+Mix individual titles with paired `--from-title` and
+`--to-title` options. The first start pairs with the first end. A range takes its place in the request at its start option. Each range
+includes all intervening rows in index or search order, even across documents.
+Use an ordered source for ranges. Repeated passages appear once. Supply
+digests in this expanded, deduplicated order.
+
+Repeat `--lines` or separate terms with commas. Lines start at 1 in the source document. Specify the exact
+path used at ingestion and one collection. Each term returns full passages
+intersecting the requested lines in source order. An optional index restricts
+the available passages. A gap, missing document or reversed range rejects the
+whole batch. This requires locators with `path`, `start` and `end`, as produced
+by `markdown-headings`.
+
+### Index or search positions
 
 Use `--results` to fetch full passages by position in the search response.
 Count from 1 in the returned hits, including hits from different collections.
@@ -214,7 +254,7 @@ The producer reads `DIR/DOCUMENT` as UTF-8 bytes. An empty file, or one that is 
 
 ## Render
 
-`counterpart-retrieval render --root DIR --documents FILE --shards FILE --out DIR`
+`counterpart-retrieval render --root DIR --documents FILE --shards FILE --out DIR [--legacy]`
 writes one file, `INDEX.md`. It needs no `--db` and does not run the FTS5
 start-up check.
 
@@ -246,9 +286,14 @@ When two passages get the same id, `render` refuses with
 `counterpart-retrieval: duplicate passage id <id>`. `render` creates `--out` when
 needed. For each document in list order it writes `## <document>` and then, for
 each passage in line order,
-`- <id> | <heading path> | lines <start>-<end> | <shard>`. A passage without a
+`- [<position>] <id> | <heading path> | lines <start>-<end> | <shard>`. A passage without a
 shard shows `(no context shard)`. Each line ends with `\n`, and nothing else is
 written. On success `render` prints nothing and exits 0.
+
+Positions start at 1 and continue across documents. They are separate from
+the title and ID. Use `render --legacy` and `check --legacy` for the original
+unnumbered index format. Retrieval reads either format and checks printed
+positions against row order. Rendering leaves source documents untouched.
 
 `render` checks all inputs before it writes, so a refusal leaves an existing
 `INDEX.md` unchanged. A refusal writes one line to standard error, writes nothing

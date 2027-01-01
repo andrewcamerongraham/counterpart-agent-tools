@@ -132,22 +132,30 @@ def test_render_matches_renderer_fixture(tmp_path: Path) -> None:
         == "d38cef37e439ca46fefdd75ce6cb391d738ce1a8c4965f4f602a515ea3aaf5c5"
     )
     out = tmp_path / "out"
-    arguments = (
-        "render",
+    inputs = (
+        "--legacy",
         "--root",
         str(_FIXTURES),
         "--documents",
         str(_FIXTURES / "documents.txt"),
         "--shards",
         str(_FIXTURES / "shards.jsonl"),
-        "--out",
-        str(out),
     )
+    arguments = ("render", *inputs, "--out", str(out))
     result = _run(*arguments)
     assert result.returncode == 0, result.stderr
     assert result.stdout == ""
     assert result.stderr == ""
     assert (out / "INDEX.md").read_bytes() == expected
+    check = _run(
+        "--db",
+        str(tmp_path / "data.db"),
+        "check",
+        *inputs,
+        "--index",
+        str(out),
+    )
+    assert check.returncode == 0, check.stderr
     assert sorted(item.name for item in out.iterdir()) == ["INDEX.md"]
     previous = tmp_path / "previous.md"
     previous.hardlink_to(out / "INDEX.md")
@@ -447,7 +455,7 @@ def test_get_selects_hits_from_search_output(tmp_path: Path, *, pipe: bool) -> N
     assert _json_object(search.stdout)["status"] == (
         "INCOMPLETE" if pipe else "COMPLETE"
     )
-    hits = cast(list[dict[str, str]], _json_object(search.stdout)["hits"])
+    hits = cast(list[dict[str, object]], _json_object(search.stdout)["hits"])
     assert len(hits) == 5
     lookup = {(r["collection"], r["id"]): r for r in [*records, other]}
     expected = [lookup[hits[i]["collection"], hits[i]["id"]] for i in (4, 0, 1, 2, 3)]
@@ -980,7 +988,15 @@ def test_refresh_during_output(tmp_path: Path, *, incomplete: bool) -> None:
     hits = cast("list[dict[str,object]]", _json_object(output.getvalue())["hits"])
     assert [hit["id"] for hit in hits] == ["a", "b"]
     for hit in hits:
-        assert set(hit) == {"id", "collection", "locator", "snippet", "scores"}
+        assert set(hit) == {
+            "position",
+            "title",
+            "id",
+            "collection",
+            "locator",
+            "snippet",
+            "scores",
+        }
         assert "original" in str(hit["snippet"])
     events = [_json_object(line) for line in log.read_text().splitlines()]
     assert [(e["event"], e["collection"], e["id"], e["sha256"]) for e in events] == [
@@ -1103,3 +1119,261 @@ def test_failed_output_creates_no_served_event(tmp_path: Path, command: str) -> 
     assert result.returncode != 0
     assert b"[Errno 28]" in result.stderr
     assert not log.exists()
+
+
+def test_numbered_index_and_title_selection(tmp_path: Path) -> None:
+    db = tmp_path / "passages.db"
+    records = _ingest_index_documents(db)
+    render = _run(
+        "render",
+        "--root",
+        str(_FIXTURES),
+        "--documents",
+        str(_FIXTURES / "documents.txt"),
+        "--shards",
+        str(_FIXTURES / "shards.jsonl"),
+        "--out",
+        str(tmp_path),
+    )
+    assert render.returncode == 0, render.stderr
+    index = tmp_path / "INDEX.md"
+    rows = [
+        row
+        for row in index.read_text(encoding="utf-8").splitlines()
+        if row.startswith("- ")
+    ]
+    assert len(rows) == 8
+    for i, row in enumerate(rows, start=1):
+        assert row.startswith(f"- [{i}] {records[i - 1]['id']} | ")
+    args = ["--db", str(db), "get", "--collection", _COLLECTION, "--index", str(index)]
+    result = _run(
+        *args,
+        "--title",
+        "One > Café ü",
+        "--from-title",
+        "One",
+        "--to-title",
+        "One > Two > Three",
+    )
+    assert result.returncode == 0, result.stderr
+    assert [_json_object(line) for line in result.stdout.splitlines()] == [
+        records[i] for i in (6, 1, 2, 3)
+    ]
+    mixed = _run(
+        *args,
+        "--from-title",
+        "One",
+        "--to-title",
+        "One > Two > Three",
+        "--title=One > Café ü",
+        "--from-title",
+        "One > Two > Three",
+        "--to-title",
+        "One > Two > Three > Four",
+    )
+    assert mixed.returncode == 0, mixed.stderr
+    assert [_json_object(line) for line in mixed.stdout.splitlines()] == [
+        records[i] for i in (1, 2, 3, 6, 4)
+    ]
+    _replace_line(index, 2, rows[0].replace("[1]", "[2]"))
+    invalid = _run(*args, "--select", "1")
+    assert invalid.returncode == 2
+    assert not invalid.stdout
+
+
+def test_numbered_hits_and_exact_titles(tmp_path: Path) -> None:
+    db = tmp_path / "passages.db"
+    titles = ["42", "1.2 Setup, A-B | lines 2-3 | x", "42 > 3. Done"]
+    records = [_record(str(i), name, "needle") for i, name in enumerate(titles)]
+    _ingest(db, records, "titles")
+    args = ["--db", str(db)]
+    get = [*args, "get", "--collection", _COLLECTION]
+    result = _run(
+        *get, "--title", titles[1], "--title", titles[0], "--title", titles[1]
+    )
+    assert result.returncode == 0, result.stderr
+    assert [_json_object(line) for line in result.stdout.splitlines()] == [
+        records[1],
+        records[0],
+    ]
+    search = _run(*args, "search", "needle")
+    assert search.returncode == 0, search.stderr
+    hits = cast(list[dict[str, object]], _json_object(search.stdout)["hits"])
+    assert [h["position"] for h in hits] == [1, 2, 3]
+    ordered = [records[int(str(h["id"]))] for h in hits]
+    assert [h["title"] for h in hits] == [r["title"] for r in ordered]
+    command = [
+        *args,
+        "get",
+        "--results",
+        "-",
+        "--from-title",
+        str(hits[0]["title"]),
+        "--to-title",
+        str(hits[-1]["title"]),
+    ]
+    selected = _run(*command, stdin=search.stdout)
+    assert selected.returncode == 0, selected.stderr
+    assert [_json_object(line) for line in selected.stdout.splitlines()] == ordered
+    del hits[0]["position"]
+    mixed = _run(*command, stdin=json.dumps({"hits": hits}))
+    assert mixed.returncode == 2
+    assert not mixed.stdout
+    hits[0]["position"] = 2
+    invalid = _run(*command, stdin=json.dumps({"hits": hits}))
+    assert invalid.returncode == 2
+    assert not invalid.stdout
+
+
+def test_source_line_list_and_ranges(tmp_path: Path) -> None:
+    db = tmp_path / "passages.db"
+    records = _ingest_index_documents(db)
+    log = tmp_path / "served"
+    args = [
+        "--db",
+        str(db),
+        "--served-log",
+        str(log),
+        "get",
+        "--collection",
+        _COLLECTION,
+    ]
+    result = _run(*args, "--document", "a.md", "--lines", "14,2-5,3,12-13")
+    assert result.returncode == 0, result.stderr
+    expected = [records[i] for i in (5, 0, 1, 2, 4)]
+    assert [_json_object(line) for line in result.stdout.splitlines()] == expected
+    events = [
+        _json_object(line) for line in log.read_text(encoding="utf-8").splitlines()
+    ]
+    assert [e["id"] for e in events] == [r["id"] for r in expected]
+    result = _run(
+        *args, "--document", "plain.md", "--lines", "1-2", "--expect-sha", "stale"
+    )
+    assert result.returncode == 2
+    assert "changed" in result.stderr
+    assert not result.stdout
+    assert len(log.read_text(encoding="utf-8").splitlines()) == len(events)
+
+
+def test_ambiguous_title_lists_matching_ids(tmp_path: Path) -> None:
+    db = tmp_path / "passages.db"
+    records = _ingest_index_documents(db)
+    args = [
+        "--db",
+        str(db),
+        "get",
+        "--collection",
+        _COLLECTION,
+        "--index",
+        str(_FIXTURES),
+    ]
+    result = _run(*args, "--from-title", "One", "--to-title", "One > Two")
+    assert result.returncode == 2
+    assert not result.stdout
+    assert "ambiguous" in result.stderr
+    assert all(str(records[i]["id"]) in result.stderr for i in (2, 5))
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--title", "One", "--title", "Absent"],
+        ["--title", "Two"],
+        ["--from-title", "One"],
+        ["--to-title", "One"],
+        ["--from-title", "One > Café ü", "--to-title", "One"],
+        ["--lines", "3"],
+        ["--document", "plain.md", "--lines", "1,3"],
+        ["--document", "a.md", "--lines", "4-1"],
+        ["--document", "a.md", "--lines", "0"],
+        ["--document", "plain.md", "--document", "a.md", "--lines", "1"],
+        ["--title", "One", "--select", "1"],
+    ],
+)
+def test_invalid_named_request_is_atomic(tmp_path: Path, options: list[str]) -> None:
+    db = tmp_path / "passages.db"
+    log = tmp_path / "served"
+    _ingest_index_documents(db)
+    result = _run(
+        "--db",
+        str(db),
+        "--served-log",
+        str(log),
+        "get",
+        "--collection",
+        _COLLECTION,
+        "--index",
+        str(_FIXTURES),
+        *options,
+    )
+    assert result.returncode == 2
+    assert not result.stdout
+    assert not log.exists()
+
+
+def test_render_refuses_to_replace_its_source(tmp_path: Path) -> None:
+    document = tmp_path / "INDEX.md"
+    _write(document, "# Keep this heading")
+    original = document.read_bytes()
+    documents = tmp_path / "paths"
+    _write(documents, "INDEX.md")
+    result = _run(
+        "render",
+        "--root",
+        str(tmp_path),
+        "--out",
+        str(tmp_path),
+        "--documents",
+        str(documents),
+        "--shards",
+        str(tmp_path / "absent"),
+    )
+    assert result.returncode == 1
+    assert "INDEX.md" in result.stderr
+    assert document.read_bytes() == original
+
+
+def test_repeated_line_terms_and_gaps(tmp_path: Path) -> None:
+    db = tmp_path / "passages.db"
+    records = []
+    for start in (1, 4):
+        locator: dict[str, object] = {
+            "path": "doc.md",
+            "start": start,
+            "end": start + 1,
+        }
+        record = _record(str(start), "Guide", "needle")
+        record["locator"] = locator
+        record["sha256"] = _digest("Guide", locator, "needle")
+        records.append(record)
+    _ingest(db, records, "gap")
+    log = tmp_path / "served"
+    args = [
+        "--db",
+        str(db),
+        "--served-log",
+        str(log),
+        "get",
+        "--collection",
+        _COLLECTION,
+        "--document",
+        "doc.md",
+    ]
+    invalid = _run(*args, "--lines", "1-5")
+    assert invalid.returncode == 2
+    assert not invalid.stdout
+    assert not log.exists()
+    result = _run(*args, "--lines", "5", "--lines", "1-2")
+    assert result.returncode == 0, result.stderr
+    assert [_json_object(line) for line in result.stdout.splitlines()] == records[::-1]
+
+
+def test_search_title_stays_on_one_json_line(tmp_path: Path) -> None:
+    db = tmp_path / "passages.db"
+    title = "Part 1\u2028Part 2"
+    _ingest(db, [_record("a", title, "needle")], "breaks")
+    result = _run("--db", str(db), "search", "needle")
+    assert result.returncode == 0, result.stderr
+    assert len(result.stdout.splitlines()) == 1
+    hits = cast(list[dict[str, object]], _json_object(result.stdout)["hits"])
+    assert hits[0]["title"] == title
