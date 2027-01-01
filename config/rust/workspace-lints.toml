@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 The counterpart-agent-tools contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[workspace.lints.rust]
+unused_must_use = "deny"
+unfulfilled_lint_expectations = "warn"
+
+[workspace.lints.clippy]
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "deny", priority = -1 }
+allow_attributes_without_reason = "deny"
+expect_used = "deny"
+missing_safety_doc = "deny"
+unwrap_used = "deny"
