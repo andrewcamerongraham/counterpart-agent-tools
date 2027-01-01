@@ -169,21 +169,19 @@ if amount < 0:
 
 ### 12. Name the logger after its module
 
-Do not use `print` for output. A logger made with `__name__` shows which module each message came from. If you pass values separately, Python builds the text only when the message will be written.
+Use `logging.getLogger(__name__)` so each event identifies its module. If the project supplies a logger factory, pass it `__name__`. Pass values separately so logging can skip formatting when the message is disabled.
+
+For [command output](../engineering/GENERAL.md#keep-command-results-separate-from-diagnostics), our Python projects use `sys.stdout.write()` for results and `sys.stderr.write()` for user-facing errors. Our Ruff settings prohibit `print()`. Keep operational messages on the logger.
 
 ```python
-# Bad: hides the module, and always builds the text
-logging.debug(f"Loaded {count} orders")
-
-# Good
 _LOGGER = logging.getLogger(__name__)
 
+# The caller requested a count and may have disabled logging.
 _LOGGER.debug("Loaded %s orders", count)
+sys.stdout.write(f"{count}\n")
 ```
 
-- For example, create one private `_LOGGER` and pass values separately in debug calls. If the project supplies a logger factory, pass `__name__` to it.
-
-[Logging guide](https://docs.python.org/3/howto/logging.html)
+[Python logging guide · When to use logging](https://docs.python.org/3/howto/logging.html#when-to-use-logging)
 
 ## Functions and classes
 

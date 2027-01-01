@@ -630,7 +630,7 @@ The same number can be presented in different bases and widths without a separat
 
 ### R34. Keep program output separate from diagnostics
 
-Return data from library code. `Send` operational messages through the project’s logging interface so the application can choose their destination. Reserve standard output for the command’s promised result. A simple command can send user-facing errors to standard error.
+To [keep command results separate from diagnostics](../engineering/GENERAL.md#keep-command-results-separate-from-diagnostics), accept an `impl Write` destination for formatted results. The command can pass `std::io::stdout().lock()` and use `eprintln!` for a user-facing error. Use the project’s logging interface for operational events.
 
 ```rust
 use std::io::{self, Write};
@@ -648,7 +648,7 @@ assert_eq!(output, b"42\n");
 
 Another program can read the count as a number. A progress message on the same stream would break that caller.
 
-[Project documentation · log](https://docs.rs/log/latest/log/)
+[The Rust Book · Redirecting errors](https://doc.rust-lang.org/book/ch12-06-writing-to-stderr-instead-of-stdout.html) · [Project documentation · log](https://docs.rs/log/latest/log/)
 
 ## Library features and macros
 
