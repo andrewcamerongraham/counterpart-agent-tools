@@ -5,6 +5,13 @@
 
 A collection of vendor-agnostic tools, skills, and standards docs for agents.
 
+[Counterpart Retrieval](tools/search/README.md) gives your agent a map of
+Markdown files at launch. It can then look up headings and read just the
+passages it needs by section or line range. In a synthetic review benchmark,
+a prototype with a curated heading index used **37.4% fewer tokens than
+plain grep** and **8.3% fewer than grep with the same index**. All three
+methods answered 16/16 correctly. See the [token breakdown and limits](tools/search/README.md#evaluation-results).
+
 Each tool is a small, typed command-line program with a thin [Agent Skills](https://agentskills.io/specification) `SKILL.md` that tells a coding agent when to call it. The tools work with any agent vendor.
 
 **Status:** early. Every unit is built from a ticket in this repository's issue tracker; nothing is released yet.
@@ -20,7 +27,7 @@ too. [Set up the host and add the fallback to AGENTS.md](tools/search/README.md#
 [Counterpart Retrieval](tools/search/README.md#launch-an-agent-with-the-full-path-index)
 can supply an approved path inventory to a host’s system instructions.
 Across 60 local review trials, all 12 agents without an initial index fetched
-it first. No agent with an index fetched it twice. A separate experiment
+it first. None of the 48 given the index fetched it again. A separate experiment
 forced 18 compactions and exposed a failure when a resume omitted developer
 instructions. See [results and limits](tools/search/README.md#evaluation-results)
 and [how to rerun the evaluations](evals/retrieval/README.md).

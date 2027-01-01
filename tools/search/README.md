@@ -3,7 +3,20 @@
 
 # counterpart-retrieval
 
-Explore repository documentation by path or search a custom feed of passages.
+Counterpart Retrieval helps your agent answer questions about repository
+documents without opening whole files or piecing together grep matches.
+At launch, `cpart-launch` automatically lists the repository’s Markdown
+paths for the agent. When the agent chooses a document, Retrieval can build
+a numbered index from its headings. The agent can read one relevant passage,
+batch several sections in one call, or give a line range to retrieve every
+complete passage it touches. If the path is unknown, the agent can search
+by topic or exact text.
+
+**37.4% fewer tokens than plain grep** across 16 synthetic review trials
+per method. Both methods answered all 16 correctly. The Retrieval prototype
+started with a curated heading index. Giving grep that same index narrowed
+the saving to **8.3%**. See [evaluation results](#evaluation-results) for
+the input, cache and output counts and how the launcher differs.
 
 ## Install
 
@@ -107,19 +120,54 @@ Check the governing source and its exceptions before deciding.
 
 ## Evaluation results
 
+### How much did the index save?
+
+In the [Harbor comparison](../../evals/retrieval/README.md#harbor-comparison),
+GPT-6.1 Sol answered eight development questions twice each. It had to
+distinguish eight current documents from 96 obsolete ones. The grep baseline
+could list files, use ripgrep with context and read lines. The indexed
+methods also received a heading index for the eight current documents in
+the initial prompt. Retrieval added keyword and semantic search.
+
+| Method | Correct | Fresh input | Cached input | Output | Total tokens | Tool calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Plain grep | 16/16 | 329,425 | 3,405,954 | 14,457 | 3,749,836 | 243 |
+| Grep with index | 16/16 | 281,046 | 2,266,584 | 12,884 | 2,560,514 | 176 |
+| Retrieval with index | 16/16 | 280,969 | 2,054,797 | 12,862 | 2,348,628 | 148 |
+
+Against plain grep, Retrieval saved **1,401,208 tokens** and **95 tool
+calls**. That breaks down to 48,456 fewer fresh input tokens (14.7%),
+1,351,157 fewer cached input tokens (39.7%) and 1,595 fewer output tokens
+(11.0%). Fresh input excludes cache hits. Totals count each request’s fresh
+input, cached input and output once. Cached input accounts for most of
+the difference, so the token percentage does not predict the bill.
+
+Most of the saving came from giving the agent a map of the current documents.
+With the same index, Retrieval used 211,886 fewer tokens than grep. On four
+new questions run once each, that result reversed. Retrieval used 566,719
+tokens and answered 4/4 correctly. Indexed grep used 515,114 and answered
+3/4 correctly. This small sample cannot establish an accuracy advantage.
+
+The current launcher supplies all discovered Markdown paths and leaves
+heading lookup to the agent. It cannot tell which documents are current.
+The 37.4% result measures the prototype with a curated index. Savings with
+the default launcher against grep remain unmeasured.
+
+### How should the agent receive the path index?
+
 Six synthetic review questions used 19 governing documents and 192 retired
 extracts. GPT-6.1 Sol at medium effort ran each question twice per route.
 A blind Claude Opus grader accepted all 60 answers. The questions could
 measure extra work but could not distinguish answer quality. Totals below
 include repeated input across requests. Cached tokens appear only once.
 
-| Index delivery | Fresh input | Cached input | Output | Tool calls |
-| --- | ---: | ---: | ---: | ---: |
-| Task | 159,287 | 1,135,545 | 9,719 | 113 |
-| Developer instructions | 212,374 | 1,307,808 | 10,362 | 105 |
-| Developer instructions with fallback | 277,905 | 1,101,427 | 9,503 | 103 |
-| Fallback alone | 258,368 | 1,312,100 | 9,685 | 121 |
-| Task with fallback | 230,152 | 1,178,535 | 9,407 | 106 |
+| Index delivery | Fresh input | Cached input | Output | Total tokens | Tool calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Task | 159,287 | 1,135,545 | 9,719 | 1,304,551 | 113 |
+| Developer instructions | 212,374 | 1,307,808 | 10,362 | 1,530,544 | 105 |
+| Developer instructions with fallback | 277,905 | 1,101,427 | 9,503 | 1,388,835 | 103 |
+| Fallback alone | 258,368 | 1,312,100 | 9,685 | 1,580,153 | 121 |
+| Task with fallback | 230,152 | 1,178,535 | 9,407 | 1,418,094 | 106 |
 
 All 12 unwrapped sessions fetched the index first. None of the other 48
 fetched it again. The fallback added 35 tokens on the first request.
