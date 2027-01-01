@@ -17,6 +17,13 @@ repos:
         pass_filenames: false
         always_run: true
         verbose: true
+      - id: test-doubles
+        name: Check test doubles
+        entry: uv run --locked --offline python config/python/check_test_doubles.py
+        language: system
+        pass_filenames: false
+        always_run: true
+        verbose: true
       - id: ruff-format
         name: ruff format --check
         entry: uv run --locked --offline ruff format --check .
