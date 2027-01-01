@@ -11,6 +11,10 @@
     "tools/ticket-search": {
       "release-type": "python",
       "package-name": "ticket-search"
+    },
+    "tools/credentials": {
+      "release-type": "python",
+      "package-name": "credentials"
     }
   }
 }
