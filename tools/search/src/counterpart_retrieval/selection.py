@@ -50,7 +50,8 @@ def _position(token: str, size: int, aliases: dict[str, int]) -> int:
     return number - 1
 
 
-def _select[T](rows: list[T], selection: str, aliases: dict[str, int]) -> list[T]:
+def select_rows[T](rows: list[T], selection: str, aliases: dict[str, int]) -> list[T]:
+    """Select positions and aliases in first-requested order."""
     selected: dict[int, None] = {}
     for term in selection.split(","):
         start, separator, end = term.partition("-")
@@ -67,10 +68,10 @@ def select_passages(index: Path, selection: str | None) -> list[str]:
     positions = _index_positions(index)
     if selection is None:
         return list(positions)
-    return _select(list(positions), selection, positions)
+    return select_rows(list(positions), selection, positions)
 
 
-def _hit_key(hit: object, position: int, *, numbered: bool) -> tuple[str, str]:
+def _hit_fields(hit: object, position: int, *, numbered: bool) -> dict[str, object]:
     if not isinstance(hit, dict):
         raise ValueError("expected a search hit object")
     fields = cast(dict[str, object], hit)
@@ -82,25 +83,40 @@ def _hit_key(hit: object, position: int, *, numbered: bool) -> tuple[str, str]:
     collection, identifier = fields.get("collection"), fields.get("id")
     if not isinstance(collection, str) or not isinstance(identifier, str):
         raise ValueError("each hit needs a string collection and ID")
-    return collection, identifier
+    return fields
 
 
-def select_hits(results: Path, selection: str | None) -> list[tuple[str, str]]:
-    """Use the hit order of one search response without rerunning the query."""
+def read_response(results: Path) -> dict[str, object]:
+    """Load and validate one ordered search response."""
     text = (
         sys.stdin.read()
         if results == Path("-")
         else results.read_text(encoding="utf-8")
     )
     try:
-        hits = loads_object(text).get("hits")
+        return loads_object(text)
     except RecursionError as error:
         raise ValueError("search response is too deeply nested") from error
+
+
+def hit_rows(response: dict[str, object]) -> list[dict[str, object]]:
+    """Check keys and positions before selecting any row."""
+    hits = response.get("hits")
     if not isinstance(hits, list):
         raise ValueError("expected a search response with a hits array")
     rows = cast(list[object], hits)
     numbered = bool(rows) and isinstance(rows[0], dict) and "position" in rows[0]
-    keys = [_hit_key(hit, i, numbered=numbered) for i, hit in enumerate(rows, start=1)]
+    return [
+        _hit_fields(hit, i, numbered=numbered) for i, hit in enumerate(rows, start=1)
+    ]
+
+
+def select_hits(results: Path, selection: str | None) -> list[tuple[str, str]]:
+    """Use the hit order of one search response without rerunning the query."""
+    keys = [
+        (str(hit["collection"]), str(hit["id"]))
+        for hit in hit_rows(read_response(results))
+    ]
     if selection is None:
         return keys
-    return _select(keys, selection, {})
+    return select_rows(keys, selection, {})

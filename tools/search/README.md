@@ -3,7 +3,7 @@
 
 # counterpart-retrieval
 
-Store passages in one SQLite file, index them with FTS5 and search them.
+Explore repository documentation by path or search a custom feed of passages.
 
 ## Install
 
@@ -22,6 +22,78 @@ counterpart-retrieval --version
 ## Update
 
 Change the tag in the install command and run it again.
+
+## Repository documentation
+
+From anywhere inside a Git worktree, start with the document paths. Use paths
+relative to the repository root even when running from a subdirectory.
+
+```sh
+counterpart-retrieval index
+counterpart-retrieval index --package counterpart-retrieval
+counterpart-retrieval index --document tools/search/README.md
+counterpart-retrieval get tools/search/README.md
+counterpart-retrieval get tools/search/README.md --select 1,3-4
+counterpart-retrieval search "retrieval" | counterpart-retrieval get --results - --select 1
+```
+
+`index` lists tracked and non-ignored untracked Markdown (.md), including
+empty documents. It skips symlinks and nested repositories. Missing tracked
+inputs can block discovery. Use `--headings` for numbered passages across
+documents or `--document PATH` for headings in one file. Supply `--shards FILE`
+for context shards matched by text digest. Save a heading index or search
+response and pass it to `get --results FILE --select 1,3-4` with the same source
+configuration to use its order. Changed selections can require a fresh index.
+
+Plain `get PATH` returns the original bytes. Use `--expect-sha` to pin their
+SHA-256 digest. Passage selectors return complete JSON records, one per line.
+Use `--title` for exact heading paths or `--lines` for source line ranges.
+
+Use `--repo` with a checkout path, the current directory's repository name
+(checkout or origin name), or a configured source name. Combine with
+`--package` to narrow the scope. Local package ownership follows the nearest
+Python project declaration. Dots, dashes and underscores normalize alike.
+Ambiguous packages require a repository choice.
+
+### Reading a dependency offline
+
+A consumer can approve selected documents from a local clone. For example,
+in a consumer-owned sources.toml, replace the example release and commit
+with the reviewed pair. The clone path is relative to this configuration.
+
+```toml
+[sources.shared]
+root = "../counterpart-agent-tools"
+tag = "v1.0.0"
+commit = "0123456789abcdef0123456789abcdef01234567"
+documents = ["tools/search/README.md"]
+packages = { "counterpart-retrieval" = "tools/search" }
+```
+
+```sh
+counterpart-retrieval index --sources sources.toml --headings
+counterpart-retrieval get tools/search/README.md --sources sources.toml --repo shared
+```
+
+With `--sources`, inventory and search include the approved releases alongside
+the worktree. Bare paths stay local unless scoped by repository or package.
+Retrieval verifies the tag against the full commit and reads those Git objects
+offline. Update both pins after review. Installing a package never activates
+its documentation automatically.
+
+## Shared retrieval and storage
+
+The Markdown adapter discovers files and turns headings into passages. A
+custom adapter such as a ticket importer can instead supply passage IDs,
+text, locations and changes through a feed. Both use the same passage model,
+SQLite full-text search (FTS5), ranking and lookup. FTS5 matches words.
+Semantic ranking requires a separate ranker. A renderer can consume the
+passages to build context for an agent.
+
+Repository queries build disposable indexes in memory on demand. Each new
+invocation sees current files. There is no persistent documentation cache.
+A feed owner can keep an index across runs with `--db PATH` and decide which
+records to refresh or remove.
 
 ## Feeds
 
@@ -59,9 +131,9 @@ An invalid feed leaves the passages unchanged.
 
 ## Database
 
-One SQLite file, named by the required option `--db PATH` before the command name. The core creates it when it does not exist. It holds the passages and an FTS5 index over `title` and `text`.
+For persistent feeds, select one SQLite file with `--db PATH` before the command name. The core creates it when it does not exist. It holds the passages and an FTS5 index over `title` and `text`.
 
-## Command line
+## Feed and rendering commands
 
 ```text
 counterpart-retrieval --version
@@ -90,13 +162,13 @@ log file.
 - `render` writes `INDEX.md` and needs no `--db`.
 - `markdown-headings` prints one snapshot feed and needs no `--db`.
 
-Every command except `--version`, `markdown-headings` and `render` first checks
+The explicit database mode first checks
 that the `sqlite3` module supports FTS5, by creating a temporary FTS5 table in an
 in-memory database. When that fails, the command writes exactly
 `counterpart-retrieval: SQLite lacks FTS5` to standard error, writes nothing to
 standard output, does not open `--db`, and exits 1.
 
-## Search
+## Search explicit feeds
 
 The built-in ranker `keyword` gives each candidate the score `-bm25()`, so a larger score is better. When `--ranker` is absent, the requested rankers are `keyword` alone. `keyword` always runs; it orders the hits by its score, larger first, then by collection and id, and the core keeps the first `--limit` hits.
 
@@ -115,7 +187,7 @@ The output is one JSON object on standard output:
 Each hit includes its one-based `position` in this response and the full stored
 `title`. Positions can change when the query, filters or limit change.
 
-## Get
+## Get from explicit feeds
 
 ### Exact titles and source lines
 
@@ -228,11 +300,13 @@ The renderer validates the input and writes a temporary file in the output direc
 
 `search` and `get` append events to a JSON Lines log. Each event is one JSON object on one line with exactly these keys:
 
-- `event`: `search_hit` or `get`.
+- `event`: `search_hit`, `get` or `document`.
 - `collection` and `id`: the passage.
 - `sha256`: the stored record `sha256`.
 - `time`: the UTC time, as `YYYY-MM-DDTHH:MM:SSZ`.
 - `run_id`: the value of `COUNTERPART_RUN_ID` when it is set and not empty, otherwise `unknown`.
+
+A whole-document read logs one `document` event with a source-specific collection, the SHA-256 of the root-relative path as its ID and the SHA-256 of the original bytes as its digest. Inventory alone logs nothing. Use a dedicated log file. Repository commands reject Markdown log targets and files with multiple hard links.
 
 An event never holds the title, the locator, the text, the snippet or the query. The command flushes its output before logging events. If output fails partway through a batch, only the records already flushed receive events. `search` appends one `search_hit` event for each hit it prints, in hit order, for status COMPLETE and INCOMPLETE. `get` appends one `get` event per distinct passage printed, in output order. A `get` refusal, a search with no hits and every other command append nothing.
 

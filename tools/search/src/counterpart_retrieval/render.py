@@ -11,7 +11,7 @@ from typing import cast
 
 from counterpart_retrieval.markdown import snapshot
 
-__all__ = ["render_index"]
+__all__ = ["render_index", "read_shards"]
 
 _SHARD_KEYS = frozenset({"sha256", "shard"})
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -19,7 +19,8 @@ _LINE_BREAK = re.compile(r"[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")
 _NO_SHARD = "(no context shard)"
 
 
-def _read_shards(path: str | Path) -> dict[str, str]:
+def read_shards(path: str | Path) -> dict[str, str]:
+    """Read one-line context shards by passage text digest."""
     try:
         lines = Path(path).read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
@@ -89,7 +90,7 @@ def render_index(
         Path(shards_path).resolve(),
     ):
         raise ValueError(f"refusing to overwrite render input {target}")
-    shards = _read_shards(shards_path)
+    shards = read_shards(shards_path)
     lines: list[str] = []
     seen: set[str] = set()
     for document in documents.read_text(encoding="utf-8").splitlines():

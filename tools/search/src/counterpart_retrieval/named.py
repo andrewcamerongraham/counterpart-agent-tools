@@ -33,7 +33,8 @@ class NamedSelection:
             or self.document is not None
         )
 
-    def _validate(self, results: Path | None) -> None:
+    def validate(self, results: Path | None) -> None:
+        """Reject incomplete ranges and incompatible source selectors."""
         if len(self.starts) != len(self.ends):
             raise ValueError("pair every --from-title with a --to-title")
         if self.lines is not None:
@@ -53,7 +54,7 @@ class NamedSelection:
         self, collections: list[str], index: Path | None, results: Path | None
     ) -> list[Key] | None:
         """Validate the selector before opening a file or reading stdin."""
-        self._validate(results)
+        self.validate(results)
         if results is not None:
             if collections or index is not None:
                 raise ValueError("--results supplies its own collections and order")

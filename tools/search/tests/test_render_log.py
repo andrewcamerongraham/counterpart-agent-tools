@@ -483,8 +483,10 @@ def test_get_selects_hits_from_search_output(tmp_path: Path, *, pipe: bool) -> N
     ]
 
 
-def test_missing_database_is_reported_before_reading_results() -> None:
-    result = _run("get", "--results", "-", "--select", "1", stdin="invalid")
+def test_explicit_collection_requires_database_before_reading_results() -> None:
+    result = _run(
+        "get", "--collection", "c", "--results", "-", "--select", "1", stdin="invalid"
+    )
     assert result.returncode == 2
     assert "--db" in result.stderr
 
