@@ -27,7 +27,7 @@ from counterpart_retrieval.database import (
 from counterpart_retrieval.feeds import FeedError, parse_feed
 from counterpart_retrieval.fts5 import ensure_fts5
 from counterpart_retrieval.markdown import snapshot
-from counterpart_retrieval.records import record_json
+from counterpart_retrieval.records import PassageRecord, record_json
 from counterpart_retrieval.render import render_index
 from counterpart_retrieval.search import run_search
 from counterpart_retrieval.served_log import (
@@ -38,6 +38,10 @@ from counterpart_retrieval.served_log import (
 )
 
 __all__ = ["main"]
+
+_JSON_LINE_BREAKS = str.maketrans(
+    {"\x85": r"\u0085", "\u2028": r"\u2028", "\u2029": r"\u2029"}
+)
 
 
 def _line(message: str, *, stream: TextIO | None = None) -> None:
@@ -66,7 +70,6 @@ def _run_ingest(db: str, feed_path: str) -> int:
 def _write_events(path: Path | None, events: Sequence[dict[str, str]]) -> None:
     if not events:
         return
-    sys.stdout.flush()
     try:
         append_events(path or default_log_path(os.environ), events)
     except (OSError, RuntimeError, UnicodeError) as error:
@@ -94,37 +97,76 @@ def _run_search(
             ensure_ascii=False,
         )
     )
+    sys.stdout.flush()
     _write_events(served_log, search_events(outcome, os.environ))
     return outcome.exit_code
 
 
+@attrs.frozen
+class _PassageRequest:
+    collection: str
+    identifier: str
+    expected_sha: str | None
+
+
+def _passage_requests(
+    collections: list[str], identifiers: list[str], expected: list[str]
+) -> list[_PassageRequest]:
+    if len(collections) == 1:
+        collections = collections * len(identifiers)
+    if len(collections) != len(identifiers):
+        raise typer.BadParameter("give one --collection or one per --id")
+    if expected and len(expected) != len(identifiers):
+        raise typer.BadParameter("give one --expect-sha per --id or omit all digests")
+    digests: Sequence[str | None] = expected or [None] * len(identifiers)
+    return [
+        _PassageRequest(collection, identifier, digest)
+        for collection, identifier, digest in zip(
+            collections, identifiers, digests, strict=True
+        )
+    ]
+
+
 def _run_get(
-    db: str,
-    collection: str,
-    identifier: str,
-    expect_sha: str | None,
-    served_log: Path | None,
+    db: str, requests: Sequence[_PassageRequest], served_log: Path | None
 ) -> int:
+    records: dict[tuple[str, str], PassageRecord] = {}
     with closing(open_database(db)) as connection:
-        record = fetch_passage(connection, collection, identifier)
-    if record is None:
-        _line(
-            f"counterpart-retrieval: no passage {collection} {identifier}",
-            stream=sys.stderr,
-        )
-        return 2
-    if expect_sha is not None and record.sha256 != expect_sha:
-        _line(
-            "counterpart-retrieval: passage "
-            f"{collection} {identifier} changed (sha256 {record.sha256})",
-            stream=sys.stderr,
-        )
-        return 2
-    _line(json.dumps(record_json(record), ensure_ascii=False))
-    _write_events(
-        served_log,
-        [make_event("get", collection, identifier, record.sha256, os.environ)],
-    )
+        connection.execute("BEGIN")
+        for request in requests:
+            key = (request.collection, request.identifier)
+            label = f"{request.collection} {request.identifier}"
+            record = records.get(key) or fetch_passage(connection, *key)
+            if record is None:
+                _line(
+                    f"counterpart-retrieval: no passage {label}",
+                    stream=sys.stderr,
+                )
+                return 2
+            if (
+                request.expected_sha is not None
+                and record.sha256 != request.expected_sha
+            ):
+                _line(
+                    "counterpart-retrieval: passage "
+                    f"{label} changed (sha256 {record.sha256})",
+                    stream=sys.stderr,
+                )
+                return 2
+            records[key] = record
+    events: list[dict[str, str]] = []
+    try:
+        for record in records.values():
+            line = json.dumps(record_json(record), ensure_ascii=False)
+            _line(line.translate(_JSON_LINE_BREAKS))
+            sys.stdout.flush()
+            events.append(
+                make_event(
+                    "get", record.collection, record.id, record.sha256, os.environ
+                )
+            )
+    finally:
+        _write_events(served_log, events)
     return 0
 
 
@@ -241,17 +283,20 @@ class _Commands:
 
     def get(
         self,
-        collection: Annotated[str, typer.Option()],
-        identifier: Annotated[str, typer.Option("--id")],
-        expect_sha: str | None = None,
+        collection: Annotated[
+            list[str],
+            typer.Option(help="One collection for all IDs or one per ID, in order."),
+        ],
+        identifier: Annotated[
+            list[str], typer.Option("--id", help="Repeat for multiple full passages.")
+        ],
+        expect_sha: Annotated[
+            list[str] | None,
+            typer.Option(help="Supply one digest per ID or omit all digests."),
+        ] = None,
     ) -> None:
-        self.status = _run_get(
-            self._database(),
-            collection,
-            identifier,
-            expect_sha,
-            self.served_log,
-        )
+        requests = _passage_requests(collection, identifier, expect_sha or [])
+        self.status = _run_get(self._database(), requests, self.served_log)
 
     def markdown_headings(
         self,
@@ -333,7 +378,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Search stored passages.",
         context_settings={"ignore_unknown_options": True},
     )(commands.search)
-    app.command(help="Print one stored passage.")(commands.get)
+    app.command(
+        help="Print complete passages in request order, one JSON object per line."
+    )(commands.get)
     app.command(help="Verify the database.")(commands.check)
     app.command(help="Print a Markdown snapshot feed.")(commands.markdown_headings)
     app.command(help="Render an INDEX.md from Markdown documents.")(commands.render)

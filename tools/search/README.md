@@ -67,7 +67,7 @@ One SQLite file, named by the required option `--db PATH` before the command nam
 counterpart-retrieval --version
 counterpart-retrieval --db PATH ingest FEED
 counterpart-retrieval --db PATH search QUERY... [--collection C]... [--ranker NAME]... [--limit N]
-counterpart-retrieval --db PATH get --collection C --id ID [--expect-sha SHA]
+counterpart-retrieval --db PATH get --collection C [--collection C]... --id ID [--id ID]... [--expect-sha SHA]...
 counterpart-retrieval --db PATH check [--root DIR --documents FILE --shards FILE --index DIR]
 counterpart-retrieval render --root DIR --documents FILE --shards FILE --out DIR
 counterpart-retrieval markdown-headings --collection C --root DIR DOCUMENT
@@ -80,7 +80,7 @@ log file.
 - `--version` prints exactly `counterpart-retrieval <version>` and exits 0.
 - `ingest` applies one feed. `-` reads standard input. On success it prints `{"upserted": <n>, "deleted": <m>}` and exits 0.
 - `search` joins the query words with single spaces. Each whitespace-separated word becomes an FTS5 string literal, a `"` in it is doubled, and the literals are joined with `OR`. `--limit` defaults to 10.
-- `get` prints the stored passage record as one JSON object and exits 0.
+- `get` prints one complete JSON record per distinct requested passage and exits 0.
 - `check` verifies the database. With the four freshness options it also checks `INDEX.md`.
 - `render` writes `INDEX.md` and needs no `--db`.
 - `markdown-headings` prints one snapshot feed and needs no `--db`.
@@ -109,6 +109,29 @@ The output is one JSON object on standard output:
 
 ## Get
 
+Select several passages in one call by repeating `--id`. Each line of output
+is a complete JSON passage record, including its full text. A single ID still
+returns one record. IDs are opaque, so spaces and commas inside an ID are preserved.
+
+```sh
+counterpart-retrieval --db guide.db get --collection manual --id setup --id troubleshooting
+```
+
+For passages from different collections, supply one collection per ID.
+The first collection goes with the first ID, the second with the second ID,
+and so on. The same ID in two collections identifies two different passages.
+
+```sh
+counterpart-retrieval --db guide.db get --collection manual --id setup --collection policies --id setup
+```
+
+All reads share one database snapshot. The command prints each distinct
+collection and ID pair once, in first-requested order. To pin versions, pass
+one `--expect-sha` per requested ID in the same order, including any repeats.
+The command validates the entire request before printing or logging anything.
+A missing passage, changed digest or mismatched option count rejects the
+whole request with exit status 2. The tool applies no output size limit.
+
 With `--expect-sha`, when the stored `sha256` differs from SHA, the command writes exactly `counterpart-retrieval: passage <collection> <id> changed (sha256 <stored sha256>)` to standard error, writes nothing to standard output and exits 2. When no passage has that collection and id, it writes exactly `counterpart-retrieval: no passage <collection> <id>` and exits 2.
 
 ## Check
@@ -129,7 +152,7 @@ The renderer validates the input and writes a temporary file in the output direc
 - `time`: the UTC time, as `YYYY-MM-DDTHH:MM:SSZ`.
 - `run_id`: the value of `COUNTERPART_RUN_ID` when it is set and not empty, otherwise `unknown`.
 
-An event never holds the title, the locator, the text, the snippet or the query. The command flushes its output before logging events. A failed output write produces no event. `search` appends one `search_hit` event for each hit it prints, in hit order, for status COMPLETE and INCOMPLETE. `get` appends one `get` event when it prints a passage. A `get` refusal, a search with no hits and every other command append nothing.
+An event never holds the title, the locator, the text, the snippet or the query. The command flushes its output before logging events. If output fails partway through a batch, only the records already flushed receive events. `search` appends one `search_hit` event for each hit it prints, in hit order, for status COMPLETE and INCOMPLETE. `get` appends one `get` event per distinct passage printed, in output order. A `get` refusal, a search with no hits and every other command append nothing.
 
 The log is `counterpart-search/served.jsonl` in the platform state directory: `$XDG_STATE_HOME`, or `~/.local/state` when `XDG_STATE_HOME` is unset or empty, on Linux and other POSIX systems; `~/Library/Application Support` on macOS; `%LOCALAPPDATA%`, or `~/AppData/Local` when it is unset, on Windows. The global option `--served-log PATH`, before the command name, selects another file. The tool creates missing parent directories when needed. On POSIX, a new directory gets mode 0700 and a new log file gets mode 0600. When the tool cannot write the log, it writes `counterpart-retrieval: served log not written: <reason>` to standard error. The command's standard output and exit status do not change. This log records what the tool served, not what an agent read.
 
