@@ -38,7 +38,7 @@ This applies to:
 | delegate | starting a vendor coding-agent CLI, which talks to its vendor |
 | notify | sending a message to a push service |
 | gemini-search | a grounded search request to the Gemini API |
-| counterpart-search rankers | an embedding-model download, or a call to a hosted classifier |
+| counterpart-retrieval rankers | an embedding-model download, or a call to a hosted classifier |
 
 We do not rely on sandbox credential masking for secret isolation while either issue above is open.
 
