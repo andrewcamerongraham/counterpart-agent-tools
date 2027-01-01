@@ -42,6 +42,7 @@ class Candidate:
     locator: dict[str, object]
     keyword_score: float
     snippet: str
+    sha256: str = ""
 
     @property
     def key(self) -> tuple[str, str]:

@@ -206,6 +206,7 @@ def _candidate_from_row(row: sqlite3.Row) -> Candidate:
         text=cast(str, row["text"]),
         locator=loads_object(cast(str, row["locator"])),
         keyword_score=cast(float, row["score"]),
+        sha256=cast(str, row["sha256"]),
         snippet=cast(str, row["snippet"]),
     )
 
@@ -217,7 +218,7 @@ def fetch_candidates(
 ) -> list[Candidate]:
     """Return matching passages ordered by keyword score, collection and id."""
     sql = (
-        "SELECT p.collection, p.id, p.title, p.text, p.locator, "
+        "SELECT p.collection, p.id, p.title, p.text, p.locator, p.sha256, "
         "-bm25(passages_fts) AS score, "
         "snippet(passages_fts, 1, '[', ']', '...', 16) AS snippet "
         "FROM passages_fts JOIN passages AS p ON p.rowid = passages_fts.rowid "
