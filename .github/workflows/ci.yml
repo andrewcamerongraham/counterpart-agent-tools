@@ -19,14 +19,44 @@ permissions:
   contents: read
 
 jobs:
-  ci:
-    name: ci (${{ matrix.python-version }})
+  checks314:
+    name: ${{ matrix.check }} (3.14)
     runs-on: ubuntu-latest
-    strategy:
+    env:
+      PYTHON_VERSION: "3.14"
+    strategy: &checks
       fail-fast: false
       matrix:
-        python-version: ["3.14", "3.15"]
-    steps:
+        include:
+          - check: Ruff lint
+            command: sh .github/scripts/offline-check.sh ruff check .
+          - check: Test text
+            command: sh .github/scripts/offline-check.sh python config/python/check_test_text.py
+          - check: Test doubles
+            command: sh .github/scripts/offline-check.sh python config/python/check_test_doubles.py
+          - check: Ruff format
+            command: sh .github/scripts/offline-check.sh ruff format --check .
+          - check: ty
+            command: sh .github/scripts/offline-check.sh ty check --config-file config/python/ty.toml .
+          - check: Mypy
+            command: sh .github/scripts/offline-check.sh mypy .
+          - check: Mypy release script
+            command: sh .github/scripts/offline-check.sh mypy .github/scripts/release_check.py
+          - check: Pytest
+            command: sh .github/scripts/offline-check.sh pytest
+          - check: Directional release
+            command: sh .github/scripts/offline-check.sh python .github/scripts/release_check.py --base "$BASE_SHA" --head "$HEAD_SHA"
+    steps: &steps
+      - name: Record the comparison pair
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.head }}
+        run: |
+          echo "base=$BASE_SHA"
+          echo "head=$HEAD_SHA"
+          echo "event=$GITHUB_EVENT_NAME"
+          echo "action=${{ github.event.action }}"
+          echo "run=$GITHUB_RUN_ID"
       - name: Check out the exact pull request revisions
         uses: actions/checkout@v4
         with:
@@ -38,40 +68,40 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           version: "0.12.13"
-          python-version: ${{ matrix.python-version }}
+          python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: true
       - name: Install locked dependencies
         run: uv sync --locked
       - name: Verify isolated loopback access
         run: sh .github/scripts/offline-check.sh pytest -q .github/tests/test_offline_namespace.py
-      - name: Ruff lint
-        run: sh .github/scripts/offline-check.sh ruff check .
-      - name: Check readability of test text
-        run: sh .github/scripts/offline-check.sh python config/python/check_test_text.py
-      - name: Check test doubles
-        run: sh .github/scripts/offline-check.sh python config/python/check_test_doubles.py
-      - name: Ruff format
-        run: sh .github/scripts/offline-check.sh ruff format --check .
-      - name: ty
-        run: sh .github/scripts/offline-check.sh ty check --config-file config/python/ty.toml .
-      - name: Mypy
-        run: sh .github/scripts/offline-check.sh mypy .
-      - name: Mypy release script
-        run: sh .github/scripts/offline-check.sh mypy .github/scripts/release_check.py
-      - name: Pytest
-        run: sh .github/scripts/offline-check.sh pytest
-      - name: Record the comparison pair
+      - name: ${{ matrix.check }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.head }}
-        run: |
-          echo "base=$BASE_SHA"
-          echo "head=$HEAD_SHA"
-          echo "event=$GITHUB_EVENT_NAME"
-          echo "action=${{ github.event.action }}"
-          echo "run=$GITHUB_RUN_ID"
-      - name: Directional release check
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.head }}
-        run: sh .github/scripts/offline-check.sh python .github/scripts/release_check.py --base "$BASE_SHA" --head "$HEAD_SHA"
+        run: ${{ matrix.command }}
+
+  checks315:
+    name: ${{ matrix.check }} (3.15)
+    runs-on: ubuntu-latest
+    env:
+      PYTHON_VERSION: "3.15"
+    strategy: *checks
+    steps: *steps
+
+  gate314:
+    name: ${{ github.event_name == 'workflow_dispatch' && 'manual ci' || 'ci' }} (3.14)
+    needs: checks314
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every Python 3.14 check
+        run: test "${{ needs.checks314.result }}" = success
+
+  gate315:
+    name: ${{ github.event_name == 'workflow_dispatch' && 'manual ci' || 'ci' }} (3.15)
+    needs: checks315
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every Python 3.15 check
+        run: test "${{ needs.checks315.result }}" = success

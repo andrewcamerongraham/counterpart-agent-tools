@@ -152,6 +152,17 @@ gh api --method POST repos/OWNER/REPO/statuses/HEAD_SHA \
 
 Use `state=failure` for failure and `state=pending` before retargeting. A no-adapter or non-release success states that reason in its description and report. Requery the live pair before posting success. Synthetic reports used in gate-wiring exercises must say they are fixtures, not live adapter proof.
 
+## Reading CI results
+
+Open the pull request’s Checks tab to see each tool’s result for each Python version.
+Select a failed check for the diagnostics and the exact revisions it checked.
+Each check runs its own locked setup and isolation test. A failure leaves the other
+checks running. Add new independent checks to the shared matrix so both versions run them.
+
+Each required version check passes only when its entire matrix succeeds.
+Manual runs label the summaries `manual ci` so a run against supplied revisions
+cannot satisfy the pull request’s required summaries. Review `release-smoke` separately.
+
 ## Branch protection
 
 Required-check activation and merging are maintainer actions. They are not repository changes that a pull request can deliver.
