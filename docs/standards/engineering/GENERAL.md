@@ -716,6 +716,8 @@ def test_version_10_does_not_sort_before_version_9() -> None:
 
 - Name each test so a reader can tell what behaviour it checks and what outcome to expect. For a special case, name the wrong result it prevents.
 - Give fixtures and parameters names that explain their roles. If the test needs prose to explain its purpose, rename it or split it first.
+- Prefer a separate fixture file when a test depends on exact source layout, escape sequences or diagnostic positions. Keep short examples inline when their layout is incidental. For a linter test, copy the fixture unchanged to the filename the tool should inspect and assert the reported lines. See [Pylint’s functional tests](https://pylint.readthedocs.io/en/stable/development_guide/contributor_guide/tests/writing_test.html).
+- Check what each tool would change before excluding fixtures. Limit an exception to the tool and files that need it. Reserve a directory-wide exception for a directory dedicated to inputs that all need the same treatment. Keep test drivers and helpers under the usual checks.
 - Use an input on which the obvious approach gives the wrong answer.
 - Test empty input, both settings of each option and surprising results.
 - For conversions, convert the result back and check that you get the original.
@@ -798,18 +800,28 @@ Repeating the same export wastes time. Combining unrelated cases can hide a seco
 
 ### 82. Replace only costly, unsafe or uncontrollable outside dependencies in tests
 
-A stand-in cannot prove how the real dependency behaves. Exercise the real decision and check its effect.
+A **test double** stands in for a dependency. Identify it by the job it does in the test. [Martin Fowler’s summary of Gerard Meszaros’s terminology](https://martinfowler.com/bliki/TestDouble.html) distinguishes five roles.
+
+| Kind | How a test uses it |
+| --- | --- |
+| `dummy` | Supplies a required argument that the exercised path never uses. |
+| `stub` | Supplies predetermined answers or failures. |
+| `spy` | Records calls or values for the test to inspect afterwards. |
+| `mock` | Checks interactions against expectations set before the exercise. |
+| `fake` | Provides a working implementation with a shortcut unsuitable for production, such as an in-memory service. |
+
+A double cannot prove how the real dependency behaves. Exercise the real decision and check its effect. For example, record a payment request at the provider boundary. Replacing the refund decision itself would prevent the test from finding a wrong decision.
 
 ```python
-# Bad: replaces the decision under test
-monkeypatch.setattr(refunds, "needs_approval", lambda cents: True)
+class PaymentRecorder:
+    """Record requests at the payment boundary.
 
-
-# Good: the real decision runs, and only the paid service is fake
-class FakePaymentGateway:
-    """Stand in for the payment provider, which charges for every call.
-
-    Cannot prove that the provider accepts a request or how it times out.
+    Test double:
+        Kind: spy
+        Replaces: payment provider
+        Reason: submitting real refunds moves money
+        Real behaviour: the refund policy chooses the amount to send
+        Limitation: cannot prove that the provider accepts the refund
     """
 
     def __init__(self) -> None:
@@ -819,10 +831,10 @@ class FakePaymentGateway:
         self.refunded_cents += cents
 ```
 
-- Define a stand-in once at a typed boundary. Choose a name that makes it clear this is a fake. Share it without repeating the explanation in each test.
-- In its docstring, say why tests cannot use the real dependency and what it cannot prove. For scripts or generated files, document the shared helper that creates them. In other languages use a documentation comment.
-- Have a reviewer approve the first stand-in for each dependency. Do not use registration decorators or maintain a separate registry. Generate any list from code.
-- Write a test that fails if the stand-in skips the real decision. Compare it with the real dependency in a live run when safe and affordable.
+- Define each double once at a typed boundary. Use a clear name. Document a fixture, script, generated module or executable at the shared helper that supplies it. Extract inline substitutes into named helpers. A patch is a way to install a substitute. Its mechanism does not determine its kind.
+- End the definition’s docstring with the exact heading `Test double:` and the five fields shown above. Use a documentation comment in other languages. Give each field once, on one line, with a nonempty value. Use the lowercase kind that best describes the primary role. Describe any secondary role under `Real behaviour`.
+- Generate the inventory from source. Do not add registration decorators or a separate registry. A reviewer must approve the first double for each dependency, inspect substitution sites and compare the inventory with the changed tests. Check the reason, the decision exercised and the limits of the evidence. A passing checker cannot establish completeness.
+- Write a test that fails if the double skips the real decision. Compare it with the real dependency in a live run when safe and affordable.
 
 [Test Doubles](https://abseil.io/resources/swe-book/html/ch13.html) · [Unit Testing](https://abseil.io/resources/swe-book/html/ch12.html)
 

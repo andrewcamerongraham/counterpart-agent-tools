@@ -18,6 +18,8 @@ Run these commands from the repository root. The suite is offline and needs no s
 ```sh
 uv sync --locked
 uv run ruff check .
+uv run python config/python/check_test_text.py
+uv run python config/python/check_test_doubles.py
 uv run ruff format --check .
 uv run ty check --config-file config/python/ty.toml .
 uv run mypy .
@@ -27,7 +29,7 @@ uv run pytest
 
 `uv sync --locked` is setup. The quality commands and the test suite run offline.
 
-Install the local hooks in a disposable checkout after the locked setup:
+Install the local hooks after locked setup, before the first commit. Use ordinary commits so the hooks run. A linked worktree can share its hooks directory with other worktrees. Confirm the installation belongs to the intended repository.
 
 ```sh
 uv run pre-commit install
@@ -154,10 +156,10 @@ Use `state=failure` for failure and `state=pending` before retargeting. A no-ada
 
 Required-check activation and merging are maintainer actions. They are not repository changes that a pull request can deliver.
 
-After merge, the maintainer configures branch protection to require both matrix legs of `ci` and `release-smoke`. Record the check names shown by GitHub, including matrix suffixes:
+Require both matrix legs of `ci` and `release-smoke` on the current head before merging to `main`. Apply the requirements to administrators and require the branch to be up to date.
 
 - `ci (3.14)`
 - `ci (3.15)`
 - `release-smoke`
 
-Until activation, this repository supplies the commands and this documented procedure. It does not claim that protection is active. Once activated, a release pull request cannot merge without the current passing smoke status.
+Verify the live branch settings before relying on them. A local hook alone cannot prevent a merge.
