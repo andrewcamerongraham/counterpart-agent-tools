@@ -13,23 +13,22 @@ from counterpart_retrieval.markdown import snapshot
 
 __all__ = ["render_index"]
 
-_SHARD_KEYS = {"sha256", "shard"}
+_SHARD_KEYS = frozenset({"sha256", "shard"})
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _LINE_BREAK = re.compile(r"[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")
 _NO_SHARD = "(no context shard)"
 
 
-def _read_shards(path: Path) -> dict[str, str]:
-    """Read the JSON Lines shard file and return its text-digest mapping."""
-    if not path.exists():
+def _read_shards(path: str | Path) -> dict[str, str]:
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
         return {}
     shards: dict[str, str] = {}
-    for number, line in enumerate(
-        path.read_text(encoding="utf-8").splitlines(), start=1
-    ):
+    for number, line in enumerate(lines, start=1):
         try:
             value: object = json.loads(line)
-        except json.JSONDecodeError as error:
+        except (ValueError, RecursionError) as error:
             raise ValueError(f"invalid shard at {path}:{number}") from error
         if not isinstance(value, dict):
             raise ValueError(f"invalid shard at {path}:{number}")
@@ -72,7 +71,7 @@ def _render_document(
     return lines
 
 
-def render_index(root: Path, documents: Path, shards_path: Path) -> bytes:
+def render_index(root: Path, documents: Path, shards_path: str | Path) -> bytes:
     """Return the complete INDEX.md bytes for the supplied inputs."""
     shards = _read_shards(shards_path)
     lines: list[str] = []

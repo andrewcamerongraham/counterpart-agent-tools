@@ -117,6 +117,8 @@ With `--expect-sha`, when the stored `sha256` differs from SHA, the command writ
 
 `check` also takes the optional options `--root DIR --documents FILE --shards FILE --index DIR`. Give all four or none; otherwise the command reports a usage error and exits 2. With them, `check` renders `INDEX.md` in memory by the Render rules and writes no file. When `DIR/INDEX.md` is missing or its bytes differ, `check` prints `stale: INDEX.md differs from a fresh render` after any database problem lines and exits 1. A render refusal is the same refusal as in `render`. `check` does not report missing or poor shards. The database checks above do not change, and `--db` stays required.
 
+The renderer validates the input and writes a temporary file in the output directory before replacing `INDEX.md` atomically. A missing shard file is allowed. An unreadable file or an invalid path causes the command to fail.
+
 ## Served log
 
 `search` and `get` append events to a JSON Lines log. Each event is one JSON object on one line with exactly these keys:
@@ -127,9 +129,9 @@ With `--expect-sha`, when the stored `sha256` differs from SHA, the command writ
 - `time`: the UTC time, as `YYYY-MM-DDTHH:MM:SSZ`.
 - `run_id`: the value of `COUNTERPART_RUN_ID` when it is set and not empty, otherwise `unknown`.
 
-An event never holds the title, the locator, the text, the snippet or the query. `search` appends one `search_hit` event for each hit it prints, in hit order, for status COMPLETE and INCOMPLETE. `get` appends one `get` event when it prints a passage. A `get` refusal, a search with no hits and every other command append nothing.
+An event never holds the title, the locator, the text, the snippet or the query. The command flushes its output before logging events. A failed output write produces no event. `search` appends one `search_hit` event for each hit it prints, in hit order, for status COMPLETE and INCOMPLETE. `get` appends one `get` event when it prints a passage. A `get` refusal, a search with no hits and every other command append nothing.
 
-The log is `counterpart-search/served.jsonl` in the platform state directory: `$XDG_STATE_HOME`, or `~/.local/state` when `XDG_STATE_HOME` is unset or empty, on Linux and other POSIX systems; `~/Library/Application Support` on macOS; `%LOCALAPPDATA%`, or `~/AppData/Local` when it is unset, on Windows. The global option `--served-log PATH`, before the command name, selects another file. The tool creates the directory when needed. On POSIX, a new directory gets mode 0700 and a new log file gets mode 0600. When the tool cannot write the log, it writes `counterpart-retrieval: served log not written: <reason>` to standard error. The command's standard output and exit status do not change. This log records what the tool served, not what an agent read.
+The log is `counterpart-search/served.jsonl` in the platform state directory: `$XDG_STATE_HOME`, or `~/.local/state` when `XDG_STATE_HOME` is unset or empty, on Linux and other POSIX systems; `~/Library/Application Support` on macOS; `%LOCALAPPDATA%`, or `~/AppData/Local` when it is unset, on Windows. The global option `--served-log PATH`, before the command name, selects another file. The tool creates missing parent directories when needed. On POSIX, a new directory gets mode 0700 and a new log file gets mode 0600. When the tool cannot write the log, it writes `counterpart-retrieval: served log not written: <reason>` to standard error. The command's standard output and exit status do not change. This log records what the tool served, not what an agent read.
 
 ## Results
 
