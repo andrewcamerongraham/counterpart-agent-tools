@@ -19,6 +19,10 @@
     "tools/standards-check": {
       "release-type": "python",
       "package-name": "python-standards"
+    },
+    "tools/comment-gate": {
+      "release-type": "python",
+      "package-name": "comment-gate"
     }
   }
 }
