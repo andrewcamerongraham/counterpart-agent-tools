@@ -24,6 +24,14 @@ from counterpart_retrieval.database import (
     ingest,
     open_database,
 )
+from counterpart_retrieval.embeddings import (
+    SetupError,
+    default_model_dir,
+    setup_model,
+)
+from counterpart_retrieval.embeddings import (
+    configure as configure_embeddings,
+)
 from counterpart_retrieval.feeds import FeedError, parse_feed
 from counterpart_retrieval.fts5 import ensure_fts5
 from counterpart_retrieval.markdown import snapshot
@@ -157,6 +165,22 @@ def _run_markdown(collection: str, root: Path, document: str) -> int:
     return 0
 
 
+def _setup(model_directory: Path) -> int:
+    try:
+        setup_model(model_directory)
+    except SetupError as error:
+        _line(f"counterpart-retrieval: {error}", stream=sys.stderr)
+        return 1
+    except OSError as error:
+        _line(
+            f"counterpart-retrieval: model download failed: {error}",
+            stream=sys.stderr,
+        )
+        return 1
+    _line(str(model_directory))
+    return 0
+
+
 def _version(*, value: bool) -> None:
     if value:
         version = importlib.metadata.version("counterpart-retrieval")
@@ -170,6 +194,7 @@ class _Commands:
     status: int | None = None
     db: str | None = None
     served_log: Path | None = None
+    model_dir: Path | None = None
 
     def options(
         self,
@@ -183,10 +208,15 @@ class _Commands:
         served_log: Annotated[
             Path | None, typer.Option(help="Append served events to this file.")
         ] = None,
+        model_dir: Annotated[
+            Path | None, typer.Option(help="Prepared embedding model directory.")
+        ] = None,
     ) -> None:
         del version
         self.db = db
         self.served_log = served_log
+        if model_dir is not None:
+            self.model_dir = model_dir.expanduser()
 
     def _database(self) -> str:
         if not ensure_fts5():
@@ -217,6 +247,9 @@ class _Commands:
             if _looks_like_option(word):
                 raise typer.BadParameter(f"unknown option {word}")
         db = self._database()
+        configure_embeddings(
+            (self.model_dir or default_model_dir(os.environ)).resolve()
+        )
         self.status = _run_search(
             db,
             query,
@@ -274,6 +307,11 @@ class _Commands:
             )
         self.status = _run_check(db, (root, documents, shards, index))
 
+    def setup_model(self) -> None:
+        self.status = _setup(
+            (self.model_dir or default_model_dir(os.environ)).resolve()
+        )
+
 
 def _looks_like_option(word: str) -> bool:
     return (
@@ -313,6 +351,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     app.command(help="Verify the database.")(commands.check)
     app.command(help="Print a Markdown snapshot feed.")(commands.markdown_headings)
     app.command(help="Render an INDEX.md from Markdown documents.")(commands.render)
+    app.command(help="Fetch the pinned embedding model files.")(commands.setup_model)
     try:
         get_command(app).main(args=args, prog_name="counterpart-retrieval")
     except SystemExit:
