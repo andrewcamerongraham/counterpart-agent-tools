@@ -209,6 +209,9 @@ def test_offline_dependency(project: Path) -> None:
         """)
     config.write_text(settings, encoding="utf-8")
     flags = ["--sources", str(config)]
+    approved = _run(project, "index", ".", "--repo", "shared", *flags)
+    assert [d["path"] for d in _rows(approved, "documents")] == ["README.md"]
+    assert _run(project, "index", "docs", *flags) == _run(project, "index", "docs")
     rows = _rows(_run(project, "index", *flags), "documents")
     assert [r["path"] for r in rows if r["source"] == "shared"] == ["README.md"]
     assert _run(project, "get", "README.md", *flags) == b"Welcome"
@@ -285,6 +288,8 @@ def test_source_versions_and_shards(project: Path) -> None:
     )
     data = _run(project, "index", "--document", common, "--shards", str(shards))
     assert _rows(data)[0]["shard"] == "Overview"
+    tree = _run(project, "index", ".", "--shards", str(shards))
+    assert _rows(tree)[0]["shard"] == "Overview"
     other = project.parent / "other" / "project"
     other.mkdir(parents=True)
     _git(other, "init", "-q")
@@ -388,3 +393,38 @@ def test_readme_title_examples(tmp_path: Path) -> None:
         assert [
             json.loads(row)["title"].split(" > ")[-1] for row in data.splitlines()
         ] == expected
+
+
+def test_directory_inventory_and_ordered_selection(project: Path) -> None:
+    nested = project / "docs/reference"
+    nested.mkdir()
+    (nested / "api.md").write_bytes(b"# Calls")
+    (nested / "hidden.md").write_bytes(b"ignored")
+    (project / "docs-old").mkdir()
+    (project / "docs-old/old.md").write_bytes(b"# Old")
+    (project / "docs/link.md").symlink_to(project / "README.md")
+    paths = ["docs/guide.md", "docs/reference/api.md"]
+    listing = _run(nested, "index", "docs/")
+    assert [d["path"] for d in _rows(listing, "documents")] == paths
+    assert "hits" not in json.loads(listing)
+    assert _run(project, "index", "./docs") == listing
+    assert _run(project, "index", ".") == _run(project, "index")
+    assert _run(project, "index", "tools", "--package", "my-core") == _run(
+        project, "index", "--package", "my-core"
+    )
+    (project / "unrelated.md").write_bytes(b"\xff")
+    index = _run(project, "index", "docs", "--headings").decode()
+    assert [row["position"] for row in _rows(index.encode())] == [1, 2, 3]
+    result = _run(project, "get", "--results", "-", "--select", "3,1-2", stdin=index)
+    assert [json.loads(line)["title"] for line in result.splitlines()] == [
+        "Calls",
+        "One",
+        "42",
+    ]
+
+
+def test_directory_refuses_invalid_scope(project: Path) -> None:
+    for path in ("", "../docs", str(project / "docs"), "docs/guide.md", "missing"):
+        _run(project, "index", path, ok=False)
+    _run(project, "index", "docs", "--document", "docs/guide.md", ok=False)
+    _run(project, "index", "docs", "--package", "my-core", ok=False)

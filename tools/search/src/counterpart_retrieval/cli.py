@@ -237,9 +237,13 @@ class _DocumentRequest:
             selectors = self.named
         with closing(open_database(":memory:")) as connection:
             library = Library(connection)
-            library.load(self.scope, self.path, local=self.path is not None)
             keys = library.select(
-                selectors, self.identifiers, self.selection, self.results
+                selectors,
+                self.identifiers,
+                self.selection,
+                self.results,
+                scope=self.scope,
+                document=self.path,
             )
             requests = _passage_requests(
                 [c for c, _ in keys], [i for _, i in keys], self.expected
@@ -346,6 +350,12 @@ class _Commands:
 
     def index(
         self,
+        directory: Annotated[
+            str | None,
+            typer.Argument(
+                help="List Markdown under this repository-relative directory."
+            ),
+        ] = None,
         repo: Annotated[
             str | None,
             typer.Option("--repo", "--source", help="Checkout path or source name."),
@@ -367,6 +377,8 @@ class _Commands:
     ) -> None:
         if self.db is not None:
             raise typer.BadParameter("index discovers documents without --db")
+        if directory is not None and document is not None:
+            raise typer.BadParameter("choose a directory or --document")
         include = headings or document is not None or shards is not None
         with closing(open_database(":memory:")) as connection:
             library = Library(connection)
@@ -376,9 +388,10 @@ class _Commands:
                     package,
                     sources,
                     self.served_log or default_log_path(os.environ),
+                    directory=directory,
                 ),
                 document,
-                local=document is not None,
+                local=document is not None or directory is not None,
                 headings=include,
                 shards=read_shards(shards) if shards is not None else {},
             )

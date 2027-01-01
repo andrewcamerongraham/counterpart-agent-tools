@@ -34,6 +34,13 @@ def _identity(row: dict[str, object]) -> tuple[str, str]:
     return str(row.get("source")), str(row.get("path"))
 
 
+def _saved_documents(response: dict[str, object]) -> set[tuple[str, str]]:
+    rows = response.get("documents", response.get("hits"))
+    if not isinstance(rows, list):
+        raise ValueError("expected a saved index or search response")
+    return {_identity(row) for row in cast(list[object], rows) if isinstance(row, dict)}
+
+
 def _identify(rows: list[dict[str, object]]) -> None:
     stamp = _stamp(rows)
     for row in rows:
@@ -55,10 +62,13 @@ class Library:
         *,
         local: bool,
         headings: bool = True,
+        requested: set[tuple[str, str]] | None = None,
         shards: dict[str, str] | None = None,
     ) -> None:
         """Read only documents within the caller's selected scope."""
         for source, path in scope.files(document, local=local):
+            if requested is not None and (source.name, path) not in requested:
+                continue
             data = source.read(path)
             info: dict[str, object] = {
                 "source": source.name,
@@ -155,8 +165,7 @@ class Library:
         _identify(hits)
         return attrs.evolve(outcome, hits=hits)
 
-    def _saved(self, results: Path) -> list[Key]:
-        response = read_response(results)
+    def _saved(self, response: dict[str, object]) -> list[Key]:
         if "documents" in response:
             return self._saved_index(response)
         rows = hit_rows(response)
@@ -191,11 +200,21 @@ class Library:
         identifiers: list[str],
         selection: str | None,
         results: Path | None,
+        *,
+        scope: Scope,
+        document: str | None,
     ) -> list[Key]:
         """Resolve one selector family against the captured document order."""
         if sum((named.active(), bool(identifiers), selection is not None)) != 1:
             raise ValueError("choose one of --select, --id, titles or --lines")
-        order = self._saved(results) if results is not None else list(self.headings)
+        response = read_response(results) if results is not None else None
+        self.load(
+            scope,
+            document,
+            local=document is not None,
+            requested=_saved_documents(response) if response is not None else None,
+        )
+        order = self._saved(response) if response is not None else list(self.headings)
         if named.active():
             named.validate(results)
             return named.resolve(self.connection, [], order)
