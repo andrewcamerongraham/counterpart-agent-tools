@@ -42,6 +42,8 @@ jobs:
           enable-cache: true
       - name: Install locked dependencies
         run: uv sync --locked
+      - name: Verify isolated loopback access
+        run: sh .github/scripts/offline-check.sh pytest -q .github/tests/test_offline_namespace.py
       - name: Ruff lint
         run: sh .github/scripts/offline-check.sh ruff check .
       - name: Check readability of test text
