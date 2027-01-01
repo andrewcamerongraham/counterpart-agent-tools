@@ -41,7 +41,7 @@ from counterpart_retrieval.served_log import (
 )
 from counterpart_retrieval.sources import Scope
 
-__all__ = ["main"]
+__all__ = ["main", "print_search", "serve_passages"]
 
 _JSON_LINE_BREAKS = str.maketrans(
     {"\x85": r"\u0085", "\u2028": r"\u2028", "\u2029": r"\u2029"}
@@ -82,7 +82,8 @@ def _write_events(path: Path | None, events: Sequence[dict[str, str]]) -> None:
         )
 
 
-def _print_search(outcome: SearchOutcome, served_log: Path | None) -> int:
+def print_search(outcome: SearchOutcome, served_log: Path | None) -> int:
+    """Print and log the displayed search results for CLI consumers."""
     _line(
         json.dumps(
             {
@@ -179,7 +180,8 @@ def _read_passages(
     return list(records.values())
 
 
-def _serve(records: Sequence[PassageRecord], served_log: Path | None) -> int:
+def serve_passages(records: Sequence[PassageRecord], served_log: Path | None) -> int:
+    """Emit complete records and log only the versions successfully flushed."""
     events: list[dict[str, str]] = []
     try:
         for record in records:
@@ -246,7 +248,7 @@ class _DocumentRequest:
             if records is None:
                 return 2
             qualified = library.qualify(records)
-        return _serve(qualified, served_log)
+        return serve_passages(qualified, served_log)
 
 
 @attrs.frozen
@@ -436,7 +438,7 @@ class _Commands:
                     local=False,
                 )
                 outcome = library.search(query, ranker or [], limit)
-        self.status = _print_search(outcome, self.served_log)
+        self.status = print_search(outcome, self.served_log)
 
     def get(
         self,
@@ -575,7 +577,7 @@ class _Commands:
                     [c for c, _ in keys], [i for _, i in keys], expected
                 )
             records = _read_passages(connection, requests)
-        self.status = 2 if records is None else _serve(records, self.served_log)
+        self.status = 2 if records is None else serve_passages(records, self.served_log)
 
     def markdown_headings(
         self,

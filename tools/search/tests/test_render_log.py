@@ -23,7 +23,7 @@ from typing import cast, override
 import pytest
 from counterpart_retrieval import Candidate, KeywordRanker, main
 from counterpart_retrieval.search import SearchOutcome
-from counterpart_retrieval.served_log import search_events
+from counterpart_retrieval.served_log import cache_root, default_log_path, search_events
 
 _FIXTURES = Path(__file__).parent / "fixtures" / "render"
 _COLLECTION = "c"
@@ -989,6 +989,7 @@ def test_refresh_during_output(tmp_path: Path, *, incomplete: bool) -> None:
         assert main(args) == (2 if incomplete else 0)
     hits = cast("list[dict[str,object]]", _json_object(output.getvalue())["hits"])
     assert [hit["id"] for hit in hits] == ["a", "b"]
+    assert [hit["sha256"] for hit in hits] == [record["sha256"] for record in old]
     for hit in hits:
         assert set(hit) == {
             "position",
@@ -997,6 +998,7 @@ def test_refresh_during_output(tmp_path: Path, *, incomplete: bool) -> None:
             "collection",
             "locator",
             "snippet",
+            "sha256",
             "scores",
         }
         assert "original" in str(hit["snippet"])
@@ -1379,3 +1381,13 @@ def test_search_title_stays_on_one_json_line(tmp_path: Path) -> None:
     assert len(result.stdout.splitlines()) == 1
     hits = cast(list[dict[str, object]], _json_object(result.stdout)["hits"])
     assert hits[0]["title"] == title
+
+
+def test_platform_cache_is_separate_from_served_state(tmp_path: Path) -> None:
+    env = {"HOME": str(tmp_path), "XDG_CACHE_HOME": str(tmp_path / "cache")}
+    root = cache_root(env)
+    assert root.is_relative_to(tmp_path)
+    assert not default_log_path(env).is_relative_to(root / "counterpart-ticket-search")
+    if sys.platform not in {"darwin", "win32"}:
+        assert root == tmp_path / "cache"
+        assert cache_root({"HOME": str(tmp_path)}) == tmp_path / ".cache"
