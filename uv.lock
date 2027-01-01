@@ -16,6 +16,7 @@ resolution-markers = [
 members = [
     "counterpart-agent-tools",
     "counterpart-retrieval",
+    "counterpart-ticket-search",
 ]
 
 [[package]]
@@ -136,6 +137,7 @@ source = { virtual = "." }
 dev = [
     { name = "attrs" },
     { name = "counterpart-retrieval" },
+    { name = "counterpart-ticket-search" },
     { name = "mypy" },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -152,6 +154,7 @@ dev = [
 dev = [
     { name = "attrs", specifier = ">=26.1.0,<27" },
     { name = "counterpart-retrieval", editable = "tools/search" },
+    { name = "counterpart-ticket-search", editable = "tools/ticket-search" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "pre-commit", specifier = ">=4.7.0" },
     { name = "pytest", specifier = ">=8" },
@@ -174,6 +177,23 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "attrs", specifier = ">=26.1.0,<27" },
+    { name = "typer", specifier = ">=0.29.3,<0.30" },
+]
+
+[[package]]
+name = "counterpart-ticket-search"
+version = "0.0.0"
+source = { editable = "tools/ticket-search" }
+dependencies = [
+    { name = "attrs" },
+    { name = "counterpart-retrieval" },
+    { name = "typer" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "attrs", specifier = ">=26.1.0,<27" },
+    { name = "counterpart-retrieval", editable = "tools/search" },
     { name = "typer", specifier = ">=0.29.3,<0.30" },
 ]
 
