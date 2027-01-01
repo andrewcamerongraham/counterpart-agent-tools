@@ -64,8 +64,7 @@ POSITIVE = (
     "8 October October 8"
 )
 NEGATIVE = (
-    "counterpart-delegate run --timeout 1800 COUNTERPART_DELEGATE_DEPTH "
-    "claim 2 may break " + ALLOWED_URL
+    "counterpart-delegate dg start --wait DG_RUN claim 2 may break " + ALLOWED_URL
 )
 FORBIDDEN_LAUNCH = (
     "claude -p",
@@ -140,12 +139,7 @@ def _fenced_blocks(text: str) -> list[tuple[str, str]]:
 
 
 def _launch_block(text: str) -> str:
-    """Return the one fenced block that holds the delegate launch."""
-    matches = [
-        block
-        for _tag, block in _fenced_blocks(text)
-        if "counterpart-delegate run" in block
-    ]
+    matches = [block for _tag, block in _fenced_blocks(text) if "dg start" in block]
     assert len(matches) == 1, matches
     return matches[0]
 
@@ -154,8 +148,7 @@ def _console_dir() -> Path:
     return Path(sys.executable).parent
 
 
-def _environment(bin_dir: Path, home: Path, *, depth: bool = False) -> dict[str, str]:
-    """Build a fresh child environment with no vendor credential or depth."""
+def _environment(bin_dir: Path, home: Path) -> dict[str, str]:
     home.mkdir(parents=True, exist_ok=True)
     temporary = home / "tmp"
     temporary.mkdir(parents=True, exist_ok=True)
@@ -166,6 +159,7 @@ def _environment(bin_dir: Path, home: Path, *, depth: bool = False) -> dict[str,
         "TERM": "dumb",
         "NO_COLOR": "1",
         "PATH": ":".join((str(bin_dir), str(_console_dir()), "/usr/bin", "/bin")),
+        "CLAUDE_CODE_OAUTH_TOKEN": "fake-token-for-tests",
     }
     for key in ("LANG", "LC_ALL"):
         if key in os.environ:
@@ -179,8 +173,6 @@ def _environment(bin_dir: Path, home: Path, *, depth: bool = False) -> dict[str,
         directory = home / name.lower()
         directory.mkdir(parents=True, exist_ok=True)
         environment[name] = str(directory)
-    if depth:
-        environment["COUNTERPART_DELEGATE_DEPTH"] = "1"
     return environment
 
 
@@ -220,16 +212,14 @@ def test_no_private_vocabulary() -> None:
 
 
 def test_vendor_names_only_delegate() -> None:
-    """Only the vendor skill launches, and only through counterpart-delegate."""
+    """Only the vendor skill launches, and only through dg."""
     for path in (THOUGHT, REASONING):
         text = _require(path)
         assert _fenced_blocks(text) == []
-        assert "counterpart-delegate run" not in text
+        assert "dg start" not in text
     vendor = _require(VENDOR)
     blocks = _fenced_blocks(vendor)
-    matching = [
-        (tag, block) for tag, block in blocks if "counterpart-delegate run" in block
-    ]
+    matching = [(tag, block) for tag, block in blocks if "dg start" in block]
     assert len(matching) == 1, matching
     launch_tag, launch_block = matching[0]
     assert launch_tag == "sh"
@@ -247,28 +237,26 @@ def test_vendor_names_only_delegate() -> None:
 
 
 def test_vendor_launch_block(tmp_path: Path) -> None:
-    """The launch block drives delegate, and depth one refuses before launch."""
+    """The launch block starts a dg run whose first turn carries the verdict."""
     skill = _require(VENDOR)
     block = _launch_block(skill)
-    assert "--adapter ADAPTER" in block
+    assert "--vendor VENDOR" in block
     assert "--prompt-file PROMPT_FILE" in block
-    assert "--timeout 1800" in block
-    assert "--out RUN_DIR" in block
+    assert "--wait" in block
+    assert "`DG_RUN` is set" in skill
     prompt = tmp_path / "prompt.md"
     prompt_text = "Bundle: claim 1 holds, claim 2 breaks.\n"
     prompt.write_text(prompt_text, encoding="utf-8")
 
-    argv_path = tmp_path / "argv.json"
     bin_dir = tmp_path / "bin"
     write_fake_claude(bin_dir, tmp_path, result=VERDICT)
-    run_dir = tmp_path / "run"
-    command = block.replace("ADAPTER", "claude")
+    command = block.replace("VENDOR", "claude")
     command = command.replace("PROMPT_FILE", str(prompt))
-    command = command.replace("RUN_DIR", str(run_dir))
+    environment = _environment(bin_dir, tmp_path / "home")
     result = subprocess.run(
         ["sh", "-c", command],
         cwd=REPO_ROOT,
-        env=_environment(bin_dir, tmp_path / "home"),
+        env=environment,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -276,34 +264,17 @@ def test_vendor_launch_block(tmp_path: Path) -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    record = _read_json(run_dir / "run.json")
-    assert isinstance(record, dict)
-    assert record["status"] == "ok"
-    assert (run_dir / "answer.md").read_text(encoding="utf-8") == VERDICT
-    argv = _read_json(argv_path)
+    started, event = (json.loads(line) for line in result.stdout.splitlines())
+    subprocess.run(
+        ["dg", "stop", started["run"]],
+        env=environment,
+        capture_output=True,
+        timeout=60,
+        check=True,
+    )
+    assert event["kind"] == "turn_done"
+    assert event["text"] == VERDICT
+    argv = _read_json(tmp_path / "argv.json")
     assert isinstance(argv, list)
     assert argv[0] == "-p"
-    assert argv[1] == prompt_text
-
-    depth_argv = tmp_path / "depth" / "argv.json"
-    depth_bin = tmp_path / "bin-depth"
-    write_fake_claude(depth_bin, depth_argv.parent, result=VERDICT)
-    depth_run = tmp_path / "run-depth"
-    depth_command = block.replace("ADAPTER", "claude")
-    depth_command = depth_command.replace("PROMPT_FILE", str(prompt))
-    depth_command = depth_command.replace("RUN_DIR", str(depth_run))
-    depth_result = subprocess.run(
-        ["sh", "-c", depth_command],
-        cwd=REPO_ROOT,
-        env=_environment(depth_bin, tmp_path / "home-depth", depth=True),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-        check=False,
-    )
-    assert depth_result.returncode == 6, depth_result.stderr
-    depth_record = _read_json(depth_run / "run.json")
-    assert isinstance(depth_record, dict)
-    assert depth_record["status"] == "depth_refused"
-    assert not depth_argv.exists()
+    assert (tmp_path / "prompt.txt").read_text(encoding="utf-8") == prompt_text
