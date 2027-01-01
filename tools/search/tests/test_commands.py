@@ -39,6 +39,7 @@ def test_command_boundary(program: tuple[str, ...], tmp_path: Path) -> None:
         ("--db", "--help", "check"),
         ("--db", str(db), "search", "x", "--collection", "--ranker"),
         ("--db", str(db), "search", "x", "--unknown"),
+        ("--db", str(db), "search", "-what"),
         ("search", "word", "--db", str(db)),
         ("--db", str(db), "search", "q", "--limit", "bad"),
     ]:
@@ -48,12 +49,21 @@ def test_command_boundary(program: tuple[str, ...], tmp_path: Path) -> None:
         assert not usage.stdout
     assert not db.exists()
     assert not (tmp_path / "--help").exists()
-    for term in [("-42",), ("--", "--unknown")]:
+    search_help = run("--db", str(db), "search", "-h")
+    assert search_help.returncode == 0
+    assert "--ranker" in search_help.stdout
+    assert not search_help.stderr
+    assert not db.exists()
+    for term in [("-42",), ("--", "--unknown"), ("--", "-what")]:
         result = run("--db", ":memory:", "search", *term)
         assert result.returncode == 0
         assert json.loads(result.stdout)["status"] == "COMPLETE"
 
     (tmp_path / "guide.md").write_text("# Daily care\nWater basil.", encoding="utf-8")
+    invalid = run("markdown-headings", "--collection", "", "--root", ".", "guide.md")
+    assert invalid.returncode == 2
+    assert "collection" in invalid.stderr
+    assert not invalid.stdout
     feed = run("markdown-headings", "--collection", "notes", "--root", ".", "guide.md")
     assert feed.returncode == 0
     assert not feed.stderr

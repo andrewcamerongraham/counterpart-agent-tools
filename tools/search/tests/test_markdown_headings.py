@@ -10,6 +10,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import textwrap
 from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
@@ -100,14 +101,30 @@ def _occurrence(record: dict[str, object]) -> int:
 
 def test_ids_survive_line_shift(tmp_path: Path) -> None:
     document = "headings.md"
-    _write(tmp_path, document, "# One\nbody\n")
+    _write(
+        tmp_path,
+        document,
+        textwrap.dedent("""\
+            # One
+            body
+            """),
+    )
     first_header, first_records = _produce(tmp_path, "c", document)
     first = _one(first_records, "One")
     first_id = first["id"]
     assert isinstance(first_id, str)
     assert first_id == _expected_id(document, "One", 0)
     assert _locator(first) == {"path": document, "start": 1, "end": 2}
-    _write(tmp_path, document, "intro\nmore\n# One\nbody\n")
+    _write(
+        tmp_path,
+        document,
+        textwrap.dedent("""\
+            intro
+            more
+            # One
+            body
+            """),
+    )
     second_header, second_records = _produce(tmp_path, "c", document)
     second = _one(second_records, "One")
     assert second["id"] == first_id
@@ -131,7 +148,16 @@ def test_ids_survive_line_shift(tmp_path: Path) -> None:
 
 def test_duplicate_headings(tmp_path: Path) -> None:
     document = "dup.md"
-    _write(tmp_path, document, "# Two\na\n# Two\nb\n")
+    _write(
+        tmp_path,
+        document,
+        textwrap.dedent("""\
+            # Two
+            a
+            # Two
+            b
+            """),
+    )
     _, first_records = _produce(tmp_path, "c", document)
     first_twos = [record for record in first_records if record["title"] == "Two"]
     assert len(first_twos) == 2
@@ -193,11 +219,9 @@ def _assert_ranges(
 
 
 def test_markdown_headings_cut_ranges(tmp_path: Path) -> None:
-    a_text = (
-        "\nIntro\n# One\nbody\n## Two\n### Three\n#### Four\n"
-        "````python\n# not a heading\n```\n## also fenced\n`````   \n"
-        "## Two\nlast\n"
-    )
+    fixture = Path(__file__).parent / "fixtures" / "fenced-headings.md"
+    a_text = fixture.read_text(encoding="utf-8")
+    assert a_text.splitlines()[11] == "`" * 5 + " " * 3
     plain_text = "plain\ntext"
     _write(tmp_path, _DOCUMENT, a_text)
     _write(tmp_path, "plain.md", plain_text)

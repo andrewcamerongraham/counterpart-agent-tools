@@ -10,6 +10,7 @@ path = [
     "LICENSE",
     "uv.lock",
     "fixtures/test_text/*.py",
+    "tools/search/tests/fixtures/fenced-headings.md",
 ]
 SPDX-FileCopyrightText = "2026 The counterpart-agent-tools contributors"
 SPDX-License-Identifier = "MPL-2.0"

@@ -13,9 +13,18 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import cast
 
+import attrs
 import counterpart_retrieval.fts5 as fts5_module
+import counterpart_retrieval.rankers as rankers
 import pytest
-from counterpart_retrieval import Candidate, RankerUnavailable, main, register_ranker
+from counterpart_retrieval import (
+    Candidate,
+    KeywordRanker,
+    RankerUnavailable,
+    main,
+    register_ranker,
+)
+from counterpart_retrieval.rankers import Scores
 from counterpart_retrieval.search import run_search
 
 _COLLECTION = "c"
@@ -160,39 +169,59 @@ def _assert_no_passage(db: Path, collection: str, identifier: str) -> None:
     )
 
 
-class _FakePartialRanker:
-    """Exercise incomplete legacy ID scores that keyword ranking never omits.
+@pytest.fixture
+def isolated_rankers(monkeypatch: pytest.MonkeyPatch) -> None:
+    keyword = KeywordRanker()
+    monkeypatch.setattr(rankers, "_RANKERS", {keyword.name: keyword})
 
-    This cannot verify which IDs a third-party ranker actually returns.
+
+@attrs.define
+class _StubRanker:
+    """Supply scores for selected passages.
+
+    Test double:
+        Kind: stub
+        Replaces: an external passage ranker
+        Reason: a live provider cannot guarantee a specific gap in coverage
+        Real behaviour: retrieval matches scores to passages and reports gaps
+        Limitation: cannot verify the provider's score quality or coverage
     """
 
-    name = "test-partial"
+    name: str
+    scores: Scores
 
-    def score(self, query: str, candidates: Sequence[Candidate]) -> Mapping[str, float]:
-        del query
-        first = next(iter(candidates), None)
-        if first is None:
-            return dict[str, float]()
-        return {first.id: 1.0}
+    def score(self, query: str, candidates: Sequence[Candidate]) -> Scores:
+        del query, candidates
+        return self.scores
 
 
-class _FakeUnavailableRanker:
-    """Force an unavailable provider without a model or network connection.
+class _StubUnavailableRanker:
+    """Report a provider outage.
 
-    This tests notice handling, not how a provider detects an outage.
+    Test double:
+        Kind: stub
+        Replaces: an external passage ranker
+        Reason: a live outage cannot be triggered reliably
+        Real behaviour: search translates the failure into a notice and exit code
+        Limitation: cannot verify how a provider detects the outage
     """
 
     name = "test-unavailable"
 
-    def score(self, query: str, candidates: Sequence[Candidate]) -> Mapping[str, float]:
+    def score(self, query: str, candidates: Sequence[Candidate]) -> Scores:
         del query, candidates
         raise RankerUnavailable("x_unavailable")
 
 
-class _FakeFailingConnection:
-    """Simulate a SQLite build without FTS5 on hosts that provide it.
+class _StubMissingFts5Connection:
+    """Raise the SQLite error for an unavailable FTS5 module.
 
-    This tests the command refusal, not an actual FTS5-free SQLite build.
+    Test double:
+        Kind: stub
+        Replaces: the SQLite connection used by the FTS5 probe
+        Reason: the test host may have FTS5 built in
+        Real behaviour: the probe and command refuse to open the target database
+        Limitation: cannot verify an actual SQLite build without FTS5
     """
 
     def execute(self, statement: str, parameters: object = ()) -> object:
@@ -331,6 +360,30 @@ def test_invalid_feed_changes_nothing(tmp_path: Path) -> None:
     _assert_unchanged(db, before)
 
 
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity", "1e999"])
+@pytest.mark.parametrize("kind", ["snapshot", "delta"])
+def test_nonfinite_metadata_preserves_snapshot(
+    tmp_path: Path, number: str, kind: str
+) -> None:
+    db = tmp_path / "numbers.db"
+    header = _header("snapshot", _COLLECTION, "scope")
+    stored = _record(_COLLECTION, "old", "Old", "original", metadata={"score": 1.5})
+    assert _ingest(db, header, [stored], "valid").returncode == 0
+    record = _record(
+        _COLLECTION, "new", "New", "changed", metadata={"scores": ["value"]}
+    )
+    feed = tmp_path / "invalid.jsonl"
+    header["kind"] = kind
+    operation = {"op": "upsert", "record": record} if kind == "delta" else record
+    line = json.dumps(operation).replace('"value"', number)
+    feed.write_text(json.dumps(header) + "\n" + line, encoding="utf-8")
+    result = _run("--db", str(db), "ingest", str(feed))
+    assert result.returncode == 1
+    assert result.stderr.startswith("counterpart-retrieval: invalid feed line 2:")
+    assert _json_object(_get(db, _COLLECTION, "old")) == stored
+    _assert_no_passage(db, _COLLECTION, "new")
+
+
 def test_search_output(tmp_path: Path) -> None:
     db = tmp_path / "search.sqlite"
     p1 = _record("first", "p1", "T1", "alpha needle beta")
@@ -371,6 +424,7 @@ def test_search_output(tmp_path: Path) -> None:
     assert syntax_output["status"] == "COMPLETE"
 
 
+@pytest.mark.usefixtures("isolated_rankers")
 def test_rankers_complete(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
 
     db = tmp_path / "search.sqlite"
@@ -382,7 +436,7 @@ def test_rankers_complete(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
         ).returncode
         == 0
     )
-    register_ranker(_FakePartialRanker())
+    register_ranker(_StubRanker("test-partial", {"p1": 1.0}))
     partial_exit = main(
         [
             "--db",
@@ -402,7 +456,12 @@ def test_rankers_complete(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
     assert "test-partial: incomplete scores" in cast(
         "list[str]", partial_output["notices"]
     )
-    register_ranker(_FakeUnavailableRanker())
+    hits = cast("list[dict[str, object]]", partial_output["hits"])
+    assert {
+        hit["id"]: cast("dict[str, float]", hit["scores"]).get("test-partial")
+        for hit in hits
+    } == {"p1": 1.0, "p2": None}
+    register_ranker(_StubUnavailableRanker())
     unavailable_exit = main(
         ["--db", str(db), "search", "needle", "--ranker", "test-unavailable"]
     )
@@ -501,7 +560,7 @@ def test_fts5_missing(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(fts5_module, "connect_for_probe", _FakeFailingConnection)
+    monkeypatch.setattr(fts5_module, "connect_for_probe", _StubMissingFts5Connection)
     db = tmp_path / "missing.sqlite"
     exit_code = main(["--db", str(db), "search", "word"])
     capture = capsys.readouterr()
@@ -509,26 +568,6 @@ def test_fts5_missing(
     assert capture.out == ""
     assert capture.err == "counterpart-retrieval: SQLite lacks FTS5\n"
     assert not db.exists()
-
-
-class _FakeCollectionRanker:
-    """Supply controlled extension scores across duplicate passage IDs.
-
-    Keyword scores cannot model partial provider coverage. This does not
-    measure real embedding quality.
-    """
-
-    name = "by-collection"
-
-    def score(
-        self, query: str, candidates: Sequence[Candidate]
-    ) -> Mapping[tuple[str, str], float]:
-        del query
-        return {
-            (c.collection, c.id): float(i)
-            for i, c in enumerate(candidates)
-            if c.collection == "a" or self.name == "both"
-        }
 
 
 def test_shared_id(tmp_path: Path) -> None:
@@ -552,6 +591,7 @@ def test_shared_id(tmp_path: Path) -> None:
     assert scores([], 1) == expected[:1]
 
 
+@pytest.mark.usefixtures("isolated_rankers")
 def test_shared_id_extensions(tmp_path: Path) -> None:
     db = tmp_path / "extensions.db"
     for name in ("a", "b"):
@@ -560,11 +600,9 @@ def test_shared_id_extensions(tmp_path: Path) -> None:
             _ingest(db, _header("snapshot", name, "scope"), [record], name).returncode
             == 0
         )
-    register_ranker(_FakePartialRanker())
-    register_ranker(_FakeCollectionRanker())
-    both = _FakeCollectionRanker()
-    both.name = "both"
-    register_ranker(both)
+    register_ranker(_StubRanker("test-partial", {"same": 1.0}))
+    register_ranker(_StubRanker("by-collection", {("a", "same"): 0.0}))
+    register_ranker(_StubRanker("both", {("a", "same"): 0.0, ("b", "same"): 1.0}))
     for ranker, values in [
         ("both", [0.0, 1.0]),
         ("by-collection", [0.0, None]),

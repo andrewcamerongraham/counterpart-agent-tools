@@ -4,6 +4,7 @@
 
 import hashlib
 import json
+import math
 from typing import cast
 
 import attrs
@@ -73,9 +74,18 @@ def record_json(record: PassageRecord) -> dict[str, object]:
     }
 
 
+def _finite_float(token: str) -> float:
+    number = float(token)
+    if not math.isfinite(number):
+        raise ValueError("JSON numbers must be finite")
+    return number
+
+
 def loads_object(text: str) -> dict[str, object]:
-    """Parse stored JSON text and require an object."""
-    value: object = json.loads(text)
+    """Read a feed or database object with finite JSON numbers."""
+    value: object = json.loads(
+        text, parse_float=_finite_float, parse_constant=_finite_float
+    )
     if not isinstance(value, dict):
-        raise ValueError("stored JSON value is not an object")
+        raise ValueError("JSON value is not an object")
     return cast(dict[str, object], value)

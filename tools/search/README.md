@@ -27,6 +27,8 @@ Change the tag in the install command and run it again.
 
 Save this snapshot as `guide.jsonl`. The first line identifies the collection
 and scope. Each following line contains one passage from that scope.
+Collection names must be nonempty. Numbers must remain finite when decoded,
+including values inside metadata and locators.
 
 ```jsonl
 {"schema_version":1,"kind":"snapshot","collection":"manual","source_scope":"guide.md"}
@@ -95,7 +97,7 @@ The output is one JSON object on standard output:
 {"status": "COMPLETE", "notices": [], "hits": [{"collection": "c", "id": "p1", "locator": {}, "scores": {"keyword": 1.0}, "snippet": "[word]"}]}
 ```
 
-`scores` maps each ranker name to that ranker's score, for each ranker that scored the hit. `snippet` is the FTS5 `snippet()` of the `text` column with `[` and `]` around matches, `...` as the ellipsis and at most 16 tokens. The command exits 0 for COMPLETE and 2 for INCOMPLETE. No match is COMPLETE with an empty `hits` list.
+`scores` maps each ranker name to that ranker's score, for each ranker that scored the hit. `snippet` is the FTS5 `snippet()` of the `text` column with `[` and `]` around matches, `...` as the ellipsis and at most 16 tokens. Use `--` before a literal term that looks like an option, such as `search -- -what`. The command exits 0 for COMPLETE and 2 for INCOMPLETE. No match is COMPLETE with an empty `hits` list.
 
 ## Get
 

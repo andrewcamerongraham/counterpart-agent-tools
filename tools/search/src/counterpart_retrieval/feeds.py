@@ -2,12 +2,11 @@
 # SPDX-License-Identifier: MPL-2.0
 """Parse and validate snapshot and delta feeds before any database change."""
 
-import json
 from typing import cast
 
 import attrs
 
-from counterpart_retrieval.records import PassageRecord, passage_digest
+from counterpart_retrieval.records import PassageRecord, loads_object, passage_digest
 
 __all__ = [
     "Delete",
@@ -168,14 +167,14 @@ def parse_feed(text: str) -> tuple[FeedHeader, list[FeedOperation]]:
     if not lines:
         raise FeedError(1, "feed is empty")
     try:
-        header = _header(json.loads(lines[0]))
-    except (json.JSONDecodeError, ValueError) as error:
+        header = _header(loads_object(lines[0]))
+    except ValueError as error:
         raise FeedError(1, str(error)) from error
     operations: list[FeedOperation] = []
     seen: set[str] = set()
     for number, line in enumerate(lines[1:], 2):
         try:
-            value: object = json.loads(line)
+            value = loads_object(line)
             operation: FeedOperation
             if header.kind == "snapshot":
                 record = _passage(value)
@@ -193,7 +192,7 @@ def parse_feed(text: str) -> tuple[FeedHeader, list[FeedOperation]]:
             if identifier in seen:
                 raise ValueError("id appears twice in one feed")
             seen.add(identifier)
-        except (json.JSONDecodeError, ValueError) as error:
+        except ValueError as error:
             raise FeedError(number, str(error)) from error
         operations.append(operation)
     return header, operations

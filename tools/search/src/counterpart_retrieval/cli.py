@@ -9,7 +9,6 @@ import sqlite3
 import sys
 from collections.abc import Sequence
 from contextlib import closing
-from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, TextIO
 
@@ -181,6 +180,8 @@ class _Commands:
         collection: Annotated[str, typer.Option()],
         root: Annotated[Path, typer.Option()],
     ) -> None:
+        if not collection:
+            raise typer.BadParameter("collection must not be empty")
         self.status = _run_markdown(collection, root, document)
 
     def check(self) -> None:
@@ -196,13 +197,22 @@ def _looks_like_option(word: str) -> bool:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Reject missing values before Typer can consume a flag as a file path."""
+    """Reject missing values and unknown short flags before Typer expands clusters."""
     args = list(sys.argv[1:] if argv is None else argv)
     end = args.index("--") if "--" in args else len(args)
-    for option, value in pairwise(args[: end + 1]):
+    for index, option in enumerate(args[:end]):
         if option in {"--help", "-h", "--version"}:
             break
-        if option.startswith("--") and "=" not in option and _looks_like_option(value):
+        if not _looks_like_option(option):
+            continue
+        if not option.startswith("--"):
+            _line(f"counterpart-retrieval: unknown option {option}", stream=sys.stderr)
+            raise SystemExit(2)
+        if (
+            "=" not in option
+            and index + 1 < len(args)
+            and _looks_like_option(args[index + 1])
+        ):
             _line(
                 f"counterpart-retrieval: {option} requires a value", stream=sys.stderr
             )
