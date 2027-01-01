@@ -11,6 +11,7 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "counterpart-credentials",
     "counterpart-retrieval",
     "counterpart-ticket-search",
     "attrs>=26.1.0,<27",
@@ -22,6 +23,7 @@ dev = [
 ]
 
 [tool.uv.sources]
+counterpart-credentials = { workspace = true }
 counterpart-retrieval = { workspace = true }
 counterpart-ticket-search = { workspace = true }
 # Other platforms use the upstream release.
