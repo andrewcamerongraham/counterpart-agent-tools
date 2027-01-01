@@ -4,7 +4,7 @@
 [project]
 name = "counterpart-standards-check"
 version = "0.0.0"
-description = "Offline verification and sync of pinned Python standards"
+description = "Offline verification and sync of pinned Python and Rust standards"
 readme = "README.md"
 requires-python = ">=3.14"
 license = "MPL-2.0"
@@ -23,5 +23,8 @@ source-include = [
     "STANDARDS.md",
     "enforcement.toml",
     "coverage.toml",
+    "RUST-STANDARDS.md",
+    "rust-enforcement.toml",
+    "rust-coverage.toml",
     "src/standards_check/shared/.pre-commit-config.yaml",
 ]
