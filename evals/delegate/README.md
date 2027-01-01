@@ -79,7 +79,7 @@ example:
 {
   "vendors": {
     "opencode": {"executable": "/path/to/opencode", "env": {"XDG_DATA_HOME": "/path"}},
-    "claude": {"env_commands": {"CLAUDE_CODE_OAUTH_TOKEN": ["op-agent", "read", "op://..."]}}
+    "claude": {"env_commands": {"CLAUDE_CODE_OAUTH_TOKEN": ["/path/to/read-secret", "claude-oauth-token"]}}
   }
 }
 ```
