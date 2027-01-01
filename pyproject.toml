@@ -35,6 +35,14 @@ testpaths = ["tools", "tests"]
 
 [tool.ruff]
 extend = "config/python/ruff.toml"
+force-exclude = true
+
+[tool.ruff.format]
+exclude = [
+    "fixtures/test_text/adjacent_markdown.py",
+    "fixtures/test_text/aligned.py",
+    "fixtures/test_text/joined_literals.py",
+]
 
 [tool.mypy]
 strict = true

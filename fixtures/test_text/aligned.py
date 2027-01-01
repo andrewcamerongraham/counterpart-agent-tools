@@ -1,7 +1,9 @@
 import textwrap
 
-def render(name):
-    """Example.
+
+def render(name: str) -> str:
+    """Render the title.
+
 Preserved documentation.
 """
     return textwrap.dedent(f"""\

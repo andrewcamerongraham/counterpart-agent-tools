@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-FIXTURES = Path(__file__).parent / "fixtures" / "test_text"
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "test_text"
 CHECKER = (
     Path(__file__).resolve().parents[1] / "config" / "python" / "check_test_text.py"
 )
@@ -34,7 +34,7 @@ def _check(root: Path) -> list[str]:
 
 
 def test_fails_only_for_tracked_python_tests(tmp_path: Path) -> None:
-    source = FIXTURES / "tracked_source.py.txt"
+    source = FIXTURES / "tracked_source.py"
     tests = (
         "pkg/tests/data files/example.py",
         "test_orders.py",
@@ -56,13 +56,13 @@ def test_fails_only_for_tracked_python_tests(tmp_path: Path) -> None:
 
 
 def test_ignores_real_lines_and_explicit_escape_examples(tmp_path: Path) -> None:
-    source = FIXTURES / "valid_escapes.py.txt"
+    source = FIXTURES / "valid_escapes.py"
     _track(tmp_path, source, "test_example.py")
     assert _check(tmp_path) == []
 
 
 def test_outdented_text_points_to_the_opening_line(tmp_path: Path) -> None:
-    source = FIXTURES / "outdented.py.txt"
+    source = FIXTURES / "outdented.py"
     _track(tmp_path, source, "test_report.py")
     errors = _check(tmp_path)
     assert [line.split(":")[1] for line in errors] == ["2", "5", "8"]
@@ -70,7 +70,7 @@ def test_outdented_text_points_to_the_opening_line(tmp_path: Path) -> None:
 
 
 def test_aligned_text_and_docstrings_are_quiet(tmp_path: Path) -> None:
-    source = FIXTURES / "aligned.py.txt"
+    source = FIXTURES / "aligned.py"
     _track(tmp_path, source, "test_report.py")
     assert _check(tmp_path) == []
 
@@ -78,19 +78,19 @@ def test_aligned_text_and_docstrings_are_quiet(tmp_path: Path) -> None:
 def test_only_a_local_comment_with_a_reason_allows_an_exception(
     tmp_path: Path,
 ) -> None:
-    source = FIXTURES / "local_exceptions.py.txt"
+    source = FIXTURES / "local_exceptions.py"
     _track(tmp_path, source, "test_lines.py")
     assert [line.split(":")[1] for line in _check(tmp_path)] == ["3", "4"]
 
 
 def test_counts_newlines_across_formatted_fields(tmp_path: Path) -> None:
-    source = FIXTURES / "formatted_fields.py.txt"
+    source = FIXTURES / "formatted_fields.py"
     _track(tmp_path, source, "test_table.py")
     assert [line.split(":")[1] for line in _check(tmp_path)] == ["2"]
 
 
 def test_rejects_each_adjacent_markdown_literal(tmp_path: Path) -> None:
-    source = FIXTURES / "adjacent_markdown.py.txt"
+    source = FIXTURES / "adjacent_markdown.py"
     _track(tmp_path, source, "tests/test_notes.py")
     errors = _check(tmp_path)
     assert len(errors) == 3
@@ -99,6 +99,6 @@ def test_rejects_each_adjacent_markdown_literal(tmp_path: Path) -> None:
 
 
 def test_counts_breaks_in_implicitly_joined_literals(tmp_path: Path) -> None:
-    source = FIXTURES / "joined_literals.py.txt"
+    source = FIXTURES / "joined_literals.py"
     _track(tmp_path, source, "tests/test_join.py")
     assert [line.split(":")[1] for line in _check(tmp_path)] == ["2", "7"]

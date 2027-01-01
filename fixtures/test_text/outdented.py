@@ -1,8 +1,8 @@
-def render(name):
-    plain = """first
+def render(name: str) -> str:
+    _plain = """first
 second
     """
-    raw = r"""first
+    _raw = r"""first
         second
 """
     return f"""hello {name}

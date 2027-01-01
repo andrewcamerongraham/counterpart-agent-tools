@@ -53,12 +53,19 @@ the line that opens the string. Review the reason for each exception.
 Unsuppressed findings block the commit hook and CI.
 
 When testing the checker itself, follow [rule 78](engineering/GENERAL.md#78-test-the-cases-a-reader-could-easily-get-wrong).
-Keep layout-sensitive Python examples in [test fixtures](../../tests/fixtures/test_text/)
-with a `.py.txt` suffix so formatters and test discovery leave them alone.
-For example, the [adjacent Markdown literals](../../tests/fixtures/test_text/adjacent_markdown.py.txt)
-must trigger findings on lines 2, 3 and 4. Copy the example unchanged to a
-tracked Python file in the temporary repository. Adding a leading blank
-line would shift all three diagnostics.
+Keep [Python inputs](../../fixtures/test_text/) separate from the tests that
+run them. Copy each input unchanged to a tracked test path in the temporary
+repository. This lets the checker process deliberately invalid formatting
+where the test expects it. The [Markdown example](../../fixtures/test_text/adjacent_markdown.py)
+must produce findings on lines 2, 3 and 4.
+
+Run lint and type checks on every example. Exclude a file from formatting
+only when formatting would change the behaviour being tested. The
+[format exclusions](../../pyproject.toml) preserve adjacent literals in
+`adjacent_markdown.py` and `joined_literals.py` and the outdented docstring
+in `aligned.py`. Ruff applies those exclusions even to explicitly named paths.
+New examples are formatted by default. See [Ruff’s settings](https://docs.astral.sh/ruff/settings/#format_exclude)
+and [Pylint’s hook configuration](https://github.com/pylint-dev/pylint/blob/main/.pre-commit-config.yaml).
 
 The lockfile selects the custom ty build on Linux x86-64 (glibc 2.35 or newer) and macOS on Intel and Apple silicon. Linux x86-64 systems with musl or older glibc cannot install this wheel and have no automatic fallback. Other operating system and architecture combinations use upstream ty. Linux CI runs the custom checks for every change.
 

@@ -717,6 +717,7 @@ def test_version_10_does_not_sort_before_version_9() -> None:
 - Name each test so a reader can tell what behaviour it checks and what outcome to expect. For a special case, name the wrong result it prevents.
 - Give fixtures and parameters names that explain their roles. If the test needs prose to explain its purpose, rename it or split it first.
 - Prefer a separate fixture file when a test depends on exact source layout, escape sequences or diagnostic positions. Keep short examples inline when their layout is incidental. For a linter test, copy the fixture unchanged to the filename the tool should inspect and assert the reported lines. See [Pylint’s functional tests](https://pylint.readthedocs.io/en/stable/development_guide/contributor_guide/tests/writing_test.html).
+- Check what each tool would change before excluding fixtures. Limit an exception to the tool and files that need it. Reserve a directory-wide exception for a directory dedicated to inputs that all need the same treatment. Keep test drivers and helpers under the usual checks.
 - Use an input on which the obvious approach gives the wrong answer.
 - Test empty input, both settings of each option and surprising results.
 - For conversions, convert the result back and check that you get the original.
