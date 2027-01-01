@@ -3,5 +3,10 @@
   "release-type": "python",
   "separate-pull-requests": true,
   "include-component-in-tag": true,
-  "packages": {}
+  "packages": {
+    "tools/search": {
+      "release-type": "python",
+      "package-name": "retrieval"
+    }
+  }
 }
