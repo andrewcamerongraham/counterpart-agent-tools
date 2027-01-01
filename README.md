@@ -9,6 +9,17 @@ Each tool is a small, typed command-line program with a thin [Agent Skills](http
 
 **Status:** early. Every unit is built from a ticket in this repository's issue tracker; nothing is released yet.
 
+## Retrieval evaluations
+
+[Counterpart Retrieval](tools/search/README.md#launch-an-agent-with-the-full-path-index)
+can supply an approved path inventory to a host’s system instructions.
+Across 60 local review trials, all 12 agents without an initial index fetched
+it first. No agent with an index fetched it twice. A separate experiment
+forced 18 compactions and exposed a failure when a resume omitted developer
+instructions. See [results and limits](tools/search/README.md#evaluation-results)
+and [how to rerun the evaluations](evals/retrieval/README.md).
+Live agent trials stay local. CI checks the offline tools.
+
 ## Development
 
 The repository uses a uv workspace. Python requires 3.14 or later. Pytest collects both `tools` and root `tests`.

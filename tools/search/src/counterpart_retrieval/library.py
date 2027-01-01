@@ -5,6 +5,7 @@
 import hashlib
 import json
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
 
@@ -41,10 +42,90 @@ def _saved_documents(response: dict[str, object]) -> set[tuple[str, str]]:
     return {_identity(row) for row in cast(list[object], rows) if isinstance(row, dict)}
 
 
-def _identify(rows: list[dict[str, object]]) -> None:
+def identify(rows: list[dict[str, object]]) -> None:
     stamp = _stamp(rows)
     for row in rows:
         row["selection"] = stamp
+
+
+def document_info(source: Source, path: str, data: bytes) -> dict[str, object]:
+    return {
+        "source": source.name,
+        "version": source.version,
+        "collection": source.collection,
+        "path": path,
+        "package": source.package(path),
+        "document_sha256": digest(data),
+        "empty": not data,
+    }
+
+
+@attrs.frozen(kw_only=True)
+class LiteralOutcome(SearchOutcome):
+    """A bounded list of matching lines within a known document scope."""
+
+    documents_checked: int
+    exhaustive: bool
+
+
+def _matching_passages(
+    files: list[tuple[Source, str]], terms: list[str]
+) -> Iterator[tuple[dict[str, object], PassageRecord]]:
+    for source, path in files:
+        data = source.read(path)
+        text = data.decode("utf-8")
+        if not any(term in text for term in terms):
+            continue
+        info = document_info(source, path, data)
+        for row in snapshot_bytes(source.collection, path, data)[1:]:
+            record = parse_passage(row)
+            if any(term in record.text for term in terms):
+                yield info, record
+
+
+def literal_search(scope: Scope, terms: list[str], limit: int) -> LiteralOutcome:
+    """Search exact lines, splitting only matching documents into passages."""
+    if limit < 1 or not terms or any(not t or "\n" in t for t in terms):
+        raise ValueError("use nonempty single-line literals and a positive limit")
+    files = scope.files(None, local=False)
+    hits: list[dict[str, object]] = []
+    served: list[tuple[str, str, str]] = []
+    exhaustive = True
+    for info, record in _matching_passages(files, terms):
+        start = cast(int, record.locator["start"])
+        lines = []
+        for number, line in enumerate(record.text.split("\n"), start):
+            if not any(term in line for term in terms):
+                continue
+            if limit == 0:
+                exhaustive = False
+                break
+            lines.append(f"{number}: {line}")
+            limit -= 1
+        if not lines:
+            continue
+        hits.append(
+            {
+                **info,
+                "position": len(hits) + 1,
+                "id": record.id,
+                "title": record.title,
+                "locator": record.locator,
+                "sha256": record.sha256,
+                "snippet": "\n".join(lines),
+            }
+        )
+        served.append((record.collection, record.id, record.sha256))
+    identify(hits)
+    return LiteralOutcome(
+        status="COMPLETE",
+        notices=[],
+        hits=hits,
+        exit_code=0,
+        served=tuple(served),
+        documents_checked=len(files),
+        exhaustive=exhaustive,
+    )
 
 
 @attrs.frozen
@@ -70,15 +151,7 @@ class Library:
             if requested is not None and (source.name, path) not in requested:
                 continue
             data = source.read(path)
-            info: dict[str, object] = {
-                "source": source.name,
-                "version": source.version,
-                "collection": source.collection,
-                "path": path,
-                "package": source.package(path),
-                "document_sha256": digest(data),
-                "empty": not data,
-            }
+            info = document_info(source, path, data)
             self.documents.append(info)
             if data and headings:
                 self._add(source, path, data, info, shards or {})
@@ -162,7 +235,7 @@ class Library:
             {**self.headings[c, i], **hit}
             for (c, i, _), hit in zip(outcome.served, outcome.hits, strict=True)
         ]
-        _identify(hits)
+        identify(hits)
         return attrs.evolve(outcome, hits=hits)
 
     def _saved(self, response: dict[str, object]) -> list[Key]:
@@ -217,9 +290,9 @@ class Library:
         order = self._saved(response) if response is not None else list(self.headings)
         if named.active():
             named.validate(results)
-            return named.resolve(self.connection, [], order)
+            return named.resolve(self.connection, [], list(dict.fromkeys(order)))
         by_id: dict[str, list[Key]] = {}
-        for key in order:
+        for key in dict.fromkeys(order):
             by_id.setdefault(key[1], []).append(key)
         if selection is not None:
             aliases = {

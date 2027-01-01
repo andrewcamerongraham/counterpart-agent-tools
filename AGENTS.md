@@ -24,3 +24,14 @@ Read the [shared standards](docs/standards/README.md) for the work you are doing
 
 - Never commit a secret of any kind. Tools read secrets from the environment at run time.
 - Adding or installing any package needs the maintainer's explicit approval. Reproducing the committed `uv.lock` does not.
+
+## Repository documentation
+
+If the repository index is missing, get it with `counterpart-retrieval index --paths` (the docs index tool). Reuse a supplied index.
+
+For a large tree, scope the listing to the relevant directory. Batch related topics in `evidence` and check exact identifiers with literal search. Read the governing source and exceptions before deciding.
+
+Run the command in the locked workspace. If no local model is configured,
+use `evidence --keyword`. Retrieve full passages with `get` and combine
+positions or ranges in one call. Check that a saved index still applies
+after a document changes.

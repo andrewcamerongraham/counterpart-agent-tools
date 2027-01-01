@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from counterpart_retrieval import agent_response, response_pages
 
 
 def _git(root: Path, *args: str) -> str:
@@ -209,6 +210,14 @@ def test_offline_dependency(project: Path) -> None:
         """)
     config.write_text(settings, encoding="utf-8")
     flags = ["--sources", str(config)]
+    assert json.loads(_run(project, "index", "--paths", *flags)) == {
+        "project": ["README.md", "docs/guide.md", "tools/core/README.md"],
+        "shared": ["README.md"],
+    }
+    scoped = _run(
+        project, "evidence", "--directory", ".", "--keyword", *flags, "needle"
+    )
+    assert {row["source"] for row in _rows(scoped)} == {"project"}
     approved = _run(project, "index", ".", "--repo", "shared", *flags)
     assert [d["path"] for d in _rows(approved, "documents")] == ["README.md"]
     assert _run(project, "index", "docs", *flags) == _run(project, "index", "docs")
@@ -404,6 +413,7 @@ def test_directory_inventory_and_ordered_selection(project: Path) -> None:
     (project / "docs-old/old.md").write_bytes(b"# Old")
     (project / "docs/link.md").symlink_to(project / "README.md")
     paths = ["docs/guide.md", "docs/reference/api.md"]
+    assert json.loads(_run(nested, "index", "--paths", "docs/")) == {"project": paths}
     listing = _run(nested, "index", "docs/")
     assert [d["path"] for d in _rows(listing, "documents")] == paths
     assert "hits" not in json.loads(listing)
@@ -428,3 +438,280 @@ def test_directory_refuses_invalid_scope(project: Path) -> None:
         _run(project, "index", path, ok=False)
     _run(project, "index", "docs", "--document", "docs/guide.md", ok=False)
     _run(project, "index", "docs", "--package", "my-core", ok=False)
+
+
+def test_paths_discover_without_decoding_documents(project: Path) -> None:
+    (project / "docs/broken.md").write_bytes(bytes([255]))
+    assert json.loads(_run(project, "index", "docs", "--paths")) == {
+        "project": ["docs/broken.md", "docs/guide.md"]
+    }
+    assert json.loads(_run(project, "index", "--paths", "--package", "my-core")) == {
+        "project": ["tools/core/README.md"]
+    }
+    for flags in (["--headings"], ["--document", "README.md"], ["--shards", "missing"]):
+        _run(project, "index", "--paths", *flags, ok=False)
+
+
+def test_text_preserves_passages_in_selection_order(project: Path) -> None:
+    path = "docs/guide.md"
+    args = ("get", path, "--select", "2,1")
+    records = [json.loads(line) for line in _run(project, *args).splitlines()]
+    output = _run(project, *args, "--text")
+    for record in records:
+        location = record["locator"]
+        header = (
+            f"project / {path} L{location['start']}-{location['end']}"
+            f" · {record['title']}"
+        )
+        assert (header + "\n" + record["text"]).encode() in output
+    assert output.index(b"last") < output.index(b"needle")
+    events = (project / "events").read_bytes().splitlines()
+    assert [json.loads(e)["sha256"] for e in events] == [
+        r["sha256"] for r in records
+    ] * 2
+    _run(
+        project,
+        *args,
+        "--text",
+        "--expect-sha",
+        records[0]["sha256"],
+        "--expect-sha",
+        "0" * 64,
+        ok=False,
+    )
+    assert (project / "events").read_bytes().splitlines() == events
+    assert _run(project, "get", path, "--text") == (project / path).read_bytes()
+
+
+def test_response_pages_preserve_the_original_snapshot(project: Path) -> None:
+    path = "docs/guide.md"
+    body = "🍁" * 30000
+    (project / path).write_text(body, encoding="utf-8")
+    response = _run(project, "get", path, "--text", "--select", "1").decode()
+    pages = response_pages(response, 12000)
+    (project / path).write_text("changed", encoding="utf-8")
+    assert len(pages) == 3
+    assert all(len(page) <= 12000 for page in pages)
+    assert "".join(pages) == response
+    assert body in response
+    assert response_pages("first\nsecond", 8) == ["first\n", "second"]
+    assert response_pages("", 1) == [""]
+    with pytest.raises(ValueError, match="positive"):
+        response_pages("text", 0)
+
+
+def test_text_uses_saved_positions_and_rejects_changed_results(project: Path) -> None:
+    hits = _run(project, "search", "needle")
+    assert len(_rows(hits)) == 2
+    args = ("get", "--text", "--results", "-", "--select", "2,1")
+    output = _run(project, *args, stdin=hits.decode()).decode()
+    second, first = [str(hit["path"]) for hit in _rows(hits)]
+    assert output.index(first) < output.index(second)
+    (project / second).write_text("changed", encoding="utf-8")
+    _run(project, *args, stdin=hits.decode(), ok=False)
+    _run(project, "--db", "feed.db", "get", "--text", "--id", "1", ok=False)
+
+
+def test_literal_lines_keep_one_selectable_hit_per_passage(project: Path) -> None:
+    rows = ["row [A.1]", "row [Ax1]", "row [a.1]", "row [B.2]"]
+    path = project / "docs/list.md"
+    path.write_text("\n".join(["# List", *rows, "# Next", rows[0]]), encoding="utf-8")
+    output = _run(project, "search", "--literal", "[B.2]", "[A.1]", "A.1")
+    hits = _rows(output)
+    assert [h["position"] for h in hits] == [1, 2]
+    assert str(hits[0]["snippet"]).splitlines() == ["2: row [A.1]", "5: row [B.2]"]
+    assert hits[1]["snippet"] == "7: row [A.1]"
+    events = [json.loads(e) for e in (project / "events").read_bytes().splitlines()]
+    assert [e["event"] for e in events] == ["search_hit"] * 2
+    assert [e["sha256"] for e in events] == [h["sha256"] for h in hits]
+    args = ("get", "--results", "-", "--select", "2,1", "--text")
+    full = _run(project, *args, stdin=output.decode())
+    assert full.index(b"# Next") < full.index(b"# List")
+    assert b"row [Ax1]" in full
+    path.write_text("changed", encoding="utf-8")
+    _run(project, *args, stdin=output.decode(), ok=False)
+
+
+def test_literal_search_reports_boundaries(project: Path) -> None:
+    args = ("search", "--literal", "--limit", "1")
+    absent = json.loads(_run(project, *args, "needle."))
+    assert absent["hits"] == []
+    assert absent["documents_checked"] == 3
+    assert absent["exhaustive"] is True
+    one = json.loads(_run(project, *args, "needle", "--package", "my-core"))
+    assert len(one["hits"]) == 1
+    assert one["exhaustive"] is True
+    assert one["documents_checked"] == 1
+    limited = json.loads(_run(project, *args, "needle"))
+    assert limited["exhaustive"] is False
+    assert len(limited["hits"]) == 1
+    (project / "docs/options.md").write_text("--flag --flag", encoding="utf-8")
+    dashed = json.loads(_run(project, *args, "--", "--flag"))
+    assert dashed["exhaustive"] is True
+    assert dashed["hits"][0]["snippet"] == "1: --flag --flag"
+    _run(project, *args, "", ok=False)
+    _run(project, *args, "needle", "--ranker", "keyword", ok=False)
+    _run(project, "--db", "feed.db", *args, "needle", ok=False)
+
+
+def test_agent_response_keeps_large_results_in_separate_files(project: Path) -> None:
+    text = _run(project, "get", "docs/guide.md").decode()
+    assert agent_response(text, directory=project, inline_limit=len(text)) == text
+    first = agent_response(text, directory=project, inline_limit=len(text) - 1)
+    second = agent_response("🍁", directory=project, inline_limit=0)
+    assert isinstance(first, Path)
+    assert isinstance(second, Path)
+    assert first != second
+    assert first.parent == second.parent == project
+    assert first.read_bytes() == text.encode()
+    assert second.read_bytes() == "🍁".encode()
+    if os.name == "posix":
+        assert first.stat().st_mode & 0o077 == 0
+    with pytest.raises(ValueError, match="negative"):
+        agent_response(text, directory=project, inline_limit=-1)
+
+
+def test_default_delivery_boundary_preserves_text(tmp_path: Path) -> None:
+    limit = "🍁" * 12_000
+    assert agent_response(limit, directory=tmp_path) == limit
+    saved = agent_response(limit + "!", directory=tmp_path)
+    assert isinstance(saved, Path)
+    assert saved.read_bytes() == (limit + "!").encode()
+
+
+def test_evidence_refresh_and_exact_ranges(project: Path) -> None:
+    def lookup() -> list[dict[str, object]]:
+        return _rows(_run(project, "evidence", "--keyword", "needle", "last"))
+
+    results = lookup()
+    assert {hit["title"] for hit in results} == {"One", "42", "(preamble)"}
+    guide = project / "docs/guide.md"
+    guide.write_text("# Replace\nnew needle")
+    assert {hit["title"] for hit in lookup()} == {"Replace", "(preamble)"}
+    guide.unlink()
+    assert [hit["path"] for hit in lookup()] == ["tools/core/README.md"]
+    assert not _rows(_run(project, "evidence", "--keyword", "hidden"))
+    _run(project, "evidence", "--keyword", "--limit", "0", "needle", ok=False)
+
+
+def test_evidence_retrieves_whole_matching_lines(project: Path) -> None:
+    long = "x" * 2000
+    (project / "docs/guide.md").write_text(
+        textwrap.dedent(f"""\
+        # One
+        {long}
+        unique line
+        """)
+    )
+    hits = _rows(_run(project, "evidence", "--keyword", "unique"))
+    assert len(hits) == 1
+    assert hits[0]["snippet"] == "unique line"
+    assert (hits[0]["start"], hits[0]["end"]) == (3, 3)
+    assert "search_hit" in (project / "events").read_text()
+
+
+def test_evidence_results_follow_current_documents(project: Path) -> None:
+    saved = _run(project, "evidence", "--keyword", "needle")
+    args = ("get", "--results", "-", "--select", "2,1")
+    rows = _run(project, *args, stdin=saved.decode())
+    assert [json.loads(r)["id"] for r in rows.splitlines()] == [
+        h["id"] for h in reversed(_rows(saved))
+    ]
+    (project / "docs/guide.md").unlink()
+    _run(project, *args, stdin=saved.decode(), ok=False)
+
+
+def test_repeated_templates_keep_distinct_evidence_visible(project: Path) -> None:
+    repeated = "The permit must be renewed before the shipment leaves. " * 3
+    for i in range(4):
+        (project / f"list{i}.md").write_text(f"# Permit\n{repeated}")
+    (project / "other.md").write_text("A permit also needs a witness. " + "a " * 200)
+    hits = _rows(_run(project, "evidence", "--keyword", "permit"))
+    assert hits[1]["path"] == "other.md"
+    assert len(hits) == 5
+
+
+def test_unconfigured_semantic_provider_is_explicit(project: Path) -> None:
+    run = subprocess.run(
+        ["counterpart-retrieval", "evidence", "rescue"],
+        env={k: v for k, v in os.environ.items() if k != "COUNTERPART_EMBEDDER"},
+        cwd=project,
+        check=False,
+        capture_output=True,
+    )
+    assert run.returncode and not run.stdout
+    assert b"--keyword" in run.stderr
+
+
+def test_numeric_rules_remain_distinct(project: Path) -> None:
+    repeated = "The permit must be renewed before the shipment leaves. " * 3
+    for day in (14, 15):
+        (project / f"day{day}.md").write_text(f"# Permit\n{repeated} March {day}")
+    (project / "other.md").write_text("A permit also needs a witness. " + "a " * 200)
+    rows = _rows(_run(project, "evidence", "--keyword", "--limit", "2", "permit March"))
+    assert {row["path"] for row in rows} == {"day14.md", "day15.md"}
+
+
+def test_multiple_blocks_one_passage(project: Path) -> None:
+    padding = "x" * 1295
+    (project / "docs/guide.md").write_text(
+        textwrap.dedent(f"""\
+        # A
+        alpha {padding}
+        alpha {padding}
+        # B
+        bravo
+        """)
+    )
+    saved = _run(project, "evidence", "--keyword", "alpha", "bravo")
+    rows = _rows(saved)
+    assert [row["title"] for row in rows] == ["A", "B", "A"]
+    args = ("get", "--results", "-")
+    output = _run(
+        project, *args, "--from-title", "A", "--to-title", "B", stdin=saved.decode()
+    )
+    assert len(output.splitlines()) == 2
+    by_id = _run(project, *args, "--id", str(rows[0]["id"]), stdin=saved.decode())
+    third = _run(project, *args, "--select", "3", stdin=saved.decode())
+    assert by_id == third
+
+
+def test_managed_launch_keeps_task_separate(tmp_path: Path) -> None:
+    repo = tmp_path / "project"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "a b.md").write_text("# Body stays private")
+    trusted = tmp_path / "approved.json"
+    index = _run(repo, "index", "--paths")
+    trusted.write_bytes(index)
+    args = ("launch", "--trusted-index", str(trusted), "--")
+    task = "A separate task with {index_file}"
+    output = _run(repo, *args, "cat", "{index_file}", "-", stdin=task)
+    assert output.endswith(index + task.encode())
+    assert b"Body stays private" not in output
+    temporary = _run(repo, *args, "echo", "{index_file}").decode().strip()
+    assert Path(temporary).is_absolute()
+    assert not Path(temporary).exists()
+    _run(repo, *args, "echo", "missing", ok=False)
+    _run(repo, *args, "echo", "{index_file}", "{index_file}", ok=False)
+    (repo / "new.md").write_text("# Changed paths")
+    _run(repo, *args, "cat", "{index_file}", ok=False)
+    trusted.write_bytes(_run(repo, "index", "--paths"))
+    assert b"new.md" in _run(repo, *args, "cat", "{index_file}")
+
+
+def test_managed_launch_rejects_checkout_approval(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "rules.md").write_text("# Rules")
+    approved = tmp_path / "approval.json"
+    approved.write_bytes(_run(tmp_path, "index", "--paths"))
+    _run(
+        tmp_path,
+        "launch",
+        "--trusted-index",
+        str(approved),
+        "--",
+        "cat",
+        "{index_file}",
+        ok=False,
+    )

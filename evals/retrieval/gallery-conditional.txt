@@ -1,0 +1,3 @@
+## Repository documentation
+
+Reuse any index already supplied. When you need to browse unfamiliar documentation, use `counterpart-retrieval index --paths` (the docs index tool), scoped to a directory when possible. Skip the listing for a known path or a direct search. Batch related topics in `evidence` and check exact identifiers with literal search. Read the governing source and exceptions before deciding.

@@ -1,0 +1,3 @@
+## Repository documentation
+
+When exploring unfamiliar documentation, start with `counterpart-retrieval index --paths` (the docs index tool). Scope to a directory if known. Reuse an index already in context. For known documents go directly to the source. Batch related topics with evidence for unfamiliar wording. Use literal search for exact identifiers. Verify the governing passages before deciding.

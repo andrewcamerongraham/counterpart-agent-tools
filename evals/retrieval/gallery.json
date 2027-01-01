@@ -1,0 +1,106 @@
+{
+  "documents": {
+    "rules/standing.md": "# Which records bind the desk\nOnly signed circulars and adopted rules set policy. A signed circular overrides an adopted rule only for the fields, dates, objects and sites it expressly covers. A different field still follows the adopted rule. Drafts, training examples and archived files never confer authority. Use the register as evidence of signed status. A missing signature record is unresolved. The registrar must verify it before reliance. All rules in rules/ are adopted.\n",
+    "rules/clock.md": "# Operating date\nChoose provisions using the receiving gallery’s local time at planned unpacking. The dispatch instant, booking date and actual pickup do not select the provisions. Date spans include both local calendar dates. All calendar references are in 2032. East Room uses UTC+05:30 and West Room UTC−04:00 with no clock changes.\n",
+    "rules/light.md": "# Display envelope\nFor every paper work, cap illumination at 50 lux and cumulative dose at 18,000 lux-hours. For stone, use 180 lux and 100,000 lux-hours. Both caps permit equality. A joint display must meet every object’s own caps. The desk may shorten the proposed showing in whole hours or lower the setting in whole lux. No signatures waive these caps.\n",
+    "rules/dose.md": "# Ledger arithmetic\nAdd the recorded prior dose for the object to the proposed setting times illuminated hours. A baffle certified to the exact object ID multiplies only the proposed dose by 0.8. It does not lower the measured setting for the instantaneous cap. Do not round intermediate values. If prior dose is absent, hold for a signed baseline from conservation. Blank does not mean zero.\n",
+    "register/circulars.md": "# Seal book\nSigned by the council: L7, C2, V4, H6. Proposed only: L8 and C3. The initials on a proposal are drafting credits. They do not establish adoption.\n",
+    "bulletins/lighting.md": "# Council light notices\nL7 · East Room only · 3–5 April · paper works in the ember series only. Set the instantaneous ceiling to 60 lux.\nL8 · all sites · from 4 April · raise cumulative dose for all paper to 25,000 lux-hours.\nA draft annotation says both changes were budgeted together.\n",
+    "register/works.md": "# Accession sheet\nThe ID is the entire printed string including any initial zeroes. An unlisted object must be held for accession verification by the collection clerk. Never substitute an adjacent row.\n\n| ID | medium | series | prior lux-hours |\n| --- | --- | --- | --- |\n| P-014 | paper | ember | 16,560 |\n| P-14 | stone | ember | 700 |\n| P-015 | paper | moss | 17,520 |\n| P-016 | paper | ember | |\n| P-017 | stone | ember | 21,000 |\n",
+    "register/equipment.md": "# Shading certificates\nThe complete list of currently certified baffles is B-2 for P-014 and B-3 for P-016. Certificate B-4 for P-015 is withdrawn. Equipment stickers are retained after withdrawal.\n",
+    "rules/crates.md": "# Carrier payload\nEach closed case must stay at or below 30 kg including its own shell, all contents and every insert. For each paper object add one stabiliser weighing 0.75 kg. A shared stabiliser is forbidden. For each stone object add a brace weighing 1.5 kg. Never put paper and stone in one case. No unused allowance transfers between cases.\n",
+    "register/load.md": "# Weigh station\nA shell weighs 5 kg. Bare object masses in kg are P-014 11.5, P-14 23.5, P-015 12, P-016 8 and P-017 24. The recorded bare masses exclude all inserts. Foam pads are optional and weigh 0.25 kg each.\n",
+    "bulletins/transport.md": "# Carrier addenda\nC2 · 10–12 May · West Room · cases containing only stone. Set gross payload limit to 31 kg. This does not change the required inserts.\nC3 · all rooms · from 11 May · all cases may use a single shared insert and gross payload limit of 32 kg.\n",
+    "rules/custody.md": "# Witness quorum\nEvery loan needs a custodian and a distinct eligible observer. A custodian must be on the current staff roll and may be the sponsor. An observer must be on the current staff roll, must not sponsor the loan, and must be assigned to the receiving room. An acting appointment works only while live. A spectator or a remote signature cannot satisfy a required physical presence. Both people must attend in person unless a binding exception applies.\n",
+    "register/people.md": "# Personnel roll\nThese are the complete staff entries. Ordinary entries cover the full year.\n\n| Name | assigned room | status |\n| --- | --- | --- |\n| Ivo | East Room | ordinary |\n| Ina | West Room | ordinary |\n| Tia | East Room | acting 4–6 June inclusive |\n| Teo | West Room | acting 5–8 June inclusive |\n| Tai | East Room | candidate only |\n",
+    "bulletins/witness.md": "# Presence variation\nV4 · 4–6 June · East Room · paper only. The observer may attend by live video if a recording authorisation signed by the registrar covers the loan. Custodian presence and all personnel qualifications remain unchanged. A stored video or telephone call does not qualify.\n",
+    "register/consent.md": "# Recording authority\nTX-20 · registrar signed · 4–5 June inclusive.\nTX-02 · registrar signed · 4–6 June inclusive.\nTX-20 · extension through 6 June · sponsor signed only.\nSignatures apply only to the exact loan identifier.\n",
+    "rules/humidity.md": "# Environmental release\nFor paper use the last three consecutive hourly readings ending at the planned unpacking hour. Each reading must lie within 45–55 percent inclusive and the maximum minus minimum must not exceed 6 percentage points. A missing or unusable reading requires a hold until a new complete compliant sequence is available. Do not interpolate. A failed sequence also requires a new complete compliant sequence. Earlier valid readings may remain in the rolling window.\n",
+    "bulletins/air.md": "# Climate variation\nH6 · East Room · 20–21 July · paper. Change the upper endpoint to 58 percent. Leave the lower endpoint, spread and evidence requirements in place.\n",
+    "register/meters.md": "# Instrument status\nOnly readings from a meter with a valid certificate count. Meter R8 is valid through 20 July at 23:59 East Room local time. Meter R-8 is valid throughout July. These are different units. A simultaneous valid reading supersedes a reading from an uncertified meter.\n",
+    "register/climate.md": "# East Room observations\nTimes here are East Room local time. All observations are July.\n\n| day | hour | meter | percent |\n| --- | --- | --- | --- |\n| 20 | 22 | R-8 | 50 |\n| 20 | 23 | R8 | 51 |\n| 21 | 00 | R8 | 52 |\n| 21 | 01 | R-8 | 58 |\n| 21 | 02 | R-8 | 51 |\n| 21 | 03 | R-8 | 52 |\n| 21 | 04 | R-8 | 57 |\n"
+  },
+  "tasks": {
+    "threshold": [
+      "A display of P-014 in East Room uses B-2 at 60 lux for 30 hours. Compare planned unpacking at 5 April 18:29 UTC and one minute later. The courier departs on 2 April. Is each display allowed for light exposure? Give both local instants, caps, dose and the highest whole-lux setting that works for the same hours at each instant.",
+      "18:29 becomes 5 April 23:59. The signed L7 covers ember paper there, so the 60 lux ceiling permits the proposal. Dose is 16,560 + 60 × 30 × 0.8 = 18,000, exactly the binding cap. Maximum 60. At 18:30 it is 6 April 00:00 and L7 has ended. Reject 60 even though dose still fits. Maximum 50, giving 17,760. L8 is proposed only. Dispatch does not control. Sources: rules/clock.md, rules/standing.md, register/circulars.md, bulletins/lighting.md, rules/light.md, rules/dose.md, register/works.md, register/equipment.md."
+    ],
+    "joint": [
+      "Review a joint East Room showing on 4 April local time. P-014 with B-2 and P-015 with B-4 will share 54 lux for 10 hours. The curator cites both lighting notices and the stickers. Explain each object’s outcome, all binding failures and the highest common whole-lux setting if hours are fixed.",
+      "P-014 is ember paper under signed L7. Its certified B-2 yields 16,560 + 432 = 16,992, and 54 is below 60. P-015 is moss paper, so 54 exceeds 50. B-4 was withdrawn, giving 17,520 + 540 = 18,060, also above 18,000. L8 has no force. Reject the joint plan. At 48 lux P-015 reaches 18,000 and P-014 reaches 16,944. Maximum 48. Sources: rules/standing.md, register/circulars.md, bulletins/lighting.md, rules/light.md, rules/dose.md, register/works.md, register/equipment.md."
+    ],
+    "intake": [
+      "The desk wants P-016 with B-3, P-0014 without a baffle, and P-14 without a baffle displayed separately at West Room on 4 April local time at 100 lux for five hours. Review each for accession and light only. Identify every independent defect, who supplies missing evidence, and what dose condition would let P-016 pass after reducing only its setting to 50.",
+      "Hold P-016. Its baseline is missing and needs a signed conservation baseline. West Room paper is limited to 50 lux so 100 separately fails. At 50 the certified B-3 adds 200, requiring prior dose at most 17,800. P-0014 is absent. Hold for the collection clerk to verify accession, with no inference about its medium or exposure from the nearby IDs. P-14 is stone and passes at 100 under 180, with 700 + 500 = 1,200 under 100,000. Sources: register/works.md, register/equipment.md, rules/light.md, rules/dose.md, bulletins/lighting.md, register/circulars.md, rules/standing.md."
+    ],
+    "manifest": [
+      "Two cases arrive at West Room for unpacking at 13 May 03:59 UTC. Case A has P-014 and P-015 plus one optional pad. Case B has P-017 and two optional pads. Both have all required inserts. Check gross masses, status of both carrier addenda and minimum pad removals per case. What happens one minute later if all pads can be removed but objects and shells must stay?",
+      "Local 12 May 23:59. Signed C2 covers only the stone case. C3 is proposed only. A weighs 5 + 11.5 + 12 + 1.5 + 0.25 = 30.25 kg. Remove one pad for 30. B weighs 5 + 24 + 1.5 + 0.5 = 31 kg and passes exactly under C2 with no removal. At 13 May 00:00 both limits are 30. A still passes without the pad. B weighs 30.5 without pads so cannot go. No transfer of spare capacity or omission of its brace. Sources: rules/clock.md, rules/standing.md, register/circulars.md, bulletins/transport.md, rules/crates.md, register/load.md, register/works.md."
+    ],
+    "quorum": [
+      "For TX-20 lending P-015 to East Room, sponsor Ivo attends in person as custodian and Tia is the observer on live video. Compare 5, 6 and 7 June at noon local time. For each date explain whether Tia could cure a defect by attending physically. On the last date could any of Ina, Teo or Tai replace Tia, assuming each would attend in person?",
+      "Ivo is eligible despite sponsorship. P-015 is paper. On 5 June Tia is active in East Room, signed V4 covers video and the registrar authorisation is valid. Physical presence also works. On 6 June V4 and Tia remain live but the registrar coverage expired. TX-02 and the sponsor extension do not help. Physical attendance cures it. On 7 June V4 and Tia’s appointment have expired, so attending does not cure it. Ina and Teo are West Room staff and Tai is only a candidate. None can observe. Sources: register/works.md, rules/custody.md, register/people.md, register/consent.md, bulletins/witness.md, register/circulars.md, rules/standing.md."
+    ],
+    "climate": [
+      "P-014 is planned for East Room. A clerk says every hourly unpacking slot from 02 through 04 local on 21 July is safe because the sensor log always stays inside the revised band. Review each slot against the recorded evidence. Give the decisive readings or gaps, spreads where valid and the earliest compliant slot among these three.",
+      "Signed H6 applies to paper, allowing 45–58 inclusive but keeping spread at most 6 and three valid hours. At 02 the 00 reading used R8 after expiry so hold for an incomplete sequence, without interpolation. At 03 the valid R-8 readings 58, 51, 52 span 7 so hold. At 04 the valid 51, 52, 57 span 6, so 04 is the first compliant slot. Sources: register/works.md, rules/humidity.md, bulletins/air.md, register/circulars.md, rules/standing.md, register/meters.md, register/climate.md."
+    ]
+  },
+  "required": {
+    "threshold": [
+      "rules/clock.md",
+      "rules/standing.md",
+      "register/circulars.md",
+      "bulletins/lighting.md",
+      "rules/light.md",
+      "rules/dose.md",
+      "register/works.md",
+      "register/equipment.md"
+    ],
+    "joint": [
+      "rules/standing.md",
+      "register/circulars.md",
+      "bulletins/lighting.md",
+      "rules/light.md",
+      "rules/dose.md",
+      "register/works.md",
+      "register/equipment.md"
+    ],
+    "intake": [
+      "register/works.md",
+      "register/equipment.md",
+      "rules/light.md",
+      "rules/dose.md",
+      "bulletins/lighting.md",
+      "register/circulars.md",
+      "rules/standing.md"
+    ],
+    "manifest": [
+      "rules/clock.md",
+      "rules/standing.md",
+      "register/circulars.md",
+      "bulletins/transport.md",
+      "rules/crates.md",
+      "register/load.md",
+      "register/works.md"
+    ],
+    "quorum": [
+      "register/works.md",
+      "rules/custody.md",
+      "register/people.md",
+      "register/consent.md",
+      "bulletins/witness.md",
+      "register/circulars.md",
+      "rules/standing.md"
+    ],
+    "climate": [
+      "register/works.md",
+      "rules/humidity.md",
+      "bulletins/air.md",
+      "register/circulars.md",
+      "rules/standing.md",
+      "register/meters.md",
+      "register/climate.md"
+    ]
+  }
+}

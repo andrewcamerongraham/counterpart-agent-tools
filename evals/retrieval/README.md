@@ -210,3 +210,168 @@ and head revisions and provider receipts privately. Share sanitized aggregates.
 Rerun stale comparisons and rebaseline on model changes. Add a versioned case
 for every confirmed regression and explain retirements. Set thresholds only
 after measuring baselines and checking unseen cases. Evidence remains advisory.
+
+## Harbor comparison
+
+Use `python evals/retrieval/prepare.py RUN` in the locked workspace.
+Choose a new private directory outside the checkout. This creates a
+104-document synthetic repository, a rendered index for eight governing
+documents, and two schedules. Keep the answer key, schedules and traces
+outside the agent's view. The other 96 documents repeat obsolete guidance.
+This deliberately tests duplicate results and status conflicts. It does
+not estimate the mix of documents in a typical repository.
+
+Run each row in a fresh local session at the same model and effort. Expose
+only read-only file listing, ripgrep with context, line reads and complete
+result paging. Save oversized results to session files and allow the agent
+to read ranges. Record tool requests, errors and delivered content. Restrict
+the corpus to the prepared documents. Do not run models in CI.
+
+- `grep` has only those tools.
+- `keyword` adds batched `evidence --keyword`.
+- `ours` adds batched hybrid evidence with a pinned local provider.
+- `zg` uses Zvec-Grep with local hybrid search and query fusion.
+- `rendered` gives the hybrid agent the generated index in the initial prompt.
+
+Give each search route the same topic tool name and description. Request
+a concise decision, paths and exact headings. Ask the agent to verify
+dates, exceptions and missing evidence and to batch related topics.
+Blind the grader to the route, model and usage. Check each answer against
+the key and current sources. Require correct decisions, supporting citations
+and zero material false claims. Track actual tool use independently.
+
+`python evals/retrieval/compare.py RESULTS.csv` checks the 80 initial trials.
+Use the header below, one unique run ID per trial and the suite digest
+from the schedule.
+
+```csv
+suite,case,repeat,arm,model,run,pass,used,fresh,cached,output,calls,ms,peak,warnings
+```
+
+Pass and used are binary. Fresh is input minus cached input. Count output
+once, including reasoning. Peak is the largest single request including its
+output. Record wall time in milliseconds and count truncation warnings.
+Compare the cost of all attempts alongside token differences where both
+routes passed. A missing call counts against adoption even for a correct answer.
+
+The follow-up schedule keeps revised ranking separate from the baseline.
+`revised` repeats hybrid on the eight development questions. Four transfer
+questions use the updated hybrid, grep and Zvec twice. `guided` adds the
+index to revised hybrid and `directory` adds it to grep. Both repeat twice
+on development questions and once on transfer questions. Report those
+groups separately. Pass both schedules in a single CSV to
+`python evals/retrieval/compare.py --followup ALL.csv` for the full study. Record the tool revision, model, provider revision and prompt
+alongside each run. These public questions become regression tests once
+used for tuning. Reserve new documents and questions for release decisions.
+
+### Separate ranking from answer quality
+
+Run `python evals/retrieval/probe.py RUN --keyword` and repeat without
+`--keyword` with a trusted provider configured. Each query uses eight
+slots. The probe checks every returned excerpt against the cited source
+lines. It measures how often required documents surface before follow-up
+and records the first matching rank for eight paraphrases. A document
+in the result set may still lack the decisive passage. Only the agent
+comparison tests whether the agent makes the right decision.
+
+### Check evidence even when answers all pass
+
+`python evals/retrieval/coverage_lines.py CASE TRACE` expects one JSON
+object per call with a boolean `error` and string `output`, in delivery order.
+It counts how many specified complete lines appear by the third call and
+the first call when all have appeared. Keep earlier calls and errors in the
+trace. File pointers do not count as the contents of a file. The check
+measures exposure to specific wording, so an equivalent excerpt may be
+sufficient for a correct answer and still miss a line. It cannot prove
+understanding or establish that a missing record was searched for exhaustively.
+
+## Gallery index delivery trial
+
+Run `python evals/retrieval/gallery.py RUN` outside agent sessions to prepare
+six decisions about museum loans. Use one fresh local session per scheduled
+row with its own working directory named by the run field. Give it only
+the scheduled prompt and its local instructions. Serve a separate copy of
+the 211 Markdown files through read-only tools. Keep the schedule, key,
+other sessions and traces inaccessible to the agent. No model runs in CI.
+
+All routes have the same path listing, index, topic search, literal search,
+read and result paging tools. The baseline has no navigation instruction.
+The directed route loads a frozen instruction from the working directory's
+`AGENTS.md`. The injected route includes the complete uncurated output of
+`counterpart-retrieval index --paths` in the initial prompt. Run twice per
+question and route. Verify the loaded instructions and the index bytes from
+recorded input, then check first call, repeated index calls and scope from
+actual tool requests. Separate model cache reads from fresh input and output.
+Record startup bytes, peak request, elapsed time, failed calls and total cost.
+
+Blind the grader to delivery route. Require the decisions, reasons and
+corrections in the question, credible supporting citations and no material
+false claims. Count the supplied list of supporting paths separately. The
+case writer included supporting authority references that may be unnecessary
+for an individual conclusion. Compare like questions and repetitions.
+
+For a separate follow-up use `python evals/retrieval/gallery.py NEW_RUN --conditional`.
+This produces twelve assignments that let the agent skip the index for direct
+lookups. Keep these results separate when the ranking algorithm changes too.
+The frozen instruction files preserve the interventions that were tested.
+
+### What if somebody skips the launcher?
+
+Use `python evals/retrieval/gallery.py NEW_RUN --delivery` for two shuffled
+rounds with the same ranker. Give each isolated session its scheduled
+prompt and local instructions. Only in trusted synthetic trials, pass the nonempty developer field through
+the host’s supported instruction channel. Record the actual role and model.
+Skip unsupported channels and label the missing comparison. Verify the inventory against the generated
+fixture before delivery. Never give ordinary repository paths this authority.
+Compare task injection, developer injection, developer injection with fallback,
+and fallback alone. A fifth group repeats task injection with the same fallback
+in its own shuffled batch. Check the initial input count separately from total usage.
+A successful fallback returns the complete listing. Record duplicate listings
+and distinguish scoped requests. Score answers independently of tool use.
+
+Use the [managed launcher](../../tools/search/README.md#launch-an-agent-with-the-full-path-index)
+for system instructions. The following launcher reproduces the **task delivery
+control** only. In a trusted checkout, inspect the full task first with
+`uv run --locked python evals/retrieval/launch.py --preview "Which rules apply?"`.
+To launch, replace `--preview` with `--` followed by your own trusted command
+and arguments. Choose a read-only agent that accepts a task on standard input.
+The launcher passes the complete prompt without a shell and returns the
+command’s exit status. It supplies no permissions, isolation or credentials.
+With no command it only prints the prompt. Run from the repository root.
+Use ordinary startup for large trees or sensitive paths. The inventory stays
+in task data and higher-priority instructions remain under the host’s control.
+
+### Does the inventory survive compaction?
+
+Use a fresh local session for each delivery route. Start with a synthetic
+repository containing 32 randomly named Markdown files. Use a new random
+suffix per file and record the exact JSON from `counterpart-retrieval index
+--paths`. Repeat with the full gallery inventory. The no-index control gets
+only the fallback. The task and developer arms each get one copy on a line
+by itself. For a developer arm use trusted fixture data only. Preserve the
+host's own system instructions.
+
+1. Ask for READY only. Verify no path was echoed or fetched.
+2. Force compaction using the host's own mechanism. Record a real compaction
+   event before the next question. A simulated summary or ordinary resume
+   does not count. Never resupply the index in the question.
+3. Ask for the entire original JSON object without tools, or UNKNOWN when
+   missing. Check the retained messages before the answer. Exclude assistant
+   answers and summaries. Repeat this step after a second forced compaction.
+4. In the control, require UNKNOWN twice. Then enable reads, ask the agent
+   to obtain the inventory and verify one successful index call and an exact
+   answer. Report this as recovery separately from retention.
+
+Run `python evals/retrieval/continuity.py TRIAL.json` offline per injected
+session. The host adapter exports `index` (parsed object), `role` (original
+message role) and `windows` (one entry per compaction). Each window needs a
+unique event `id`, retained `messages` with `role` and `text`, parsed `answer`
+and all `calls` made during recall. Export only synthetic inventory messages.
+Never copy private session context. Include the exact retained text, without
+reconstructing it from the launch payload. If the host cannot expose retained
+messages, report behavioural recall only. A missing event is inconclusive.
+
+Record host version, whether a resume re-applied configuration and the
+number of turns between compactions. Short forced windows do not establish
+retention after long use. Keep vendor-specific launch parameters outside
+the scorer and keep all live trials outside CI.

@@ -27,6 +27,14 @@ SPDX-FileCopyrightText = "2026 The counterpart-agent-tools contributors"
 SPDX-License-Identifier = "MPL-2.0"
 
 [[annotations]]
-path = ["evals/retrieval/cases.json"]
+path = [
+    "evals/retrieval/cases.json",
+    "evals/retrieval/gallery.json",
+    "evals/retrieval/gallery-conditional.txt",
+    "evals/retrieval/gallery-fallback.txt",
+    "evals/retrieval/gallery-instruction.txt",
+    "evals/retrieval/harbor.json",
+    "evals/retrieval/probes.json",
+]
 SPDX-FileCopyrightText = "2027 The counterpart-agent-tools contributors"
 SPDX-License-Identifier = "MPL-2.0"

@@ -23,25 +23,106 @@ counterpart-retrieval --version
 
 Change the tag in the install command and run it again.
 
+## Launch an agent with the full path index
+
+Managed hosts should append the complete path inventory to their system
+instructions on **every launch and resume**. Keep the task separate. Preserve
+the host’s existing instructions. Choose a trusted host command that accepts
+an additional instruction file. The launcher supplies one file argument and
+inherits standard input. The host controls permissions, models and persistence.
+
+First inspect `counterpart-retrieval index --paths` in the intended checkout.
+Store the reviewed JSON outside the checkout, in a location controlled by the
+operator. Keep filenames containing instructions or private information out
+of the approved set. Never regenerate approval automatically from an incoming
+branch. The list covers paths only. Document contents can change independently.
+
+For example, with a host that accepts an additional system prompt file, set
+`APPROVED_INDEX` to the reviewed file and use the host's append option.
+This example uses [Claude Code’s CLI](https://code.claude.com/docs/en/cli-reference).
+The command accepts any host with the same file-based interface.
+
+```sh
+counterpart-retrieval launch --trusted-index "$APPROVED_INDEX" -- claude --append-system-prompt-file '{index_file}'
+```
+
+The wrapper regenerates the inventory, checks it against the approved copy,
+then substitutes a private temporary file for the single placeholder. It
+removes that file when the foreground command exits. A change to the path
+list stops the launch until the new inventory is reviewed. Hosts without a
+file option can call `index --paths` through their own trusted adapter.
+
+For interactive sessions, include this fallback in repository guidance that
+the host actually loads. After compaction, a summary mentioning an index
+does not contain the inventory. Check that the paths are still available.
+
+> If the repository index is missing, get it with `counterpart-retrieval index --paths` (the docs index tool). Reuse a supplied index.
+
+## Evaluation results
+
+Six synthetic review questions used 19 governing documents and 192 retired
+extracts. GPT-6.1 Sol at medium effort ran each question twice per route.
+A blind Claude Opus grader accepted all 60 answers. The questions could
+measure extra work but could not distinguish answer quality. Totals below
+include repeated input across requests. Cached tokens appear only once.
+
+| Index delivery | Fresh input | Cached input | Output | Tool calls |
+| --- | ---: | ---: | ---: | ---: |
+| Task | 159,287 | 1,135,545 | 9,719 | 113 |
+| Developer instructions | 212,374 | 1,307,808 | 10,362 | 105 |
+| Developer instructions with fallback | 277,905 | 1,101,427 | 9,503 | 103 |
+| Fallback alone | 258,368 | 1,312,100 | 9,685 | 121 |
+| Task with fallback | 230,152 | 1,178,535 | 9,407 | 106 |
+
+All 12 unwrapped sessions fetched the index first. None of the other 48
+fetched it again. The fallback added 35 tokens on the first request.
+Task with fallback ran in a separate batch. Cache reuse and later decisions
+varied. These measurements cannot establish savings against grep.
+
+We also forced two compactions per session in Codex 0.177.1. We checked
+the retained message and required exact reconstruction without tools.
+Task delivery passed 6 of 6 checks. Developer instructions supplied at
+each resume passed 6 of 6. Both routes included the 211-path case.
+Launch-only developer instructions failed both checks in one session.
+Without forced compaction the same approach passed both resume checks.
+The fallback remained present in all 18 compacted windows. Both sessions
+without an index recovered it with one call when tools were enabled.
+
+The managed default prioritizes keeping inventory separate from user input.
+The trials tested a developer channel and an ordinary task. They did not
+measure a native system prompt, the example host or long conversations.
+Verify each host’s effective instructions after compaction before rollout.
+See the [evaluation protocol](../../evals/retrieval/README.md) for local
+runs, comparison with grep and offline scoring. CI runs no agents.
+
 ## Repository documentation
 
-From anywhere inside a Git worktree, start with the document paths. Use paths
-relative to the repository root even when running from a subdirectory.
+Use repository-relative paths from anywhere in the worktree. Choose the
+smallest lookup that can answer the question.
+
+- Know the path and section? Use `get` directly. If you need section numbers,
+  use `index --document PATH`.
+- Have exact identifiers? Use `search --literal` with the identifiers alone.
+  Keep common words out of this lookup. The numbered lines are complete
+  evidence for individual rows.
+- Know the topic? Put a few distinctive terms in one `search`. The default
+  lexical search matches any term. Inspect the matches and use one `get`
+  for the relevant positions. Check exceptions and referenced rules too.
+- Unsure where to look, or getting weak matches? Browse paths before trying
+  more synonyms. Narrow to a directory or package, then inspect one outline.
 
 ```sh
-counterpart-retrieval index
-counterpart-retrieval index --package counterpart-retrieval
-```
-
-To browse a tree of documentation, start with a directory. For example, list
-all Markdown paths under `tools`, narrow to `tools/search`, then ask for
-numbered headings in that subtree.
-
-```sh
-counterpart-retrieval index tools
-counterpart-retrieval index tools/search
+counterpart-retrieval index --paths
+counterpart-retrieval index tools --paths
+counterpart-retrieval index --package counterpart-retrieval --paths
 counterpart-retrieval index tools/search --headings
 ```
+
+`--paths` groups paths by source and skips reading Markdown bodies. Use the
+source name with `--repo` when two sources have the same path. This compact
+listing has no selectable positions or version checks. Omit `--paths` for
+document metadata. Use `--headings` on a small subtree when you need to
+compare sections across documents.
 
 Directory paths are relative to the repository root. A trailing slash is
 optional. Use `.` for the root. A directory scopes the listing to the local
@@ -49,15 +130,28 @@ checkout unless you choose a repository or package. Only eligible documents
 are listed. An empty match, an absolute path, a parent traversal or combining
 a directory with `--document` produces an error.
 
-For agents looking up guidance, use `index` to explore the tree or `search`
-to find relevant passages. Use `get` for the sections you need so the served
-log records which versions the tool delivered. Direct file reads and text
-searches outside Retrieval leave no such record.
+Ranked search snippets help locate rules. Read the relevant passages with `get`
+before relying on them. Before answering, check each decision against the
+full rule, including exceptions, required evidence and follow-up. In tables,
+read the effective dates and conditions from the same row as the value you
+cite. If a fact needed to apply the rule is missing, state what is unknown
+and make the recommendation conditional.
+
+The served log records versions delivered by Retrieval. It cannot establish
+what the agent understood or capture direct file reads.
 
 To choose sections in this README, ask for its headings first.
 
 ```sh
 counterpart-retrieval index --document tools/search/README.md
+```
+
+For a long outline, save that response and display just the positions and
+titles. Keep the original if you plan to select from the saved outline.
+
+```sh
+counterpart-retrieval index --document tools/search/README.md > outline.json
+jq -c '.hits[] | {position, title}' outline.json
 ```
 
 The heading list shows Install at position 3, Pin at 4 and Update at 5.
@@ -81,19 +175,97 @@ counterpart-retrieval get tools/search/README.md --from-title "counterpart-retri
 
 Search positions follow relevance order. Position 3 in a search can refer
 to a different document entirely. Save the response and inspect its numbered
-matches. The `jq` command displays each match and is optional.
+matches. The optional `jq` command shows a compact view for choosing
+positions. Keep the original response for `get`, including its version data.
 
 ```sh
-counterpart-retrieval search retrieval > hits.json
-jq '.hits[]' hits.json
+counterpart-retrieval search retrieval shards > hits.json
+jq -c '.hits[] | {position, source, path, title, snippet}' hits.json
 ```
 
 If matches 1, 3 and 4 look useful, request their full text in one call.
 Use the original JSON response so the numbers keep their meaning.
 
 ```sh
-counterpart-retrieval get --results hits.json --select 1,3-4
+counterpart-retrieval get --results hits.json --select 1,3-4 --text
 ```
+
+For repository passages, `--text` prints the source, path, line range,
+heading and complete text in selection order. Omit it for JSON records
+with version information. Whole-document reads still return original bytes.
+Use JSON for automated processing or explicit database feeds.
+
+### Look up identifiers in long documents
+
+Use exact identifiers together to find records without reading an entire
+register. For example, find documentation that mentions either option.
+
+```sh
+counterpart-retrieval search --literal --limit 20 -- --expect-sha --from-title
+```
+
+Each argument matches a case-sensitive substring, including punctuation.
+Quote a phrase to keep spaces together. Check the boundaries of an ID in
+the returned line because a longer ID may contain it.
+
+The scope is the same as a repository search, including any repository or
+package filter. `documents_checked` counts eligible files. `exhaustive`
+indicates whether the response includes every matching line in that scope.
+An exhaustive empty result rules out the exact strings within that scope.
+It says nothing about synonyms or material outside the scope.
+
+The limit counts matching lines across all documents. Hits group them by
+passage in document order. Each `snippet` contains the complete numbered
+lines. If `exhaustive` is false, narrow the search or increase the limit
+before drawing conclusions about missing records.
+
+Use the lines directly for row values. Use `get --results` with the saved
+response when you need the surrounding rules. Even a single `get --lines`
+selector returns a whole passage. Literal lookup supports repository
+documents only and does not use rankers.
+
+### Handling long tool responses
+
+For a large document, inspect its headings before requesting sections.
+A line selector returns complete overlapping passages. Even one passage
+can exceed an agent interface’s response limit.
+
+Keep short answers inline. For a long response, save the full output once
+in a private session directory. Give the agent a file handle it can use
+to read line ranges or look up exact strings. Keep the file available
+through follow-up calls, then remove it at session end. Each response
+needs its own file so later searches cannot change earlier selections.
+
+A shell caller can redirect output into a new file in its session
+directory. Python adapters can use `agent_response` with a character
+budget. Here `session_dir` is a private directory owned by the adapter
+and `captured_text` is the complete decoded command output.
+
+```python
+from counterpart_retrieval import agent_response, response_pages
+
+result = agent_response(captured_text, directory=session_dir)
+```
+
+The helper returns a string for inline text or a `Path` to a new UTF-8
+file. Bind the file handle to this session and allow reads of registered
+files only. Preserve original bytes separately for byte-level verification.
+
+The default keeps up to 12,000 Unicode characters inline. This used the
+fewest total tokens in a local comparison of six delivery policies.
+Set `inline_limit=0` to save every nonempty response to a file.
+Lower `inline_limit` for tighter byte or token budgets. Allow room for
+encoding, tool wrappers and other results in the same turn. The command
+line still prints the full response.
+
+For interfaces without file access, `response_pages(captured_text,
+limit=12_000)` splits the same response into ordered strings. Keep them
+together with the response ID and page count. Concatenating all pages
+restores the original text. Avoid combining large reads in one tool output.
+
+The served log covers the command output. Track which file ranges or pages
+reached the model separately. A file handle alone does not establish that
+the agent opened it.
 
 ### Index and source options
 
@@ -141,6 +313,64 @@ Retrieval verifies the tag against the full commit and reads those Git objects
 offline. Update both pins after review. Installing a package never activates
 its documentation automatically.
 
+## Find cited lines by topic
+
+Start with a path when you know the document. For an unfamiliar subject try
+one call with several short topics. Check the applicable dates, status and
+exceptions in the returned lines. Follow up with full passages where needed.
+Use literal search for exact identifiers or to check for missing entries.
+Ranked results alone cannot establish absence.
+
+```sh
+counterpart-retrieval evidence --keyword "release checks" "package metadata"
+counterpart-retrieval evidence "machine operator staffing" "override paperwork" > hits.json
+counterpart-retrieval get --results hits.json --select 1,3-4
+```
+
+The second example requires a local model. The first uses SQLite full-text
+search only. Both accept the same repository, package and directory scopes
+as document discovery. Save the entire JSON response to select full passages
+later. Positions refer to blocks, so multiple positions can refer to the same
+heading. Refresh after a document changes.
+
+Hybrid search ranks the same blocks twice. One list rewards matching words.
+A separate list orders blocks by similarity to the question in a model's
+vector space. The command gives word matches three times the weight of semantic matches
+to keep specific terms prominent among similar documents. Each list
+contributes its weight divided by (10 plus the zero-based rank)
+for up to 30 blocks per topic. Exact repeats of a heading and block move behind distinct wording within
+that topic. A change to a date, amount or identifier keeps the variant
+distinct. Verify exact values against source. Topics take turns
+filling the result list. Blocks end on complete lines and normally fit in
+1,300 characters. A longer line stays whole. A model may encode fewer tokens
+than the full source contains.
+
+### Configure a trusted local embedding provider
+
+Set `COUNTERPART_EMBEDDER` to the absolute path of an executable you trust.
+Set `COUNTERPART_EMBEDDING_REVISION` to a stable identifier covering its model,
+tokenizer, query prefix and pooling. Change it whenever those inputs change.
+The provider runs as you and receives queries and document contents. Use a
+local, offline provider that does not load code from the repository. This
+prototype ships no model or automatic downloader.
+
+The executable reads one JSON object on standard input with string arrays
+`queries` and `documents`. It writes one JSON array of vectors on standard
+output, queries first and uncached documents second, in input order. All
+vectors must be finite, nonzero and have the same dimension. Retrieval
+normalizes vectors and compares their dot products. A provider error stops
+the request. Choose `--keyword` explicitly for a lexical search.
+
+On first use the command stores document vectors in
+`counterpart-retrieval/embeddings/vectors.sqlite` under the user cache
+directory. On Linux this is the absolute XDG cache home or `~/.cache`.
+The key covers executable bytes, revision, path, heading and content.
+Queries are encoded on every call. The cache retains up to 8,192 document vectors, evicting the oldest
+insertions first. Deleted documents can leave cached vectors until eviction.
+Clear the cache with the tool stopped to remove them sooner. Treat it as private. Only blocks in the current
+snapshot can be returned. Search events record supplied candidates. They
+cannot establish whether the agent relied on them.
+
 ## Shared retrieval and storage
 
 The Markdown adapter discovers files and turns headings into passages. A
@@ -151,7 +381,7 @@ Extra rankers score existing hits. Discovering related passages with no matching
 passages to build context for an agent.
 
 Repository queries build disposable indexes in memory on demand. Each new
-invocation sees current files. There is no persistent documentation cache.
+invocation sees current files. Only the hybrid command retains document vectors between runs.
 A feed owner can keep an index across runs with `--db PATH` and decide which
 records to refresh or remove.
 
@@ -370,7 +600,7 @@ The renderer validates the input and writes a temporary file in the output direc
 
 ## Served log
 
-`search` and `get` append events to a JSON Lines log. Each event is one JSON object on one line with exactly these keys:
+`search`, `evidence` and `get` append events to a JSON Lines log. Each event is one JSON object on one line with exactly these keys:
 
 - `event`: `search_hit`, `get` or `document`.
 - `collection` and `id`: the passage.
@@ -380,7 +610,7 @@ The renderer validates the input and writes a temporary file in the output direc
 
 A whole-document read logs one `document` event with a source-specific collection, the SHA-256 of the root-relative path as its ID and the SHA-256 of the original bytes as its digest. Inventory alone logs nothing. Use a dedicated log file. Repository commands reject Markdown log targets and files with multiple hard links.
 
-An event never holds the title, the locator, the text, the snippet or the query. The command flushes its output before logging events. If output fails partway through a batch, only the records already flushed receive events. `search` appends one `search_hit` event for each hit it prints, in hit order, for status COMPLETE and INCOMPLETE. `get` appends one `get` event per distinct passage printed, in output order. A `get` refusal, a search with no hits and every other command append nothing.
+An event never holds the title, the locator, the text, the snippet or the query. The command flushes its output before logging events. If output fails partway through a batch, only the records already flushed receive events. `search` and `evidence` append one `search_hit` event for each printed hit, in hit order, for status COMPLETE and INCOMPLETE. `get` appends one `get` event per distinct passage printed, in output order. A `get` refusal, a search with no hits and every other command append nothing.
 
 The log is `counterpart-search/served.jsonl` in the platform state directory: `$XDG_STATE_HOME`, or `~/.local/state` when `XDG_STATE_HOME` is unset or empty, on Linux and other POSIX systems; `~/Library/Application Support` on macOS; `%LOCALAPPDATA%`, or `~/AppData/Local` when it is unset, on Windows. The global option `--served-log PATH`, before the command name, selects another file. The tool creates missing parent directories when needed. On POSIX, a new directory gets mode 0700 and a new log file gets mode 0600. When the tool cannot write the log, it writes `counterpart-retrieval: served log not written: <reason>` to standard error. The command's standard output and exit status do not change. This log records what the tool served, not what an agent read.
 
@@ -464,3 +694,89 @@ register_ranker(MyRanker())
 ```
 
 The core calls `score(query, candidates)` for every requested ranker that it finds in the registry.
+
+### Combining evidence for several topics
+
+For an exact identifier, search the original lines. For a question spanning
+several rules, send related topics together. Check the governing sections
+for exceptions and dates. A ranked result cannot prove absence.
+
+An adapter with an independent semantic index can call
+`fuse_evidence([(semantic_ids, keyword_ids), ...], limit=8)` with one pair
+per topic. Use the same snapshot and source-qualified passage IDs in both
+lists. Retrieve the selected passages in one batch and retain citations.
+The helper combines ranks and alternates topics. It does not load a model
+or change the default keyword search. Report unavailable sources explicitly.
+
+## Reproduce the optional test provider
+
+The local experiment used BGE-small-en-v1.5, a model that maps English text
+to vectors. This example needs a separate trusted Python environment with
+NumPy, ONNX Runtime and tokenizers, plus the exact local model files below.
+Nothing here installs dependencies. The two hashes pin the tested files.
+Choose the trusted Python interpreter explicitly in the executable's first
+line if your launcher supplies a restricted PATH. Point `BGE_DIRECTORY` at
+the asset directory and set the two provider variables described above.
+The revision used in this experiment was `bge-small-5c38ec7-v1`.
+
+The tokenizer encodes up to 512 tokens per input. This limits what the
+model can score in one block. Source lines delivered to the agent stay
+complete. The example processes one request and exits.
+
+```python
+#!/usr/bin/env -S python3 -I
+import sys, json, hashlib, os
+from pathlib import Path
+import numpy as np
+import onnxruntime as ort
+from tokenizers import Tokenizer
+
+model = Path(os.environ["BGE_DIRECTORY"]).resolve(strict=True)
+for file, sha in [
+    (
+        "model_optimized.onnx",
+        "828e1496d7fabb79cfa4dcd84fa38625c0d3d21da474a00f08db0f559940cf35",
+    ),
+    (
+        "tokenizer.json",
+        "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+    ),
+]:
+    if hashlib.sha256((model / file).read_bytes()).hexdigest() != sha:
+        raise ValueError(file)
+opt = ort.SessionOptions()
+opt.intra_op_num_threads = 3
+session = ort.InferenceSession(
+    str(model / "model_optimized.onnx"), opt, providers=["CPUExecutionProvider"]
+)
+tok = Tokenizer.from_file(str(model / "tokenizer.json"))
+tok.enable_padding()
+tok.enable_truncation(max_length=512)
+
+
+def encode(texts):
+    out = []
+    for j in range(0, len(texts), 12):
+        e = tok.encode_batch(texts[j : j + 12])
+        x = {
+            k: np.array([getattr(t, a) for t in e], dtype=np.int64)
+            for k, a in [
+                ("input_ids", "ids"),
+                ("attention_mask", "attention_mask"),
+                ("token_type_ids", "type_ids"),
+            ]
+        }
+        v = session.run(None, {i.name: x[i.name] for i in session.get_inputs()})[0][
+            :, 0
+        ]
+        out.append(v / np.linalg.norm(v, axis=1, keepdims=True))
+    return np.vstack(out)
+
+
+data = json.load(sys.stdin)
+batch = [
+    "Represent this sentence for searching relevant passages: " + q
+    for q in data["queries"]
+] + data["documents"]
+print(json.dumps(encode(batch).tolist()))
+```
