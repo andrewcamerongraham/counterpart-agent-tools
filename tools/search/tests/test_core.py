@@ -415,10 +415,12 @@ def test_search_output(tmp_path: Path) -> None:
             "locator",
             "scores",
             "snippet",
+            "sha256",
         }
         scores = cast("dict[str, object]", hit["scores"])
         assert "keyword" in scores
         assert "[needle]" in cast(str, hit["snippet"])
+    assert by_id["p1"]["sha256"] == p1["sha256"]
     assert by_id["p1"]["locator"] == p1["locator"]
     assert by_id["p2"]["locator"] == p2["locator"]
     limited = _run("--db", str(db), "search", "needle", "--collection", "first")

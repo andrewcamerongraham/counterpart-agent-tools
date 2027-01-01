@@ -12,6 +12,7 @@ from pathlib import Path
 from counterpart_retrieval.search import SearchOutcome
 
 __all__ = [
+    "cache_root",
     "search_events",
     "append_events",
     "default_log_path",
@@ -36,6 +37,17 @@ def state_root(environment: Mapping[str, str]) -> Path:
     if xdg:
         return Path(xdg)
     return Path(environment.get("HOME", "~")).expanduser() / ".local/state"
+
+
+def cache_root(environment: Mapping[str, str]) -> Path:
+    """Locate rebuildable user caches independently of durable state."""
+    home = Path(environment.get("HOME", "~")).expanduser()
+    if sys.platform == "darwin":
+        return home / "Library/Caches"
+    if sys.platform == "win32":
+        return Path(environment.get("LOCALAPPDATA") or home / "AppData/Local")
+    xdg = Path(environment.get("XDG_CACHE_HOME", ""))
+    return xdg if xdg.is_absolute() else home / ".cache"
 
 
 def default_log_path(environment: Mapping[str, str]) -> Path:

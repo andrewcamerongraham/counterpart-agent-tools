@@ -93,6 +93,7 @@ def search_database(
                 "locator": candidate.locator,
                 "scores": hit_scores,
                 "snippet": candidate.snippet,
+                "sha256": candidate.sha256,
             }
         )
     status = "COMPLETE" if not notices else "INCOMPLETE"

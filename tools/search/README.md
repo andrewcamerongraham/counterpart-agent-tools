@@ -34,7 +34,11 @@ counterpart-retrieval index --package counterpart-retrieval
 counterpart-retrieval index --document tools/search/README.md
 counterpart-retrieval get tools/search/README.md
 counterpart-retrieval get tools/search/README.md --select 1,3-4
-counterpart-retrieval search "retrieval" | counterpart-retrieval get --results - --select 1
+counterpart-retrieval get tools/search/README.md --lines 5,10-15
+counterpart-retrieval get tools/search/README.md --title Install --title Update
+counterpart-retrieval get tools/search/README.md --from-title Install --to-title Update
+counterpart-retrieval index --headings | counterpart-retrieval get --results - --select 3,1-2
+counterpart-retrieval search "retrieval" | counterpart-retrieval get --results - --select 1-3
 ```
 
 `index` lists tracked and non-ignored untracked Markdown (.md), including
@@ -87,13 +91,18 @@ The Markdown adapter discovers files and turns headings into passages. A
 custom adapter such as a ticket importer can instead supply passage IDs,
 text, locations and changes through a feed. Both use the same passage model,
 SQLite full-text search (FTS5), ranking and lookup. FTS5 matches words.
-Semantic ranking requires a separate ranker. A renderer can consume the
+Extra rankers score existing hits. Discovering related passages with no matching terms requires an independent semantic search. A renderer can consume the
 passages to build context for an agent.
 
 Repository queries build disposable indexes in memory on demand. Each new
 invocation sees current files. There is no persistent documentation cache.
 A feed owner can keep an index across runs with `--db PATH` and decide which
 records to refresh or remove.
+
+An adapter can use `cache_root` for disposable indexes and keep the served
+log in its separate state location. The shared CLI functions `print_search`
+and `serve_passages` log only what they deliver. Use `select_rows` to expand
+lists and inclusive ranges against the displayed order before serving records.
 
 ## Feeds
 
@@ -179,10 +188,10 @@ COMPLETE means every requested ranker ran on every candidate. A requested name t
 The output is one JSON object on standard output:
 
 ```json
-{"status": "COMPLETE", "notices": [], "hits": [{"position": 1, "title": "Example", "collection": "c", "id": "p1", "locator": {}, "scores": {"keyword": 1.0}, "snippet": "[word]"}]}
+{"status": "COMPLETE", "notices": [], "hits": [{"position": 1, "title": "Example", "collection": "c", "id": "p1", "locator": {}, "scores": {"keyword": 1.0}, "snippet": "[word]", "sha256": "<passage digest>"}]}
 ```
 
-`scores` maps each ranker name to that ranker's score, for each ranker that scored the hit. `snippet` is the FTS5 `snippet()` of the `text` column with `[` and `]` around matches, `...` as the ellipsis and at most 16 tokens. Use `--` before a literal term that looks like an option, such as `search -- -what`. The command exits 0 for COMPLETE and 2 for INCOMPLETE. No match is COMPLETE with an empty `hits` list.
+`sha256` identifies the passage version shown. `scores` maps each ranker name to that ranker's score, for each ranker that scored the hit. `snippet` is the FTS5 `snippet()` of the `text` column with `[` and `]` around matches, `...` as the ellipsis and at most 16 tokens. Use `--` before a literal term that looks like an option, such as `search -- -what`. The command exits 0 for COMPLETE and 2 for INCOMPLETE. No match is COMPLETE with an empty `hits` list.
 
 Each hit includes its one-based `position` in this response and the full stored
 `title`. Positions can change when the query, filters or limit change.
