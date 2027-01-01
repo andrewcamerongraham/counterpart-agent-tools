@@ -10,7 +10,6 @@ path = [
     "LICENSE",
     "uv.lock",
     "fixtures/test_text/*.py",
-    "tools/search/tests/fixtures/fenced-headings.md",
 ]
 SPDX-FileCopyrightText = "2026 The counterpart-agent-tools contributors"
 SPDX-License-Identifier = "MPL-2.0"
@@ -22,6 +21,14 @@ path = [
     "tools/search/tests/fixtures/render/plain.md",
     "tools/search/tests/fixtures/render/shards.jsonl",
     "tools/search/tests/fixtures/render/INDEX.md",
+]
+SPDX-FileCopyrightText = "2026 The counterpart-agent-tools contributors"
+SPDX-License-Identifier = "MPL-2.0"
+
+[[annotations]]
+path = [
+    "evals/gemini-search/questions.json",
+    "evals/gemini-search/prices.json",
 ]
 SPDX-FileCopyrightText = "2026 The counterpart-agent-tools contributors"
 SPDX-License-Identifier = "MPL-2.0"
