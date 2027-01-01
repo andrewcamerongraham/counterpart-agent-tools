@@ -9,7 +9,6 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _state_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the platform state directories at this test's temporary directory."""
     state = tmp_path / "state"
     monkeypatch.setenv("XDG_STATE_HOME", str(state / "xdg"))
     monkeypatch.setenv("HOME", str(state / "home"))

@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 from collections.abc import Mapping, Sequence
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -145,7 +146,11 @@ def test_render_matches_renderer_fixture(tmp_path: Path) -> None:
     assert result.stderr == ""
     assert (out / "INDEX.md").read_bytes() == expected
     assert sorted(item.name for item in out.iterdir()) == ["INDEX.md"]
+    previous = tmp_path / "previous.md"
+    previous.hardlink_to(out / "INDEX.md")
+    previous.write_bytes(b"previous")
     second = _run(*arguments)
+    assert previous.read_bytes() == b"previous"
     assert second.returncode == 0
     assert (out / "INDEX.md").read_bytes() == expected
     text = expected.decode("utf-8")
@@ -166,10 +171,14 @@ def test_render_matches_renderer_fixture(tmp_path: Path) -> None:
 def test_render_refuses_shard_line_break(tmp_path: Path) -> None:
     source = tmp_path / "source"
     source.mkdir()
-    _write(source / "a.md", "# Topic\nGuidance.\n")
+    document = textwrap.dedent("""\
+        # Topic
+        Guidance.
+        """)
+    _write(source / "a.md", document)
     _write(source / "documents.txt", "a.md\n")
     shard_path = tmp_path / "shards.jsonl"
-    digest = hashlib.sha256(b"# Topic\nGuidance.").hexdigest()
+    digest = hashlib.sha256(document.removesuffix("\n").encode("utf-8")).hexdigest()
     _write_shards(shard_path, digest, "Use\tthis guidance.")
     index = tmp_path / "index"
     arguments = (
@@ -186,7 +195,7 @@ def test_render_refuses_shard_line_break(tmp_path: Path) -> None:
     rendered = _run(*arguments)
     assert rendered.returncode == 0, rendered.stderr
     before = (index / "INDEX.md").read_bytes()
-    assert "\t" in before.decode("utf-8")
+    assert "Use\tthis guidance." in before.decode("utf-8")
     db = tmp_path / "search.sqlite"
     _ingest(db, [_record("p1", "T", "needle")], "feed")
     line_breaks = [
@@ -229,6 +238,41 @@ def test_render_refuses_shard_line_break(tmp_path: Path) -> None:
         assert checked.stdout == ""
         assert checked.stderr == expected
         assert (index / "INDEX.md").read_bytes() == before
+
+
+@pytest.mark.parametrize("command", ["render", "check"])
+@pytest.mark.parametrize("fault", ["invalid", "not-directory", "oversized-number"])
+def test_bad_shard_path_preserves_index(
+    tmp_path: Path, command: str, fault: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    index = tmp_path / "INDEX.md"
+    index.write_bytes(b"previous index")
+    _write(
+        tmp_path / "bad", "9" * 5000 if fault == "oversized-number" else "invalid JSON"
+    )
+    path = "./bad" if fault != "not-directory" else "./bad/shards.jsonl"
+    arguments = (
+        ["render", "--out", "."]
+        if command == "render"
+        else ["--db", ":memory:", "check", "--index", "."]
+    )
+    result = _run(
+        *arguments,
+        "--root",
+        str(_FIXTURES),
+        "--documents",
+        str(_FIXTURES / "documents.txt"),
+        "--shards",
+        path,
+    )
+    assert result.returncode == 1
+    assert result.stdout == ""
+    if fault != "not-directory":
+        assert result.stderr == f"counterpart-retrieval: invalid shard at {path}:1\n"
+    else:
+        assert "bad" in result.stderr
+    assert index.read_bytes() == b"previous index"
 
 
 def test_check_reports_stale_index(tmp_path: Path) -> None:
@@ -385,15 +429,16 @@ def test_served_log_has_no_text(tmp_path: Path) -> None:
 def test_served_log_default_location(tmp_path: Path) -> None:
     db = tmp_path / "search.sqlite"
     _ingest(db, [_record("p1", "T", "needle")], "feed")
-    state = tmp_path / "xdg"
-    state.mkdir()
     environment = {
-        "XDG_STATE_HOME": str(state),
-        "HOME": str(state),
-        "LOCALAPPDATA": str(state),
+        "XDG_STATE_HOME": str(tmp_path / "xdg"),
+        "HOME": str(tmp_path / "home"),
+        "LOCALAPPDATA": str(tmp_path / "local"),
     }
+    state = tmp_path / "xdg"
     if sys.platform == "darwin":
-        state = state / "Library/Application Support"
+        state = tmp_path / "home" / "Library/Application Support"
+    elif sys.platform == "win32":
+        state = tmp_path / "local"
     search = _run("--db", str(db), "search", "needle", environment=environment)
     assert search.returncode == 0
     directory = state / "counterpart-search"
@@ -421,6 +466,29 @@ def test_served_log_default_location(tmp_path: Path) -> None:
     assert errors[0].startswith("counterpart-retrieval: served log not written: ")
 
 
+class _FakeRefreshOnOutput(io.StringIO):
+    """Capture output and refresh the database during the first write.
+
+    Test double:
+        Kind: fake
+        Replaces: the command's standard output stream
+        Reason: a concurrent refresh cannot be timed reliably at the first write
+        Real behaviour: search logs the displayed versions across a real ingest
+        Limitation: cannot verify terminal buffering or operating system scheduling
+    """
+
+    def __init__(self, db: Path, replacement: dict[str, object]) -> None:
+        super().__init__()
+        self._db = db
+        self._replacement = replacement
+
+    @override
+    def write(self, text: str, /) -> int:
+        if not self.tell():
+            _ingest(self._db, [self._replacement], "replacement")
+        return super().write(text)
+
+
 @pytest.mark.parametrize("incomplete", [False, True])
 def test_refresh_during_output(tmp_path: Path, *, incomplete: bool) -> None:
     db = tmp_path / "search.db"
@@ -432,20 +500,7 @@ def test_refresh_during_output(tmp_path: Path, *, incomplete: bool) -> None:
     if incomplete:
         args.extend(["--ranker", "unknown"])
 
-    class FakeRefreshOnOutput(io.StringIO):
-        """Trigger a real database refresh at the first write to captured stdout.
-
-        This makes the timing repeatable and checks the logged snapshot.
-        It cannot verify operating system scheduling or terminal buffering.
-        """
-
-        @override
-        def write(self, text: str, /) -> int:
-            if not self.tell():
-                _ingest(db, [replacement], "replacement")
-            return super().write(text)
-
-    with redirect_stdout(FakeRefreshOnOutput()) as output:
+    with redirect_stdout(_FakeRefreshOnOutput(db, replacement)) as output:
         assert main(args) == (2 if incomplete else 0)
     hits = cast("list[dict[str,object]]", _json_object(output.getvalue())["hits"])
     assert [hit["id"] for hit in hits] == ["a", "b"]
@@ -471,3 +526,74 @@ def test_existing_ranker_constructors() -> None:
     candidate = Candidate("docs", "id", "Title", "body", {}, 1.0, "body")
     assert KeywordRanker().score("body", [candidate]) == {("docs", "id"): 1.0}
     assert search_events(SearchOutcome("COMPLETE", [], [], 0), {}) == []
+
+
+@pytest.mark.skipif(sys.platform in {"darwin", "win32"}, reason="POSIX state fallback")
+def test_log_path_failure_preserves_results(tmp_path: Path) -> None:
+    db = tmp_path / "items.db"
+    _ingest(db, [_record("entry", "title", "needle")], "source")
+    env = {"HOME": "~no_such_retrieval_user_41609", "XDG_STATE_HOME": ""}
+    empty = _run("--db", str(db), "search", "absent", environment=env)
+    assert empty.returncode == 0
+    assert _json_object(empty.stdout)["hits"] == []
+    assert not empty.stderr
+    hit = _run("--db", str(db), "search", "needle", environment=env)
+    assert hit.returncode == 0
+    assert _json_object(hit.stdout)["hits"]
+    assert hit.stderr.startswith("counterpart-retrieval: served log not written: ")
+
+
+def test_nested_log_keeps_each_event_on_one_line(tmp_path: Path) -> None:
+    db = tmp_path / "items.db"
+    _ingest(db, [_record("entry", "title", "needle")], "source")
+    log = tmp_path / "new" / "nested" / "events"
+    run_id = "first\u2028second"
+    result = _run(
+        "--served-log",
+        str(log),
+        "--db",
+        str(db),
+        "search",
+        "needle",
+        environment={_RUN_ID: run_id},
+    )
+    assert result.returncode == 0, result.stderr
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    assert _json_object(lines[0])["run_id"] == run_id
+    if os.name == "posix":
+        assert log.parent.parent.stat().st_mode & 0o777 == 0o700
+        assert log.parent.stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="uses /dev/full")
+@pytest.mark.parametrize("command", ["search", "get"])
+def test_failed_output_creates_no_served_event(tmp_path: Path, command: str) -> None:
+    db = tmp_path / "items.db"
+    log = tmp_path / "served.jsonl"
+    _ingest(db, [_record("entry", "title", "needle")], "source")
+    args = (
+        ["search", "needle"]
+        if command == "search"
+        else ["get", "--collection", _COLLECTION, "--id", "entry"]
+    )
+    with Path("/dev/full").open("wb") as full:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "counterpart_retrieval",
+                "--served-log",
+                str(log),
+                "--db",
+                str(db),
+                *args,
+            ],
+            stdout=full,
+            stderr=subprocess.PIPE,
+            check=False,
+            timeout=30,
+        )
+    assert result.returncode != 0
+    assert b"[Errno 28]" in result.stderr
+    assert not log.exists()

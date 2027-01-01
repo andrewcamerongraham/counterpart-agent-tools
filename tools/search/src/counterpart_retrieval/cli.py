@@ -11,6 +11,7 @@ import sys
 from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Annotated, TextIO
 
 import attrs
@@ -62,10 +63,13 @@ def _run_ingest(db: str, feed_path: str) -> int:
     return 0
 
 
-def _write_events(path: Path, events: Sequence[dict[str, str]]) -> None:
+def _write_events(path: Path | None, events: Sequence[dict[str, str]]) -> None:
+    if not events:
+        return
+    sys.stdout.flush()
     try:
-        append_events(path, events)
-    except OSError as error:
+        append_events(path or default_log_path(os.environ), events)
+    except (OSError, RuntimeError, UnicodeError) as error:
         _line(
             f"counterpart-retrieval: served log not written: {error}", stream=sys.stderr
         )
@@ -77,7 +81,7 @@ def _run_search(
     collections: Sequence[str],
     rankers: Sequence[str],
     limit: int,
-    served_log: Path,
+    served_log: Path | None,
 ) -> int:
     outcome = run_search(db, query, collections, rankers, limit)
     _line(
@@ -99,7 +103,7 @@ def _run_get(
     collection: str,
     identifier: str,
     expect_sha: str | None,
-    served_log: Path,
+    served_log: Path | None,
 ) -> int:
     with closing(open_database(db)) as connection:
         record = fetch_passage(connection, collection, identifier)
@@ -124,29 +128,39 @@ def _run_get(
     return 0
 
 
-def _run_check(db: str, freshness: tuple[Path, Path, Path, Path] | None) -> int:
-    fresh: bytes | None = None
-    index_directory: Path | None = None
-    if freshness is not None:
-        fresh = render_index(freshness[0], freshness[1], freshness[2])
-        index_directory = freshness[3]
+@attrs.frozen
+class _IndexCheck:
+    root: Path
+    documents: Path
+    shards: str
+    index: Path
+
+    def stale(self) -> bool:
+        fresh = render_index(self.root, self.documents, self.shards)
+        try:
+            return (self.index / "INDEX.md").read_bytes() != fresh
+        except FileNotFoundError:
+            return True
+
+
+def _run_check(db: str, freshness: _IndexCheck | None) -> int:
+    stale = freshness is not None and freshness.stale()
     with closing(open_database(db)) as connection:
         problems = check_database(connection)
     for problem in problems:
         _line(problem)
-    exit_code = 1 if problems else 0
-    if fresh is not None and index_directory is not None:
-        index_path = index_directory / "INDEX.md"
-        if not index_path.exists() or index_path.read_bytes() != fresh:
-            _line("stale: INDEX.md differs from a fresh render")
-            exit_code = 1
-    return exit_code
+    if stale:
+        _line("stale: INDEX.md differs from a fresh render")
+    return 1 if problems or stale else 0
 
 
-def _run_render(root: Path, documents: Path, shards: Path, out: Path) -> int:
+def _run_render(root: Path, documents: Path, shards: str, out: Path) -> int:
     data = render_index(root, documents, shards)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "INDEX.md").write_bytes(data)
+    with NamedTemporaryFile(dir=out, delete_on_close=False) as temporary:
+        temporary.write(data)
+        temporary.close()
+        Path(temporary.name).replace(out / "INDEX.md")
     return 0
 
 
@@ -222,7 +236,7 @@ class _Commands:
             collection or [],
             ranker or [],
             limit,
-            self.served_log or default_log_path(os.environ),
+            self.served_log,
         )
 
     def get(
@@ -236,7 +250,7 @@ class _Commands:
             collection,
             identifier,
             expect_sha,
-            self.served_log or default_log_path(os.environ),
+            self.served_log,
         )
 
     def markdown_headings(
@@ -253,7 +267,7 @@ class _Commands:
         self,
         root: Annotated[Path, typer.Option()],
         documents: Annotated[Path, typer.Option()],
-        shards: Annotated[Path, typer.Option()],
+        shards: Annotated[str, typer.Option()],
         out: Annotated[Path, typer.Option()],
     ) -> None:
         self.status = _run_render(root, documents, shards, out)
@@ -262,7 +276,7 @@ class _Commands:
         self,
         root: Path | None = None,
         documents: Path | None = None,
-        shards: Path | None = None,
+        shards: str | None = None,
         index: Path | None = None,
     ) -> None:
         db = self._database()
@@ -273,7 +287,7 @@ class _Commands:
             raise typer.BadParameter(
                 "--root, --documents, --shards and --index must be given together"
             )
-        self.status = _run_check(db, (root, documents, shards, index))
+        self.status = _run_check(db, _IndexCheck(root, documents, shards, index))
 
 
 def _looks_like_option(word: str) -> bool:
