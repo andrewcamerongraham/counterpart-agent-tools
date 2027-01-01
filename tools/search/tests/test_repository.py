@@ -5,6 +5,7 @@
 import hashlib
 import json
 import os
+import shlex
 import subprocess
 import textwrap
 from pathlib import Path
@@ -365,3 +366,25 @@ def test_repo_name_in_a_renamed_checkout(project: Path) -> None:
     assert _run(project, "get", "README.md", "--repo", "upstream") == b"Welcome"
     assert _run(project, "get", "README.md", "--repo", "project") == b"Welcome"
     _run(project, "index", "--repo", "different", ok=False)
+
+
+def test_readme_title_examples(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q")
+    relative = "tools/search/README.md"
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True)
+    path.write_bytes((Path(__file__).parents[1] / "README.md").read_bytes())
+    examples = [
+        line
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.startswith(f"counterpart-retrieval get {relative} --")
+        and "title" in line
+    ]
+    assert len(examples) == 2
+    for line, expected in zip(
+        examples, [["Install", "Update"], ["Install", "Pin", "Update"]], strict=True
+    ):
+        data = _run(tmp_path, *shlex.split(line)[1:])
+        assert [
+            json.loads(row)["title"].split(" > ")[-1] for row in data.splitlines()
+        ] == expected

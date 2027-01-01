@@ -35,8 +35,8 @@ counterpart-retrieval index --document tools/search/README.md
 counterpart-retrieval get tools/search/README.md
 counterpart-retrieval get tools/search/README.md --select 1,3-4
 counterpart-retrieval get tools/search/README.md --lines 5,10-15
-counterpart-retrieval get tools/search/README.md --title Install --title Update
-counterpart-retrieval get tools/search/README.md --from-title Install --to-title Update
+counterpart-retrieval get tools/search/README.md --title "counterpart-retrieval > Install" --title "counterpart-retrieval > Update"
+counterpart-retrieval get tools/search/README.md --from-title "counterpart-retrieval > Install" --to-title "counterpart-retrieval > Update"
 counterpart-retrieval index --headings | counterpart-retrieval get --results - --select 3,1-2
 counterpart-retrieval search "retrieval" | counterpart-retrieval get --results - --select 1-3
 ```
