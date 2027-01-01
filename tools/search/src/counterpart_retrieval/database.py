@@ -4,7 +4,7 @@
 
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import cast
 
 from counterpart_retrieval.feeds import FeedHeader, FeedOperation, Upsert
@@ -19,6 +19,7 @@ __all__ = [
     "check_database",
     "fetch_candidates",
     "fetch_passage",
+    "passage_locations",
     "ingest",
     "open_database",
 ]
@@ -192,6 +193,22 @@ def fetch_passage(
     if row is None:
         return None
     return _record_from_row(row)
+
+
+def passage_locations(
+    connection: sqlite3.Connection, collection: str, titles: set[str]
+) -> Iterator[tuple[str, str, dict[str, object]]]:
+    """Read only selection metadata inside the caller's passage snapshot."""
+    sql = "SELECT id, title, locator FROM passages WHERE collection = ?"
+    if titles:
+        sql += " AND title IN (" + ", ".join("?" for _ in titles) + ")"
+    rows = connection.execute(sql, (collection, *titles))
+    for row in rows:
+        yield (
+            cast(str, row["id"]),
+            cast(str, row["title"]),
+            loads_object(cast(str, row["locator"])),
+        )
 
 
 def _fts_query(words: Sequence[str]) -> str:

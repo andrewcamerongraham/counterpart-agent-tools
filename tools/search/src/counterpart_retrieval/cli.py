@@ -27,6 +27,7 @@ from counterpart_retrieval.database import (
 from counterpart_retrieval.feeds import FeedError, parse_feed
 from counterpart_retrieval.fts5 import ensure_fts5
 from counterpart_retrieval.markdown import snapshot
+from counterpart_retrieval.named import NamedSelection
 from counterpart_retrieval.records import PassageRecord, record_json
 from counterpart_retrieval.render import render_index
 from counterpart_retrieval.search import run_search
@@ -96,7 +97,7 @@ def _run_search(
                 "hits": outcome.hits,
             },
             ensure_ascii=False,
-        )
+        ).translate(_JSON_LINE_BREAKS)
     )
     sys.stdout.flush()
     _write_events(served_log, search_events(outcome, os.environ))
@@ -158,36 +159,36 @@ def _resolve_requests(
     return _passage_requests(collections, select_passages(index, selection), expected)
 
 
-def _run_get(
-    db: str, requests: Sequence[_PassageRequest], served_log: Path | None
-) -> int:
+def _read_passages(
+    connection: sqlite3.Connection,
+    requests: Sequence[_PassageRequest],
+) -> list[PassageRecord] | None:
     records: dict[tuple[str, str], PassageRecord] = {}
-    with closing(open_database(db)) as connection:
-        connection.execute("BEGIN")
-        for request in requests:
-            key = (request.collection, request.identifier)
-            label = f"{request.collection} {request.identifier}"
-            record = records.get(key) or fetch_passage(connection, *key)
-            if record is None:
-                _line(
-                    f"counterpart-retrieval: no passage {label}",
-                    stream=sys.stderr,
-                )
-                return 2
-            if (
-                request.expected_sha is not None
-                and record.sha256 != request.expected_sha
-            ):
-                _line(
-                    "counterpart-retrieval: passage "
-                    f"{label} changed (sha256 {record.sha256})",
-                    stream=sys.stderr,
-                )
-                return 2
-            records[key] = record
+    for request in requests:
+        key = (request.collection, request.identifier)
+        label = f"{request.collection} {request.identifier}"
+        record = records.get(key) or fetch_passage(connection, *key)
+        if record is None:
+            _line(
+                f"counterpart-retrieval: no passage {label}",
+                stream=sys.stderr,
+            )
+            return None
+        if request.expected_sha is not None and record.sha256 != request.expected_sha:
+            _line(
+                "counterpart-retrieval: passage "
+                f"{label} changed (sha256 {record.sha256})",
+                stream=sys.stderr,
+            )
+            return None
+        records[key] = record
+    return list(records.values())
+
+
+def _serve(records: Sequence[PassageRecord], served_log: Path | None) -> int:
     events: list[dict[str, str]] = []
     try:
-        for record in records.values():
+        for record in records:
             line = json.dumps(record_json(record), ensure_ascii=False)
             _line(line.translate(_JSON_LINE_BREAKS))
             sys.stdout.flush()
@@ -207,9 +208,10 @@ class _IndexCheck:
     documents: Path
     shards: str
     index: Path
+    legacy: bool
 
     def stale(self) -> bool:
-        fresh = render_index(self.root, self.documents, self.shards)
+        fresh = render_index(self.root, self.documents, self.shards, legacy=self.legacy)
         try:
             return (self.index / "INDEX.md").read_bytes() != fresh
         except FileNotFoundError:
@@ -227,8 +229,10 @@ def _run_check(db: str, freshness: _IndexCheck | None) -> int:
     return 1 if problems or stale else 0
 
 
-def _run_render(root: Path, documents: Path, shards: str, out: Path) -> int:
-    data = render_index(root, documents, shards)
+def _run_render(
+    root: Path, documents: Path, shards: str, out: Path, *, legacy: bool
+) -> int:
+    data = render_index(root, documents, shards, legacy=legacy, output=out / "INDEX.md")
     out.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=out, delete_on_close=False) as temporary:
         temporary.write(data)
@@ -253,6 +257,7 @@ def _version(*, value: bool) -> None:
 @attrs.define
 class _Commands:
     literal_count: int
+    title_options: list[str]
     status: int | None = None
     db: str | None = None
     served_log: Path | None = None
@@ -332,24 +337,71 @@ class _Commands:
             str | None,
             typer.Option(help="One-based positions or passage IDs, e.g. 2,4-7,9."),
         ] = None,
+        title: Annotated[
+            list[str] | None, typer.Option(help="Exact full title. Repeat for a list.")
+        ] = None,
+        from_title: Annotated[
+            list[str] | None, typer.Option(help="Start of an inclusive title range.")
+        ] = None,
+        to_title: Annotated[
+            list[str] | None, typer.Option(help="End of the matching title range.")
+        ] = None,
+        document: Annotated[
+            list[str] | None,
+            typer.Option(help="Exact document path in the collection."),
+        ] = None,
+        lines: Annotated[
+            list[str] | None,
+            typer.Option(help="Source lines in --document, e.g. 2,5-8."),
+        ] = None,
         expect_sha: Annotated[
             list[str] | None,
             typer.Option(help="Supply one digest per ID or omit all digests."),
         ] = None,
     ) -> None:
         db = self._database()
+        documents = document or []
+        if len(documents) > 1:
+            raise typer.BadParameter("give only one --document")
+        terms = lines or []
+        named = NamedSelection(
+            title or [],
+            from_title or [],
+            to_title or [],
+            documents[0] if documents else None,
+            ",".join(terms) if terms else None,
+            self.title_options,
+        )
+        collections = collection or []
+        expected = expect_sha or []
+        order = None
+        requests: list[_PassageRequest] | None = None
         try:
-            requests = _resolve_requests(
-                collection or [],
-                identifier or [],
-                index,
-                results,
-                select,
-                expect_sha or [],
-            )
+            if not named.active():
+                requests = _resolve_requests(
+                    collections, identifier or [], index, results, select, expected
+                )
+            elif bool(identifier) or select is not None:
+                raise typer.BadParameter(
+                    "keep title and line requests separate from --id and --select"
+                )
+            else:
+                order = named.ordered_keys(collections, index, results)
         except ValueError as error:
-            raise typer.BadParameter(str(error), param_hint="--select") from error
-        self.status = _run_get(db, requests, self.served_log)
+            hint = "--title/--lines" if named.active() else "--select"
+            raise typer.BadParameter(str(error), param_hint=hint) from error
+        with closing(open_database(db)) as connection:
+            connection.execute("BEGIN")
+            if requests is None:
+                try:
+                    keys = named.resolve(connection, collections, order)
+                except ValueError as error:
+                    raise typer.BadParameter(str(error)) from error
+                requests = _passage_requests(
+                    [c for c, _ in keys], [i for _, i in keys], expected
+                )
+            records = _read_passages(connection, requests)
+        self.status = 2 if records is None else _serve(records, self.served_log)
 
     def markdown_headings(
         self,
@@ -367,8 +419,12 @@ class _Commands:
         documents: Annotated[Path, typer.Option()],
         shards: Annotated[str, typer.Option()],
         out: Annotated[Path, typer.Option()],
+        *,
+        legacy: Annotated[
+            bool, typer.Option("--legacy", help="Write unnumbered rows.")
+        ] = False,
     ) -> None:
-        self.status = _run_render(root, documents, shards, out)
+        self.status = _run_render(root, documents, shards, out, legacy=legacy)
 
     def check(
         self,
@@ -376,16 +432,28 @@ class _Commands:
         documents: Path | None = None,
         shards: str | None = None,
         index: Path | None = None,
+        *,
+        legacy: Annotated[
+            bool, typer.Option("--legacy", help="Check an unnumbered index.")
+        ] = False,
     ) -> None:
         db = self._database()
-        if root is None and documents is None and shards is None and index is None:
+        if (
+            root is None
+            and documents is None
+            and shards is None
+            and index is None
+            and not legacy
+        ):
             self.status = _run_check(db, None)
             return
         if root is None or documents is None or shards is None or index is None:
             raise typer.BadParameter(
                 "--root, --documents, --shards and --index must be given together"
             )
-        self.status = _run_check(db, _IndexCheck(root, documents, shards, index))
+        self.status = _run_check(
+            db, _IndexCheck(root, documents, shards, index, legacy=legacy)
+        )
 
 
 def _looks_like_option(word: str) -> bool:
@@ -396,6 +464,12 @@ def _looks_like_option(word: str) -> bool:
     )
 
 
+def _title_order(args: Sequence[str]) -> list[str]:
+    """Preserve interleaving before Typer groups repeated options by name."""
+    names = (arg.partition("=")[0] for arg in args)
+    return [name for name in names if name in {"--title", "--from-title"}]
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Reject missing values and unknown short flags before Typer expands clusters."""
     args = list(sys.argv[1:] if argv is None else argv)
@@ -403,7 +477,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for index, option in enumerate(args[:end]):
         if option in {"--help", "-h", "--version"}:
             break
-        if not _looks_like_option(option):
+        if option == "--legacy" or not _looks_like_option(option):
             continue
         if not option.startswith("--"):
             _line(f"counterpart-retrieval: unknown option {option}", stream=sys.stderr)
@@ -417,7 +491,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"counterpart-retrieval: {option} requires a value", stream=sys.stderr
             )
             raise SystemExit(2)
-    commands = _Commands(literal_count=max(0, len(args) - end - 1))
+    commands = _Commands(
+        literal_count=max(0, len(args) - end - 1),
+        title_options=_title_order(args[:end]),
+    )
     app = typer.Typer(
         callback=commands.options,
         add_completion=False,

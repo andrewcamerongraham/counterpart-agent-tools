@@ -407,7 +407,15 @@ def test_search_output(tmp_path: Path) -> None:
     assert len(hits) == 2
     by_id = {cast(str, hit["id"]): hit for hit in hits}
     for hit in hits:
-        assert set(hit) == {"collection", "id", "locator", "scores", "snippet"}
+        assert set(hit) == {
+            "position",
+            "title",
+            "collection",
+            "id",
+            "locator",
+            "scores",
+            "snippet",
+        }
         scores = cast("dict[str, object]", hit["scores"])
         assert "keyword" in scores
         assert "[needle]" in cast(str, hit["snippet"])
@@ -587,7 +595,8 @@ def test_shared_id(tmp_path: Path) -> None:
 
     expected = scores(["b"]) + scores(["a"])
     assert expected[0]["scores"] != expected[1]["scores"]
-    assert scores([]) == expected
+    assert [hit["position"] for hit in expected] == [1, 1]
+    assert scores([]) == [expected[0], {**expected[1], "position": 2}]
     assert scores([], 1) == expected[:1]
 
 
