@@ -7,6 +7,10 @@
     "tools/search": {
       "release-type": "python",
       "package-name": "retrieval"
+    },
+    "tools/credentials": {
+      "release-type": "python",
+      "package-name": "credentials"
     }
   }
 }
