@@ -11,6 +11,7 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "counterpart-delegate",
     "counterpart-comment-gate",
     "counterpart-standards-check",
     "counterpart-credentials",
@@ -25,6 +26,7 @@ dev = [
 ]
 
 [tool.uv.sources]
+counterpart-delegate = { workspace = true }
 counterpart-comment-gate = { workspace = true }
 counterpart-standards-check = { workspace = true }
 counterpart-credentials = { workspace = true }
