@@ -4,6 +4,7 @@
 
 import importlib.metadata
 import json
+import socket
 import subprocess
 import sys
 from collections.abc import Mapping
@@ -11,7 +12,10 @@ from pathlib import Path
 from textwrap import dedent
 from typing import cast
 
+import pytest
 from counterpart_gemini_search.outbound import (
+    DEFAULT_ENDPOINT,
+    fetch_page,
     resolve_redirect,
 )
 from fake_gemini import RecordedRequest, closed_endpoint, environment, fake_gemini
@@ -352,6 +356,57 @@ def test_redirect_resolution() -> None:
         assert server.requests
         for request in server.requests:
             assert "x-goog-api-key" not in request.headers
+
+
+def fake_connections(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int]]:
+    """Record attempted destinations before DNS or network access.
+
+    Live connections would leave the offline test environment. The fake
+    verifies address selection but cannot establish reachability or TLS.
+    """
+    calls: list[tuple[str, int]] = []
+
+    def refuse(
+        address: tuple[str, int], *_args: object, **_kwargs: object
+    ) -> socket.socket:
+        calls.append(address)
+        raise OSError("network access is disabled in this test")
+
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    return calls
+
+
+def test_page_fetch_refuses_local_host_forms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refuse local host forms and still attempt public page fetches."""
+    calls = fake_connections(monkeypatch)
+
+    refused = [
+        "https://localhost./",
+        "https://LOCALHOST../",
+        "https://a.localhost/",
+        "https://a.localhost./",
+        "https://2130706433/",
+        "https://0x7f000001/",
+        "https://0177.0.0.1/",
+        "https://127.1/",
+        "https://0x7f.1/",
+        "https://10.1/",
+        "https://0/",
+        "https://ｌｏｃａｌｈｏｓｔ/",
+        "https://a.ｌｏｃａｌｈｏｓｔ/",
+        "https://１２７.０.０.１/",
+    ]
+    for url in refused:
+        calls.clear()
+        assert fetch_page(url, endpoint=DEFAULT_ENDPOINT, timeout=1.0) is None
+        assert calls == []
+
+    for url in ("https://93.184.215.14/", "https://example.com/"):
+        calls.clear()
+        fetch_page(url, endpoint=DEFAULT_ENDPOINT, timeout=1.0)
+        assert len(calls) == 1
 
 
 def test_version(tmp_path: Path) -> None:
