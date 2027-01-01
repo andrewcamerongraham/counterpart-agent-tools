@@ -68,6 +68,8 @@ counterpart-retrieval --version
 counterpart-retrieval --db PATH ingest FEED
 counterpart-retrieval --db PATH search QUERY... [--collection C]... [--ranker NAME]... [--limit N]
 counterpart-retrieval --db PATH get --collection C [--collection C]... --id ID [--id ID]... [--expect-sha SHA]...
+counterpart-retrieval --db PATH get --results FILE|- --select LIST [--expect-sha SHA]...
+counterpart-retrieval --db PATH get --collection C --index PATH --select LIST [--expect-sha SHA]...
 counterpart-retrieval --db PATH check [--root DIR --documents FILE --shards FILE --index DIR]
 counterpart-retrieval render --root DIR --documents FILE --shards FILE --out DIR
 counterpart-retrieval markdown-headings --collection C --root DIR DOCUMENT
@@ -108,6 +110,46 @@ The output is one JSON object on standard output:
 `scores` maps each ranker name to that ranker's score, for each ranker that scored the hit. `snippet` is the FTS5 `snippet()` of the `text` column with `[` and `]` around matches, `...` as the ellipsis and at most 16 tokens. Use `--` before a literal term that looks like an option, such as `search -- -what`. The command exits 0 for COMPLETE and 2 for INCOMPLETE. No match is COMPLETE with an empty `hits` list.
 
 ## Get
+
+Use `--results` to fetch full passages by position in the search response.
+Count from 1 in the returned hits, including hits from different collections.
+Pass a saved response or pipe one directly with `-`.
+
+```sh
+counterpart-retrieval --db guide.db search fresh > hits.json
+counterpart-retrieval --db guide.db get --results hits.json --select 1
+counterpart-retrieval --db guide.db search fresh | counterpart-retrieval --db guide.db get --results - --select 1
+```
+
+The sample feed has one match. With three or more hits, use `--select 3,1-2`
+to retrieve the third match followed by the first two.
+
+The selection uses each hit’s collection and ID. It retrieves the current
+text without rerunning the search. A saved response preserves the order,
+but the text can change after the search. Use `--expect-sha` to check versions.
+Check search status separately if you need complete results. An INCOMPLETE
+response can still contain usable hits.
+
+Use `--index` with `--select` to choose a list of passages, an inclusive
+range or both. Pass the rendered `INDEX.md` file or its directory. Count
+passage rows from 1 across all documents, skipping document headings.
+These examples assume at least eight indexed passages in the manual collection.
+
+```sh
+counterpart-retrieval --db guide.db get --collection manual --index build --select 1,4,7
+counterpart-retrieval --db guide.db get --collection manual --index build --select 3-6
+counterpart-retrieval --db guide.db get --collection manual --index build --select 8,2-4,3
+```
+
+The last command returns passages 8, 2, 3 and 4 in that order. You can also
+use the IDs printed on the rows, for example `--select pd51ba67dd0-p6829ada239`.
+Ranges follow the rendered order, even across documents. The index selects
+IDs from an already ingested collection. It does not load the source files.
+If the index changes, positions can move. Use explicit IDs for stable references.
+
+For `--select`, supply digests and any index collections in the expanded
+order after removing overlaps. Zero, missing endpoints, unknown IDs, reversed
+ranges and out-of-bounds positions fail before any output or logging.
 
 Select several passages in one call by repeating `--id`. Each line of output
 is a complete JSON passage record, including its full text. A single ID still
