@@ -15,6 +15,10 @@ from pathlib import Path, PurePosixPath
 import attrs
 
 SHARED_NAMES = ("ruff.toml", "mypy.ini", ".pre-commit-config.yaml")
+RUST_SHARED_NAMES = ("clippy.toml", "rustfmt.toml")
+RUST_LOCAL_NAMES = ("clippy.toml", ".clippy.toml", "rustfmt.toml", ".rustfmt.toml")
+CARGO_FLAGS = ("rustflags", "rustdocflags")
+LANGUAGES = ("python", "rust")
 PIN_FILE = "python-standards.toml"
 WORKFLOW = ".github/workflows/standards.yml"
 PROSE_PIN = re.compile(r"^Python standards: python-standards-v(\S+)$", re.MULTILINE)
@@ -27,10 +31,11 @@ class CheckError(Exception):
 
 @attrs.frozen(slots=False)
 class PinConfig:
-    """The release pin and exception paths read from the pin file."""
+    """The release pin, languages and exception paths read from the pin file."""
 
     release: str | None
     exceptions: frozenset[str]
+    languages: tuple[str, ...] = ("python",)
 
 
 def read_optional(path: Path) -> str | None:
@@ -39,6 +44,23 @@ def read_optional(path: Path) -> str | None:
         return path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
+
+
+def parse_languages(value: object) -> tuple[str, ...]:
+    """Return the selected languages, rejecting an invalid selection."""
+    if value is None:
+        return ("python",)
+    message = "standards-check: languages must be a nonempty list of python and rust"
+    if not isinstance(value, list) or not value:
+        raise CheckError(message)
+    names: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or item not in LANGUAGES:
+            raise CheckError(message)
+        names.append(item)
+    if len(set(names)) != len(names):
+        raise CheckError(message)
+    return tuple(names)
 
 
 def parse_config(text: str | None) -> PinConfig:
@@ -54,6 +76,7 @@ def parse_config(text: str | None) -> PinConfig:
         release = value
     else:
         raise CheckError("standards-check: release must be a nonempty string")
+    languages = parse_languages(data.get("languages"))
     entries: object = data.get("exceptions", [])
     if not isinstance(entries, list):
         raise CheckError("standards-check: exceptions must be an array of tables")
@@ -79,7 +102,7 @@ def parse_config(text: str | None) -> PinConfig:
             message = f"standards-check: exception path must be relative: {path}"
             raise CheckError(message)
         paths.add(path)
-    return PinConfig(release, frozenset(paths))
+    return PinConfig(release, frozenset(paths), languages)
 
 
 def git(root: Path, *args: str) -> bytes:
@@ -98,15 +121,23 @@ def git(root: Path, *args: str) -> bytes:
     return result.stdout
 
 
-def shared_files() -> dict[str, bytes]:
-    """Return the release's shared files by name."""
+def shared_files(language: str = "python") -> dict[str, bytes]:
+    """Return the release's shared files for one language by name."""
     directory = resources.files("standards_check").joinpath("shared")
+    if language == "rust":
+        directory = directory.joinpath("rust")
+        return {
+            name: directory.joinpath(name).read_bytes() for name in RUST_SHARED_NAMES
+        }
     return {name: directory.joinpath(name).read_bytes() for name in SHARED_NAMES}
 
 
-def sync(root: Path) -> None:
-    """Write each shared file at the root, replacing any existing file."""
-    for name, content in shared_files().items():
+def sync(root: Path, languages: tuple[str, ...] = ("python",)) -> None:
+    """Write each selected shared file at the root, replacing any existing file."""
+    contents: dict[str, bytes] = {}
+    for language in languages:
+        contents.update(shared_files(language))
+    for name, content in contents.items():
         target = root / name
         if target.is_symlink():
             target.unlink()
@@ -130,16 +161,95 @@ def is_local_config(path: Path) -> bool:
     return False
 
 
-def local_configs(root: Path) -> list[str]:
-    """Return tracked and untracked nonignored local config paths."""
+def is_rust_local_config(path: Path) -> bool:
+    """Return whether the file declares local Clippy, rustfmt or Rust flags."""
+    if path.name in RUST_LOCAL_NAMES:
+        return True
+    if path.parent.name != ".cargo" or path.name not in ("config.toml", "config"):
+        return False
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError:
+        return True
+    build: object = data.get("build")
+    if isinstance(build, dict) and any(flag in build for flag in CARGO_FLAGS):
+        return True
+    target: object = data.get("target")
+    if isinstance(target, dict):
+        return any(
+            isinstance(value, dict) and any(flag in value for flag in CARGO_FLAGS)
+            for value in target.values()
+        )
+    return False
+
+
+def tracked_paths(root: Path) -> list[str]:
+    """Return tracked and untracked nonignored repository paths."""
     output = git(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
-    paths = sorted(set(output.decode("utf-8").split("\0")) - {""})
+    return sorted(set(output.decode("utf-8").split("\0")) - {""})
+
+
+def local_configs(root: Path) -> list[str]:
+    """Return tracked and untracked nonignored Python local config paths."""
     found: list[str] = []
-    for name in paths:
+    for name in tracked_paths(root):
         path = root / name
         if name not in SHARED_NAMES and path.is_file() and is_local_config(path):
             found.append(name)
     return found
+
+
+def rust_local_configs(root: Path) -> list[str]:
+    """Return tracked and untracked nonignored Rust local config paths."""
+    found: list[str] = []
+    for name in tracked_paths(root):
+        path = root / name
+        if name in RUST_SHARED_NAMES:
+            continue
+        if path.is_file() and is_rust_local_config(path):
+            found.append(name)
+    return found
+
+
+def _lints(data: dict[str, object]) -> object:
+    workspace: object = data.get("workspace")
+    return workspace.get("lints") if isinstance(workspace, dict) else None
+
+
+def workspace_lints_errors(root: Path, exceptions: frozenset[str]) -> list[str]:
+    """Return one diagnostic per workspace-lint mismatch or crate that ignores it."""
+    errors: list[str] = []
+    directory = resources.files("standards_check").joinpath("shared").joinpath("rust")
+    shipped = tomllib.loads(
+        directory.joinpath("workspace-lints.toml").read_text(encoding="utf-8")
+    )
+    try:
+        root_data = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+    except FileNotFoundError, tomllib.TOMLDecodeError:
+        root_data = None
+    if root_data is None or _lints(root_data) != _lints(shipped):
+        errors.append(
+            "standards-check: workspace lints differ from release: Cargo.toml"
+        )
+    for name in tracked_paths(root):
+        if PurePosixPath(name).name != "Cargo.toml":
+            continue
+        path = root / name
+        if not path.is_file():
+            continue
+        try:
+            data = tomllib.loads(path.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError:
+            continue
+        if not isinstance(data.get("package"), dict):
+            continue
+        if name in exceptions:
+            continue
+        if data.get("lints") != {"workspace": True}:
+            errors.append(
+                f"standards-check: crate does not inherit workspace lints: {name}"
+            )
+    return errors
 
 
 def base_config(root: Path, base: str) -> PinConfig:
@@ -201,9 +311,17 @@ def check(root: Path, base: str | None) -> list[str]:
     """Return one diagnostic per failed pin, byte, local-config or shrink check."""
     config = parse_config(read_optional(root / PIN_FILE))
     errors = _pin_errors(root, config)
-    errors.extend(
-        _file_errors(root, shared_files(), local_configs(root), config.exceptions)
-    )
+    if "python" in config.languages:
+        errors.extend(
+            _file_errors(root, shared_files(), local_configs(root), config.exceptions)
+        )
+    if "rust" in config.languages:
+        errors.extend(
+            _file_errors(
+                root, shared_files("rust"), rust_local_configs(root), config.exceptions
+            )
+        )
+        errors.extend(workspace_lints_errors(root, config.exceptions))
     if base is not None:
         previous = base_config(root, base)
         if previous.release is not None and previous.release == config.release:
@@ -218,15 +336,19 @@ def main() -> int:
     """Run the sync or check command and return its process status."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    sync_parser = commands.add_parser("sync", help="replace the three shared files")
+    sync_parser = commands.add_parser("sync", help="replace the selected shared files")
     sync_parser.add_argument("--root", type=Path, default=Path.cwd())
+    sync_parser.add_argument(
+        "--language", action="append", choices=LANGUAGES, dest="languages"
+    )
     check_parser = commands.add_parser("check", help="check release pins and configs")
     check_parser.add_argument("--root", type=Path, default=Path.cwd())
     check_parser.add_argument("--base")
     args = parser.parse_args()
     try:
         if args.command == "sync":
-            sync(args.root)
+            languages = tuple(args.languages) if args.languages else ("python",)
+            sync(args.root, languages)
             return 0
         errors = check(args.root, args.base)
     except (

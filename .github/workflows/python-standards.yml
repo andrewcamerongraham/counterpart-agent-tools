@@ -10,6 +10,14 @@ on:
         description: Python standards release version, without the tag prefix
         type: string
         required: true
+      python:
+        description: Run the Python checks
+        type: boolean
+        default: true
+      rust:
+        description: Run the Rust checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,6 +36,7 @@ jobs:
         with:
           version: "0.12.13"
       - name: Install the consumer's locked tools
+        if: ${{ inputs.python }}
         run: uv sync --locked
       - name: Install the pinned standards checker
         env:
@@ -40,8 +49,17 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: standards-check check --base "$BASE_SHA"
       - name: Lint
+        if: ${{ inputs.python }}
         run: uv run --locked ruff check .
       - name: Format
+        if: ${{ inputs.python }}
         run: uv run --locked ruff format --check .
       - name: Types
+        if: ${{ inputs.python }}
         run: uv run --locked mypy .
+      - name: Rust format
+        if: ${{ inputs.rust }}
+        run: cargo fmt --all --check
+      - name: Rust lints
+        if: ${{ inputs.rust }}
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
