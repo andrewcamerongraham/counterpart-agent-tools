@@ -4,7 +4,7 @@
 
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import cast
 
 from counterpart_retrieval.feeds import FeedHeader, FeedOperation, Upsert
@@ -19,6 +19,7 @@ __all__ = [
     "check_database",
     "fetch_candidates",
     "fetch_passage",
+    "passage_locations",
     "ingest",
     "open_database",
 ]
@@ -194,6 +195,22 @@ def fetch_passage(
     return _record_from_row(row)
 
 
+def passage_locations(
+    connection: sqlite3.Connection, collection: str, titles: set[str]
+) -> Iterator[tuple[str, str, dict[str, object]]]:
+    """Read only selection metadata inside the caller's passage snapshot."""
+    sql = "SELECT id, title, locator FROM passages WHERE collection = ?"
+    if titles:
+        sql += " AND title IN (" + ", ".join("?" for _ in titles) + ")"
+    rows = connection.execute(sql, (collection, *titles))
+    for row in rows:
+        yield (
+            cast(str, row["id"]),
+            cast(str, row["title"]),
+            loads_object(cast(str, row["locator"])),
+        )
+
+
 def _fts_query(words: Sequence[str]) -> str:
     return " OR ".join(f'"{word.replace(chr(34), chr(34) * 2)}"' for word in words)
 
@@ -206,6 +223,7 @@ def _candidate_from_row(row: sqlite3.Row) -> Candidate:
         text=cast(str, row["text"]),
         locator=loads_object(cast(str, row["locator"])),
         keyword_score=cast(float, row["score"]),
+        sha256=cast(str, row["sha256"]),
         snippet=cast(str, row["snippet"]),
     )
 
@@ -217,7 +235,7 @@ def fetch_candidates(
 ) -> list[Candidate]:
     """Return matching passages ordered by keyword score, collection and id."""
     sql = (
-        "SELECT p.collection, p.id, p.title, p.text, p.locator, "
+        "SELECT p.collection, p.id, p.title, p.text, p.locator, p.sha256, "
         "-bm25(passages_fts) AS score, "
         "snippet(passages_fts, 1, '[', ']', '...', 16) AS snippet "
         "FROM passages_fts JOIN passages AS p ON p.rowid = passages_fts.rowid "

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Search orchestration over candidates, registered rankers and notices."""
 
+import sqlite3
 from collections import Counter
 from collections.abc import Sequence
 from contextlib import closing
@@ -11,7 +12,7 @@ import attrs
 from counterpart_retrieval.database import fetch_candidates, open_database
 from counterpart_retrieval.rankers import RankerUnavailable, get_ranker
 
-__all__ = ["SearchOutcome", "run_search"]
+__all__ = ["SearchOutcome", "run_search", "search_database"]
 
 
 @attrs.frozen
@@ -22,6 +23,7 @@ class SearchOutcome:
     notices: list[str]
     hits: list[dict[str, object]]
     exit_code: int
+    served: tuple[tuple[str, str, str], ...] = ()
 
 
 def run_search(
@@ -32,11 +34,24 @@ def run_search(
     limit: int,
 ) -> SearchOutcome:
     """Run one search and return its complete result."""
+    with closing(open_database(db_path)) as connection:
+        return search_database(
+            connection, query_arguments, collections, ranker_names, limit
+        )
+
+
+def search_database(
+    connection: sqlite3.Connection,
+    query_arguments: Sequence[str],
+    collections: Sequence[str],
+    ranker_names: Sequence[str],
+    limit: int,
+) -> SearchOutcome:
+    """Search a caller-owned SQLite index using the shared rankers."""
     query = " ".join(query_arguments)
     words = query.split()
     requested = dict.fromkeys(("keyword", *ranker_names))
-    with closing(open_database(db_path)) as connection:
-        candidates = fetch_candidates(connection, words, collections) if words else []
+    candidates = fetch_candidates(connection, words, collections) if words else []
     notices: list[str] = []
     scores_by_ranker: dict[str, dict[tuple[str, str], float]] = {}
     counts = Counter(c.id for c in candidates)
@@ -63,7 +78,7 @@ def run_search(
             notices.append(f"{name}: incomplete scores")
     selected = candidates[: max(0, limit)]
     hits: list[dict[str, object]] = []
-    for candidate in selected:
+    for position, candidate in enumerate(selected, start=1):
         hit_scores = {
             name: mapping[candidate.key]
             for name, mapping in scores_by_ranker.items()
@@ -71,11 +86,14 @@ def run_search(
         }
         hits.append(
             {
+                "position": position,
+                "title": candidate.title,
                 "collection": candidate.collection,
                 "id": candidate.id,
                 "locator": candidate.locator,
                 "scores": hit_scores,
                 "snippet": candidate.snippet,
+                "sha256": candidate.sha256,
             }
         )
     status = "COMPLETE" if not notices else "INCOMPLETE"
@@ -83,5 +101,6 @@ def run_search(
         status=status,
         notices=notices,
         hits=hits,
+        served=tuple((c.collection, c.id, c.sha256) for c in selected),
         exit_code=0 if status == "COMPLETE" else 2,
     )

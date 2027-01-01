@@ -8,7 +8,7 @@ from pathlib import Path
 
 from counterpart_retrieval.records import passage_digest
 
-__all__ = ["cuts", "document_lines", "snapshot"]
+__all__ = ["cuts", "document_lines", "snapshot", "snapshot_bytes"]
 
 _MAX_HEADING_LEVEL = 6
 _MIN_FENCE_LENGTH = 3
@@ -97,7 +97,14 @@ def _passage_id(document: str, heading_path: str, occurrence: int) -> str:
 
 def snapshot(collection: str, root: Path, document: str) -> list[dict[str, object]]:
     """Read one document and return its snapshot feed lines."""
-    data = (root / document).read_bytes()
+    return snapshot_bytes(collection, document, (root / document).read_bytes())
+
+
+def snapshot_bytes(
+    collection: str, document: str, data: bytes
+) -> list[dict[str, object]]:
+    """Split one captured version without reopening its source."""
+
     if not data:
         raise ValueError(f"empty document {document}")
     try:

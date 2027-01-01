@@ -14,6 +14,7 @@ __all__ = [
     "FeedHeader",
     "Upsert",
     "parse_feed",
+    "parse_passage",
 ]
 
 _HEADER_KEYS = frozenset({"schema_version", "kind", "collection", "source_scope"})
@@ -100,7 +101,8 @@ def _sha256(value: object) -> str:
     return result
 
 
-def _passage(value: object) -> PassageRecord:
+def parse_passage(value: object) -> PassageRecord:
+    """Validate a passage from a feed or an in-memory producer."""
     raw = _object(value, "passage record")
     if set(raw) != _RECORD_KEYS:
         raise ValueError("passage record has the wrong keys")
@@ -146,7 +148,7 @@ def _delta(value: object) -> tuple[str, FeedOperation]:
     if keys == {"op", "record"}:
         if _text(raw["op"], "op") != "upsert":
             raise ValueError("op must be upsert for a record line")
-        record = _passage(raw["record"])
+        record = parse_passage(raw["record"])
         return record.id, Upsert(record)
     if keys == {"op", "id"}:
         if _text(raw["op"], "op") != "delete":
@@ -177,7 +179,7 @@ def parse_feed(text: str) -> tuple[FeedHeader, list[FeedOperation]]:
             value = loads_object(line)
             operation: FeedOperation
             if header.kind == "snapshot":
-                record = _passage(value)
+                record = parse_passage(value)
                 identifier = record.id
                 operation = Upsert(record)
             else:
