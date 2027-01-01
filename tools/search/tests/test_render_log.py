@@ -36,6 +36,8 @@ def _run(
     environment: Mapping[str, str] | None = None,
     unset: Sequence[str] = (),
     timeout: float = 30.0,
+    stdin: str | None = None,
+    program: tuple[str, ...] = (sys.executable, "-m", "counterpart_retrieval"),
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
     for name in unset:
@@ -43,10 +45,11 @@ def _run(
     if environment is not None:
         env.update(environment)
     return subprocess.run(
-        [sys.executable, "-m", "counterpart_retrieval", *arguments],
+        [*program, *arguments],
         capture_output=True,
         text=True,
         timeout=timeout,
+        input=stdin,
         check=False,
         env=env,
     )
@@ -424,6 +427,294 @@ def test_served_log_has_no_text(tmp_path: Path) -> None:
     assert unknown.returncode == 0
     third = _json_object(log.read_text(encoding="utf-8").splitlines()[2])
     assert third["run_id"] == "unknown"
+
+
+@pytest.mark.parametrize("pipe", [True, False])
+def test_get_selects_hits_from_search_output(tmp_path: Path, *, pipe: bool) -> None:
+    db = tmp_path / "passages.db"
+    log = tmp_path / "events.jsonl"
+    args = ["--db", str(db), "--served-log", str(log)]
+    records = [_record(str(i), "Guide", "needle " * 30 + str(i)) for i in range(4)]
+    _ingest(db, records, "hits")
+    other = dict(records[0], collection="other")
+    feed = tmp_path / "other.jsonl"
+    header = dict(_header(), collection="other")
+    _write(feed, json.dumps(header) + "\n" + json.dumps(other) + "\n")
+    assert _run(*args, "ingest", str(feed)).returncode == 0
+    options = ["--ranker", "unknown"] if pipe else []
+    search = _run(*args, "search", "needle", *options)
+    assert search.returncode == (2 if pipe else 0), search.stderr
+    assert _json_object(search.stdout)["status"] == (
+        "INCOMPLETE" if pipe else "COMPLETE"
+    )
+    hits = cast(list[dict[str, str]], _json_object(search.stdout)["hits"])
+    assert len(hits) == 5
+    lookup = {(r["collection"], r["id"]): r for r in [*records, other]}
+    expected = [lookup[hits[i]["collection"], hits[i]["id"]] for i in (4, 0, 1, 2, 3)]
+    saved = tmp_path / "hits.json"
+    _write(saved, search.stdout)
+    result = _run(
+        *args,
+        "get",
+        "--results",
+        "-" if pipe else str(saved),
+        "--select",
+        "5,1-4,3",
+        stdin=search.stdout if pipe else None,
+        program=("counterpart-retrieval",)
+        if pipe
+        else (sys.executable, "-m", "counterpart_retrieval"),
+    )
+    assert result.returncode == 0, result.stderr
+    assert [_json_object(line) for line in result.stdout.splitlines()] == expected
+    events = [
+        _json_object(line) for line in log.read_text(encoding="utf-8").splitlines()
+    ]
+    assert [(e["collection"], e["id"]) for e in events if e["event"] == "get"] == [
+        (r["collection"], r["id"]) for r in expected
+    ]
+
+
+def test_missing_database_is_reported_before_reading_results() -> None:
+    result = _run("get", "--results", "-", "--select", "1", stdin="invalid")
+    assert result.returncode == 2
+    assert "--db" in result.stderr
+
+
+def test_saved_search_keeps_positions_after_refresh(tmp_path: Path) -> None:
+    db = tmp_path / "passages.db"
+    log = tmp_path / "events.jsonl"
+    args = ["--db", str(db), "--served-log", str(log)]
+    old = _record("a", "Guide", "needle")
+    _ingest(db, [old], "original")
+    search = _run(*args, "search", "needle")
+    assert search.returncode == 0, search.stderr
+    saved = tmp_path / "hits.json"
+    _write(saved, search.stdout)
+    fresh = _record("a", "Guide", "new content")
+    _ingest(db, [fresh], "changed")
+    get = [*args, "get", "--results", str(saved), "--select", "1"]
+    refused = _run(*get, "--expect-sha", str(old["sha256"]))
+    assert refused.returncode == 2
+    assert "changed" in refused.stderr
+    assert not refused.stdout
+    assert len(log.read_text(encoding="utf-8").splitlines()) == 1
+    result = _run(*get)
+    assert result.returncode == 0, result.stderr
+    assert _json_object(result.stdout) == fresh
+
+
+def test_index_row_keeps_embedded_carriage_return(tmp_path: Path) -> None:
+    document = textwrap.dedent("""\
+        # Before\rAfter
+        body
+        """)
+    _write(tmp_path / "doc.md", document)
+    documents = tmp_path / "documents.txt"
+    _write(documents, "doc.md\n")
+    root = ["--root", str(tmp_path)]
+    collection = ["--collection", _COLLECTION]
+    db = tmp_path / "passages.db"
+    source = _run("markdown-headings", *collection, *root, "doc.md")
+    assert source.returncode == 0, source.stderr
+    record = _json_object(source.stdout.splitlines()[1])
+    _ingest(db, [record], "original")
+    render = _run(
+        "render",
+        *root,
+        "--documents",
+        str(documents),
+        "--shards",
+        str(tmp_path / "missing"),
+        "--out",
+        str(tmp_path),
+    )
+    assert render.returncode == 0, render.stderr
+    result = _run(
+        "--db",
+        str(db),
+        "--served-log",
+        str(tmp_path / "events"),
+        "get",
+        *collection,
+        "--index",
+        str(tmp_path),
+        "--select",
+        "1",
+        program=("counterpart-retrieval",),
+    )
+    assert result.returncode == 0, result.stderr
+    assert _json_object(result.stdout) == record
+
+
+@pytest.mark.parametrize(
+    "payload", ["{", "[" * 2000, "{}", '{"hits":[]}', '{"hits":[{}]}']
+)
+def test_invalid_results_do_not_open_database(tmp_path: Path, payload: str) -> None:
+    db = tmp_path / "passages.db"
+    result = _run(
+        "--db", str(db), "get", "--results", "-", "--select", "1", stdin=payload
+    )
+    assert result.returncode == 2
+    assert "--select" in result.stderr
+    assert not result.stdout
+    assert not db.exists()
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--id", "a", "--index", "index", "--select", "1"],
+        ["--results", "-", "--index", "index", "--select", "1"],
+        ["--results", "-", "--collection", "c", "--select", "1"],
+        ["--index", "index"],
+        ["--select", "1"],
+        ["--id", "a", "--select", "1"],
+    ],
+)
+def test_get_refuses_ambiguous_selection(tmp_path: Path, options: list[str]) -> None:
+    db = tmp_path / "passages.db"
+    result = _run("--db", str(db), "get", *options, stdin="")
+    assert result.returncode == 2
+    assert not result.stdout
+    assert not db.exists()
+
+
+@pytest.mark.parametrize("duplicate", [True, False])
+def test_get_rejects_invalid_index(tmp_path: Path, *, duplicate: bool) -> None:
+    index = tmp_path / "INDEX.md"
+    rows = (_FIXTURES / "INDEX.md").read_text(encoding="utf-8").splitlines()
+    rows.append(rows[1] if duplicate else "missing row")
+    _write(index, "\n".join(rows))
+    result = _run(
+        "--db",
+        str(tmp_path / "db"),
+        "get",
+        "--collection",
+        _COLLECTION,
+        "--index",
+        str(index),
+        "--select",
+        "1",
+    )
+    assert result.returncode == 2
+    assert "--select" in result.stderr
+    assert not result.stdout
+
+
+def _ingest_index_documents(db: Path) -> list[dict[str, object]]:
+    passages: list[dict[str, object]] = []
+    for name in ("a.md", "plain.md"):
+        source = _run(
+            "markdown-headings",
+            "--collection",
+            _COLLECTION,
+            "--root",
+            str(_FIXTURES),
+            name,
+        )
+        assert source.returncode == 0, source.stderr
+        passages.extend(_json_object(line) for line in source.stdout.splitlines()[1:])
+    _ingest(db, list(reversed(passages)), "reversed")
+    return passages
+
+
+@pytest.mark.parametrize(
+    ("selector", "positions"),
+    [
+        ("8, 1,3", [8, 1, 3]),
+        ("6-8", [6, 7, 8]),
+        ("3,1-3, 7-8,8", [3, 1, 2, 7, 8]),
+        ("2-2", [2]),
+        ("pd51ba67dd0-p6829ada239,p9da774bfcc", [2, 3, 4, 1]),
+    ],
+)
+def test_get_selects_full_records_in_rendered_order(
+    tmp_path: Path, selector: str, positions: list[int]
+) -> None:
+    db = tmp_path / "passages.db"
+    log = tmp_path / "events.jsonl"
+    passages = _ingest_index_documents(db)
+    expected = [passages[i - 1] for i in positions]
+    result = _run(
+        "--db",
+        str(db),
+        "--served-log",
+        str(log),
+        "get",
+        "--collection",
+        _COLLECTION,
+        "--index",
+        str(_FIXTURES),
+        "--select",
+        selector,
+    )
+    assert result.returncode == 0, result.stderr
+    assert [_json_object(line) for line in result.stdout.splitlines()] == expected
+    events = [
+        _json_object(line) for line in log.read_text(encoding="utf-8").splitlines()
+    ]
+    assert [(event["id"], event["sha256"]) for event in events] == [
+        (record["id"], record["sha256"]) for record in expected
+    ]
+
+
+@pytest.mark.parametrize(
+    "selector", ["", "0", "1,9", "3-2", "1-", "1,,2", "p0000000000", "1-9999999999"]
+)
+def test_invalid_selection_has_no_output_or_events(
+    tmp_path: Path, selector: str
+) -> None:
+    db = tmp_path / "passages.db"
+    log = tmp_path / "events.jsonl"
+    result = _run(
+        "--db",
+        str(db),
+        "--served-log",
+        str(log),
+        "get",
+        "--collection",
+        _COLLECTION,
+        "--index",
+        str(_FIXTURES / "INDEX.md"),
+        "--select",
+        selector,
+    )
+    assert result.returncode == 2
+    assert "--select" in result.stderr
+    assert not result.stdout
+    assert not log.exists()
+    assert not db.exists()
+
+
+def test_index_get_checks_all_versions_before_output(tmp_path: Path) -> None:
+    db = tmp_path / "passages.db"
+    log = tmp_path / "events.jsonl"
+    passages = _ingest_index_documents(db)
+    args = [
+        "--db",
+        str(db),
+        "--served-log",
+        str(log),
+        "get",
+        "--collection",
+        _COLLECTION,
+        "--index",
+        str(_FIXTURES / "INDEX.md"),
+        "--select",
+        "7-8",
+        "--expect-sha",
+        str(passages[6]["sha256"]),
+        "--expect-sha",
+    ]
+    refused = _run(*args, "wrong")
+    assert refused.returncode == 2
+    assert "pb04a50809a changed" in refused.stderr
+    assert not refused.stdout
+    assert not log.exists()
+    accepted = _run(*args, str(passages[7]["sha256"]))
+    assert accepted.returncode == 0, accepted.stderr
+    assert [_json_object(line) for line in accepted.stdout.splitlines()] == passages[6:]
 
 
 @pytest.mark.parametrize(

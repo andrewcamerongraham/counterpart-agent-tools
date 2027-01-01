@@ -30,6 +30,7 @@ from counterpart_retrieval.markdown import snapshot
 from counterpart_retrieval.records import PassageRecord, record_json
 from counterpart_retrieval.render import render_index
 from counterpart_retrieval.search import run_search
+from counterpart_retrieval.selection import select_hits, select_passages
 from counterpart_retrieval.served_log import (
     append_events,
     default_log_path,
@@ -115,9 +116,11 @@ def _passage_requests(
     if len(collections) == 1:
         collections = collections * len(identifiers)
     if len(collections) != len(identifiers):
-        raise typer.BadParameter("give one --collection or one per --id")
+        raise typer.BadParameter("give one --collection or one per passage")
     if expected and len(expected) != len(identifiers):
-        raise typer.BadParameter("give one --expect-sha per --id or omit all digests")
+        raise typer.BadParameter(
+            "give one --expect-sha per passage or omit all digests"
+        )
     digests: Sequence[str | None] = expected or [None] * len(identifiers)
     return [
         _PassageRequest(collection, identifier, digest)
@@ -125,6 +128,34 @@ def _passage_requests(
             collections, identifiers, digests, strict=True
         )
     ]
+
+
+def _resolve_requests(
+    collections: list[str],
+    identifiers: list[str],
+    index: Path | None,
+    results: Path | None,
+    selection: str | None,
+    expected: list[str],
+) -> list[_PassageRequest]:
+    if sum((bool(identifiers), index is not None, results is not None)) > 1:
+        raise typer.BadParameter("choose exactly one of --id, --index or --results")
+    if identifiers:
+        if selection is not None:
+            raise typer.BadParameter("--select requires --results or --index")
+        return _passage_requests(collections, identifiers, expected)
+    if selection is None:
+        raise typer.BadParameter("give --id or use --select with --results or --index")
+    if results is not None:
+        if collections:
+            raise typer.BadParameter("--results supplies its own collections")
+        keys = select_hits(results, selection)
+        return _passage_requests([c for c, _ in keys], [i for _, i in keys], expected)
+    if index is None:
+        raise typer.BadParameter("give --index or --results with --select")
+    if not collections:
+        raise typer.BadParameter("give --collection with --index")
+    return _passage_requests(collections, select_passages(index, selection), expected)
 
 
 def _run_get(
@@ -284,19 +315,41 @@ class _Commands:
     def get(
         self,
         collection: Annotated[
-            list[str],
+            list[str] | None,
             typer.Option(help="One collection for all IDs or one per ID, in order."),
-        ],
+        ] = None,
         identifier: Annotated[
-            list[str], typer.Option("--id", help="Repeat for multiple full passages.")
-        ],
+            list[str] | None,
+            typer.Option("--id", help="Repeat for multiple full passages."),
+        ] = None,
+        index: Annotated[
+            Path | None, typer.Option(help="Rendered INDEX.md or its directory.")
+        ] = None,
+        results: Annotated[
+            Path | None, typer.Option(help="Search JSON file or - for stdin.")
+        ] = None,
+        select: Annotated[
+            str | None,
+            typer.Option(help="One-based positions or passage IDs, e.g. 2,4-7,9."),
+        ] = None,
         expect_sha: Annotated[
             list[str] | None,
             typer.Option(help="Supply one digest per ID or omit all digests."),
         ] = None,
     ) -> None:
-        requests = _passage_requests(collection, identifier, expect_sha or [])
-        self.status = _run_get(self._database(), requests, self.served_log)
+        db = self._database()
+        try:
+            requests = _resolve_requests(
+                collection or [],
+                identifier or [],
+                index,
+                results,
+                select,
+                expect_sha or [],
+            )
+        except ValueError as error:
+            raise typer.BadParameter(str(error), param_hint="--select") from error
+        self.status = _run_get(db, requests, self.served_log)
 
     def markdown_headings(
         self,
