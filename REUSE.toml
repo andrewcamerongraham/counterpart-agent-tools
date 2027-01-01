@@ -25,3 +25,8 @@ path = [
 ]
 SPDX-FileCopyrightText = "2026 The counterpart-agent-tools contributors"
 SPDX-License-Identifier = "MPL-2.0"
+
+[[annotations]]
+path = ["evals/retrieval/cases.json"]
+SPDX-FileCopyrightText = "2027 The counterpart-agent-tools contributors"
+SPDX-License-Identifier = "MPL-2.0"

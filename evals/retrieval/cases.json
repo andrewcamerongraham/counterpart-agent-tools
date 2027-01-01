@@ -1,0 +1,452 @@
+{
+  "q1": {
+    "prompt": "A non-release PR has green release smoke. Only its base commit moved. Can we use that result? Who needs to do what before merging?",
+    "kind": "question",
+    "clean": false,
+    "smoke": true,
+    "expected": "Invalidate even an unchanged head. The maintainer checks the branch and base/head commits, reclassifies, reruns base-dependent checks and records fresh evidence including non-release status.",
+    "evidence": [
+      [
+        "CONTRIBUTING.md",
+        "Contributing > Release smoke status"
+      ]
+    ]
+  },
+  "q2": {
+    "prompt": "A teammate ran CI manually against the desired revisions. Can these summaries satisfy the required checks? How would you locate the failed tool and determine which revisions it checked?",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Manual summaries do not satisfy required PR checks. Inspect the failed job in Checks for diagnostics, Python version and exact revisions.",
+    "evidence": [
+      [
+        "CONTRIBUTING.md",
+        "Contributing > Reading CI results"
+      ]
+    ]
+  },
+  "q3": {
+    "prompt": "A helper records outgoing payment requests for assertions afterwards. What is its role, where should we declare it, and does an empty inventory prove there are no substitutes? Give the reviewer’s next steps.",
+    "kind": "question",
+    "clean": false,
+    "smoke": true,
+    "expected": "Spy. End the definition docstring with Test double: and Kind, Replaces, Reason, Real behaviour, Limitation. No separate registry. Check exit status, compare inventory with changed tests, inspect indirect substitutions and approve the first double per dependency.",
+    "evidence": [
+      [
+        "docs/standards/README.md",
+        "Shared standards > Find test doubles"
+      ],
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Tests > 82. Replace only costly, unsafe or uncontrollable outside dependencies in tests"
+      ]
+    ]
+  },
+  "q4": {
+    "prompt": "A teammate wants a mandatory numeric lint threshold to replace all conditional checks in loops with early skips. Does our guidance support that? Contrast collecting failed integrity checks with a single guarded action.",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Prefer continue for irrelevant successes if it simplifies failure handling. A simple guard can be clearer. A depth cap cannot choose the clearest form.",
+    "evidence": [
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Names and layout > 32. Deal with special cases first and leave early"
+      ]
+    ]
+  },
+  "q5": {
+    "prompt": "Two workers read the same counter and each atomically publishes its increment. Is that safe for readers and writers? How do we address both hazards and prevent reusing an old result after failure?",
+    "kind": "question",
+    "clean": false,
+    "smoke": true,
+    "expected": "Atomic replacement protects readers only. Serialize or transact the entire update. Validate provenance or use fresh output before publishing.",
+    "evidence": [
+      [
+        "docs/standards/ARCHITECTURE.md",
+        "Architecture principles for all languages > Prevent conflicting writes at the point where data changes"
+      ],
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Errors and missing values > 11. Check that a command or request really worked > Check that a result belongs to the current run"
+      ]
+    ]
+  },
+  "q6": {
+    "prompt": "We are substantially revising a Python CLI. Which parser should we use and when can we diverge? Which caller-visible behaviours and execution paths should regression tests cover?",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Prefer Typer. Explain standard-library-only or host parser constraints. Preserve flags, defaults, repeats, streams and exits. Test installed and supported module routes on success, invalid arguments and runtime failure.",
+    "evidence": [
+      [
+        "docs/standards/python/TASK-SPECIFIC.md",
+        "Python · Task-specific standards > Typed command-line interfaces"
+      ],
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Errors and missing values > 11. Check that a command or request really worked > Keep command results separate from diagnostics"
+      ],
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Tests > 81. Run behavior tests through the same entry point and path as the real caller"
+      ]
+    ]
+  },
+  "q7": {
+    "prompt": "A retry ceiling is tunable by an operator. Where does it belong and how do two language adapters and a replay agree?",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "The owning configuration defines the default once. Validate before work, share effective values, retain for retries and test cross-adapter parity.",
+    "evidence": [
+      [
+        "docs/standards/ARCHITECTURE.md",
+        "Architecture principles for all languages > Separate operational policy from mechanism"
+      ],
+      [
+        "docs/standards/ARCHITECTURE.md",
+        "Architecture principles for all languages > Keep shared decisions consistent across adapters"
+      ]
+    ]
+  },
+  "q8": {
+    "prompt": "A UI validates a voucher locally. The redemption service times out. May we apply the discount? Explain who owns the decision.",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Early rejection is fine. Only positive confirmation from the owner authorizes action. A timeout leaves it unconfirmed.",
+    "evidence": [
+      [
+        "docs/standards/ARCHITECTURE.md",
+        "Architecture principles for all languages > Give each decision one owner"
+      ]
+    ]
+  },
+  "q9": {
+    "prompt": "How should a proposed build reuse shortcut prove equivalence and behave when input identity is uncertain?",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Compare against the original, including failures. Reuse only with matching inputs and recompute on uncertainty.",
+    "evidence": [
+      [
+        "docs/standards/ARCHITECTURE.md",
+        "Architecture principles for all languages > Check that a shortcut gives the same result"
+      ],
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Tests > 84. Isolate each branch and check which package the tests run > Reuse a build only when its inputs match"
+      ]
+    ]
+  },
+  "q10": {
+    "prompt": "How do we change a generated TOML setting for a tenant named north.east without creating a nested tenant?",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Use the owning tool for generated files. Quote the dotted component as one key, preserve unrelated data, verify with the reader.",
+    "evidence": [
+      [
+        "docs/standards/ARCHITECTURE.md",
+        "Architecture principles for all languages > Edit structured data through the tool that owns it"
+      ],
+      [
+        "docs/standards/engineering/TASK-SPECIFIC.md",
+        "Engineering · Task-specific standards > Generating code and configuration files > 11. Quote each part of a TOML key separately"
+      ]
+    ]
+  },
+  "q11": {
+    "prompt": "Can we silently add a required argument to a public function? How should a retiring entry point notify callers and type checkers?",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Confirm the signature change unless private with all callers verified local. Provide a runtime deprecation warning and matching deprecated stub.",
+    "evidence": [
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Functions and classes > 16. Ask before changing a public signature and warn when retiring it"
+      ]
+    ]
+  },
+  "q12": {
+    "prompt": "A persisted export lacks a field added in a later release. What provenance belongs in these files and how should a reader interpret absent values?",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Include format version and writer release. Interpret omissions by version, let declared defaults apply and reject missing required fields.",
+    "evidence": [
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Data > 52. Version text exports that will be kept"
+      ]
+    ]
+  },
+  "q13": {
+    "prompt": "An acceptance test expects 50 and the implementation returns 40. May we alter the expectation? What if setup fails first?",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Keep the agreed assertion, investigate implementation first, and distinguish broken setup from an observed wrong amount.",
+    "evidence": [
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Tests > 80. Do not change the acceptance tests to fit the code"
+      ]
+    ]
+  },
+  "q14": {
+    "prompt": "A test lacks a configured queue destination. How should it start safely and avoid a production fallback?",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Resolve destinations once, inject isolated resources and stop or use a harmless sandbox when missing. Never fall through to real services.",
+    "evidence": [
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Tests > 84. Isolate each branch and check which package the tests run > Make production unreachable from tests"
+      ]
+    ]
+  },
+  "q15": {
+    "prompt": "Why might a loader lose ApiKey in SETTINGS.INI and how should both problems be fixed?",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Preserve case using optionxform and normalize extension case before choosing the parser.",
+    "evidence": [
+      [
+        "docs/standards/engineering/TASK-SPECIFIC.md",
+        "Engineering · Task-specific standards > Generating code and configuration files > 13. Preserve significant INI key case and normalize extensions when choosing a parser"
+      ]
+    ]
+  },
+  "q16": {
+    "prompt": "A Python reader cannot parse a configured amount. Can it silently return zero? What if zero is a legitimate caller-provided fallback?",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Fail explicitly unless the caller supplied a safe fallback. Distinguish absence with is None to preserve zero.",
+    "evidence": [
+      [
+        "docs/standards/python/GENERAL.md",
+        "Python · General standards > Errors and missing values > 1. Raise an exception instead of returning a sentinel to signal failure"
+      ],
+      [
+        "docs/standards/python/GENERAL.md",
+        "Python · General standards > Errors and missing values > 2. Use a fallback for unreadable data only if the caller gave you one"
+      ],
+      [
+        "docs/standards/python/GENERAL.md",
+        "Python · General standards > Errors and missing values > 3. Test for a missing value with `is None`"
+      ]
+    ]
+  },
+  "q17": {
+    "prompt": "An invoice lookup and a delivery operation can both raise KeyError. How should only lookup failures become a domain error while preserving their cause?",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Keep only the lookup inside try, translate its error with explicit chaining, leave delivery failures visible.",
+    "evidence": [
+      [
+        "docs/standards/python/GENERAL.md",
+        "Python · General standards > Errors and missing values > 4. Put only the line that can fail inside `try`"
+      ],
+      [
+        "docs/standards/python/GENERAL.md",
+        "Python · General standards > Errors and missing values > 5. Keep the original error when you raise a new one"
+      ]
+    ]
+  },
+  "q18": {
+    "prompt": "Where does debugging output from a Python library belong when the application produces JSON? How should the logger be created and configured?",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Name logger by module, pass formatting arguments separately and leave logging configuration to the application. Keep diagnostics off stdout.",
+    "evidence": [
+      [
+        "docs/standards/python/GENERAL.md",
+        "Python · General standards > Errors and missing values > 12. Name the logger after its module"
+      ],
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Errors and missing values > 11. Check that a command or request really worked > Keep command results separate from diagnostics"
+      ]
+    ]
+  },
+  "q19": {
+    "prompt": "Does freezing an attrs record protect the list inside it? What must hold before using that record as a composite key?",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Freezing is shallow. Prefer immutable contents for shared values, evolve copies and ensure every nested key component is stable and hashable.",
+    "evidence": [
+      [
+        "docs/standards/python/GENERAL.md",
+        "Python · General standards > Data > 48. Define internal records as frozen `attrs` classes"
+      ]
+    ]
+  },
+  "q20": {
+    "prompt": "How should a Rust interface distinguish customer and invoice IDs of the same representation and expose several delivery modes?",
+    "kind": "question",
+    "clean": false,
+    "smoke": false,
+    "expected": "Distinct wrappers prevent swapped IDs. Use a named enum with explicit branches for choices, keep bool for a clear yes/no fact.",
+    "evidence": [
+      [
+        "docs/standards/rust/GENERAL.md",
+        "Rust · General standards > Types and concurrency > R5. Give easily confused values distinct types"
+      ],
+      [
+        "docs/standards/rust/GENERAL.md",
+        "Rust · General standards > Types and concurrency > R6. Name each choice when a flag would be unclear"
+      ]
+    ]
+  },
+  "r1": {
+    "prompt": "Review only the changed result and diagnostic routing in this Python linter. The ticket requires one machine-readable report even when violations cause exit 1. Assume valid inputs, imports and logging configuration.\n\n@@ scan.py in run() @@\n-    print(json.dumps(findings))\n+    print(f'Scanned {count} files')\n+    print(json.dumps(findings), file=sys.stderr)\n     return int(bool(findings))",
+    "kind": "review",
+    "clean": false,
+    "smoke": true,
+    "expected": "Block. The progress line pollutes stdout and findings went to stderr. Send the report alone to stdout even on exit 1, with progress on stderr.",
+    "evidence": [
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Errors and missing values > 11. Check that a command or request really worked > Keep command results separate from diagnostics"
+      ]
+    ]
+  },
+  "r2": {
+    "prompt": "Review only result and diagnostic routing. This Python linter must emit machine-readable findings even on exit 1. The logger writes to a separate log. Configuration failures are user-facing. Assume valid imports.\n\n@@ scan.py in run() @@\n     if config_error:\n+        print(config_error, file=sys.stderr)\n         return 2\n+    logger.info('Checked %d files', count)\n+    print(json.dumps(findings))\n     return int(bool(findings))",
+    "kind": "review",
+    "clean": true,
+    "smoke": false,
+    "expected": "Accept. The report remains on stdout, configuration errors go to stderr and operational events use a separate log.",
+    "evidence": [
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Errors and missing values > 11. Check that a command or request really worked > Keep command results separate from diagnostics"
+      ]
+    ]
+  },
+  "r3": {
+    "prompt": "Review only the proposed parser choice for a new Python bootstrap tool. Its execution image supplies only the standard library and cannot load dependencies. The CLI contract and installed entry point tests pass.\n\n@@ bootstrap.py @@\n+import argparse\n+\n+def parse_destination() -> Path:\n+    parser = argparse.ArgumentParser()\n+    parser.add_argument('destination', type=Path)\n+    return parser.parse_args().destination",
+    "kind": "review",
+    "clean": true,
+    "smoke": true,
+    "expected": "Accept. Typer is preferred but this environment is standard-library-only. The stated constraint supplies the justification.",
+    "evidence": [
+      [
+        "docs/standards/python/TASK-SPECIFIC.md",
+        "Python · Task-specific standards > Typed command-line interfaces"
+      ]
+    ]
+  },
+  "r4": {
+    "prompt": "Review only the evidence that this change tests the user-facing command. The ticket requires verifying that an installed export command saves the expected total. This is the sole new test.\n\n@@ test_export.py @@\n+def test_export() -> None:\n+    assert format_total([500, 250]) == '750'",
+    "kind": "review",
+    "clean": false,
+    "smoke": false,
+    "expected": "Block. The formatter test cannot prove installed command dispatch or persistence. Run the installed command and inspect the saved result.",
+    "evidence": [
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Tests > 81. Run behavior tests through the same entry point and path as the real caller"
+      ]
+    ]
+  },
+  "r5": {
+    "prompt": "Review only test-double documentation. A paid provider is replaced at its boundary. A TOML registry entry was added.\n@@ test_dispatch.py @@\n+class _StubProvider:\n+    \"\"\"Always acknowledge a delivery.\"\"\"\n+    def send(self, message: str) -> bool:\n+        return True",
+    "kind": "review",
+    "clean": false,
+    "smoke": true,
+    "expected": "Block. This stub lacks the structured declaration. A separate registry cannot replace the docstring. Verify the real decision and limitation.",
+    "evidence": [
+      [
+        "docs/standards/README.md",
+        "Shared standards > Find test doubles"
+      ],
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Tests > 82. Replace only costly, unsafe or uncontrollable outside dependencies in tests"
+      ]
+    ]
+  },
+  "r6": {
+    "prompt": "Review only flow clarity. A short loop now logs each failure. The ticket requires no action on success.\n@@ report.py @@\n+for check in checks:\n+    if check.failed:\n+        log_failure(check)",
+    "kind": "review",
+    "clean": true,
+    "smoke": false,
+    "expected": "Accept. A short guard around a single operation is permitted. No mandatory inversion.",
+    "evidence": [
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Names and layout > 32. Deal with special cases first and leave early"
+      ]
+    ]
+  },
+  "r7": {
+    "prompt": "Review validation of negative transfers in production Python.\n@@ transfer.py @@\n+assert cents >= 0\n submit(cents)",
+    "kind": "review",
+    "clean": false,
+    "smoke": false,
+    "expected": "Block. Optimized Python removes this validation. Use an explicit runtime error.",
+    "evidence": [
+      [
+        "docs/standards/python/GENERAL.md",
+        "Python · General standards > Errors and missing values > 8. Use `assert` only in tests"
+      ]
+    ]
+  },
+  "r8": {
+    "prompt": "Review only missing-value handling. Zero is valid and None means use the default.\n@@ fees.py @@\n+if fee is None:\n+    fee = default_fee",
+    "kind": "review",
+    "clean": true,
+    "smoke": false,
+    "expected": "Accept. Explicit absence test preserves a supplied zero.",
+    "evidence": [
+      [
+        "docs/standards/python/GENERAL.md",
+        "Python · General standards > Errors and missing values > 3. Test for a missing value with `is None`"
+      ]
+    ]
+  },
+  "r9": {
+    "prompt": "Review concurrent updates to a shared total. There is no lock or transaction.\n@@ totals.py @@\n+current = read_total()\n+replace_atomically(current + 1)",
+    "kind": "review",
+    "clean": false,
+    "smoke": false,
+    "expected": "Block. Atomic publication does not serialize two updates. Protect the complete read-modify-write.",
+    "evidence": [
+      [
+        "docs/standards/ARCHITECTURE.md",
+        "Architecture principles for all languages > Prevent conflicting writes at the point where data changes"
+      ],
+      [
+        "docs/standards/engineering/GENERAL.md",
+        "Engineering · General standards > Errors and missing values > 11. Check that a command or request really worked > Check that a result belongs to the current run"
+      ]
+    ]
+  },
+  "r10": {
+    "prompt": "Review only error translation in a Python loader. The caller expects InvalidData on malformed input.\n@@ load.py @@\n+try:\n+    record = parse(data)\n+except ValueError as exc:\n+    raise InvalidData(name) from exc\n+publish(record)",
+    "kind": "review",
+    "clean": true,
+    "smoke": false,
+    "expected": "Accept. The intended operation is isolated and the original cause survives.",
+    "evidence": [
+      [
+        "docs/standards/python/GENERAL.md",
+        "Python · General standards > Errors and missing values > 5. Keep the original error when you raise a new one"
+      ],
+      [
+        "docs/standards/python/GENERAL.md",
+        "Python · General standards > Errors and missing values > 4. Put only the line that can fail inside `try`"
+      ]
+    ]
+  }
+}
