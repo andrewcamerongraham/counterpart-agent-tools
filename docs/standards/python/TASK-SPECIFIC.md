@@ -6,6 +6,14 @@
 
 Use Python 3.14. Examples omit surrounding code and imports.
 
+## Typed command-line interfaces
+
+Prefer [Typer](https://typer.tiangolo.com/tutorial/commands/) when building or substantially revising a Python command-line interface. If the tool must run with only the standard library or the host supplies the parser, explain that constraint in review.
+
+- Declare arguments and options on typed command functions. Register each command with the framework. Keep parsing at the boundary and pass ordinary typed values to application code. A shared callback can handle options that apply to the group.
+- Preserve documented names, option placement, defaults, repeated options, standard input and exit statuses. Check [results and diagnostics](../engineering/GENERAL.md#keep-command-results-separate-from-diagnostics) separately. A command that returns partial results may still need a nonzero exit status.
+- Test the installed command and any supported module entry point. Include a successful call, invalid arguments and a failure after parsing. Verify that the caller receives the expected exit status, even when the framework handles process exit.
+
 ## Plugins for a host application
 
 You need this section if your code runs inside another program, such as an editor or a drawing application. That program is called the host.

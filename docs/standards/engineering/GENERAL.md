@@ -354,7 +354,8 @@ def send_orders(orders: Sequence[Order]) -> None:
         send(order)
 ```
 
-- Return immediately if there is no work. Use an early `continue` for items handled elsewhere. Identify the other handler.
+- Return immediately if there is no work. In a loop, prefer an early `continue` when an item needs no work and skipping it makes the main operation easier to follow. For example, skip a successful integrity check before collecting the details of a failure. If another handler takes the item, identify it. Keep failures visible.
+- Review which path reads most clearly. A short condition guarding one action can be clearer than an extra exit. A nesting count alone cannot make that choice.
 - Count four indentation levels at most from the left margin. Class and method bodies each count once. Extract deeper code into a function.
 - Name complex parts and assign the combined test to a descriptive Boolean before the branch. Keep `isinstance` and `is not None` directly in the test so the checker can narrow the type. Prefer returning final conversions directly. Otherwise prefer a new name for a changed type.
 - Use `a if condition else b` for simple choices. For complex choices, assign in each branch of a full `if` and `else`. Never choose with `and` and `or`. For instance, `is_member and 0 or 500` always gives 500.

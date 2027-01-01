@@ -1333,7 +1333,9 @@ def export_orders(path: str | os.PathLike[str]) -> None:
 
 ### 65. Declare every direct dependency and its compatible versions
 
-An indirect dependency can disappear on upgrade. Make each top-level project installable. List only its direct dependencies in `pyproject.toml` under `[project].dependencies`. Include internal packages. Leave workspace dependencies unbounded.
+An indirect dependency can disappear on upgrade. Make each top-level project installable. List its direct runtime dependencies in `pyproject.toml` under `[project].dependencies`. Include internal packages. Use `workspace = true` to select local source during development. A development-only workspace dependency can stay unbounded.
+
+For a separately distributed package, declare compatible versions of runtime dependencies, including siblings. A workspace source override does not travel with a wheel. If a sibling is available only from Git, specify the tested release tag for each package in the installation instructions. Test installation and a real command outside the checkout using only the release inputs.
 
 ```toml
 # Bad: the code also imports httpx, and any version of orders-client is allowed
@@ -1367,6 +1369,7 @@ uv run scripts/send_invoices.py
 uv run --package billing send-invoices
 ```
 
+- For a Python command-line interface, follow [the typed command guidance](TASK-SPECIFIC.md#typed-command-line-interfaces).
 - Declare each command under `[project.scripts]`, as in `send-invoices = "billing.cli:main"`. Nobody then needs to know which file to run.
 - Run scripts and commands with `uv run` in their project folder. Never invoke system Python directly. Use `--package` for a command that belongs to another project in the workspace.
 - If a tool works on a different project, start its installed command directly, not through your `uv run`. Otherwise it inherits your environment variables and may use your environment.
