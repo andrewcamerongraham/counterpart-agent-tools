@@ -54,7 +54,7 @@ resumes the vendor session; a turn the crash cut off is not resumed.
 
 | File | Content |
 | --- | --- |
-| `config.json` | The start request: vendor, model, effort, preset, cwd, prompt, parent, depth, labels, approvals, approval timeout. Written once. |
+| `config.json` | The start request: vendor, model, effort, preset, cwd, prompt, parent, depth, notify, labels, approvals, approval timeout. Written once. |
 | `state.json` | Live state: status, supervisor and vendor pids, session id, vendor version, busy, pending requests, preapproved commands, delivered inbox sequence, messages of the turn in flight, usage totals. |
 | `inbox.jsonl` | Messages to the helper, with sequence numbers. `send` appends here. |
 | `events.jsonl` | Events from the helper, with sequence numbers. |
@@ -64,6 +64,7 @@ resumes the vendor session; a turn the crash cut off is not resumed.
 | `vendor.jsonl`, `vendor.stderr` | The vendor's own output, kept for diagnosis. Its write time also drives the `stalled` notice. |
 | `supervisor.log` | The supervisor's own output. |
 | `state.lock`, `heal.lock` | Locks: one serialises state updates, one stops two callers healing a run at the same time. |
+| `forward.cursor`, `forward.lock` | A child run's last event sequence forwarded to its parent's inbox, and the lock that lets one forward run at a time. |
 | `claude-config/` | The Claude helper's private configuration folder. |
 
 Every append is one complete JSON line written under an exclusive file lock, with the next
@@ -77,10 +78,10 @@ sequence number. A reader never sees a partial record.
 | `wait <id>` | Prints the next caller-relevant event after this caller's cursor, then moves the cursor. `--timeout` prints `{"kind": "timeout", "status": …}`. `--until <kind>` skips other kinds, but still wakes on the kinds that `start --wait` wakes on. | 0; 3 timeout |
 | `send <id> <text>` | Stores the message and prints `{"seq": n, "state": "stored"}`. | 0 |
 | `answer <id> <qid> <text>` | Answers a pending question or approval. | 0; 5 not pending, or the caller is not the run's caller or an ancestor |
-| `stop <id>` | Stops the helper, its process tree and its own helpers. | 0 |
+| `stop <id>` | Stops the helper, its process tree and its own helpers. A helper may stop only runs below it, not its own run. | 0; 2 a helper names a run not below it |
 | `status <id>` | State, vendor version, usage, pending requests, messages stored and delivered. | 0 |
 | `list [--all]` | Runs (running only unless `--all`), with labels and parent. | 0 |
-| `prune` | Deletes finished runs older than `retention_days`, or `--older-than-days`. Every start also prunes. | 0 |
+| `prune` | Deletes finished runs older than `retention_days`, or `--older-than-days`. A finished run above an unfinished run is kept. Every start also prunes. | 0 |
 | `ask <text>` (helper) | Asks the caller; blocks until the answer and prints it. No answer within `--timeout` (default 1,800 s), or a restart that cancels the question, prints a line that tells the helper so. | 0; 2 outside a run |
 | `note <text>` (helper) | Reports progress to the caller without stopping. | 0; 2 outside a run |
 | `bg <command>` (helper) | Runs a shell command in the background; its result arrives later as a message. | 0; 2 outside a run |
@@ -153,7 +154,16 @@ ancestors.
 A helper's own `dg start` records the helper as parent (`$DG_RUN`) and depth = parent depth
 + 1. Unless `--no-notify`, the child's caller-relevant events are delivered into the parent's
 inbox as messages, so the parent can end its turn while the child works. `stop` stops the
-whole subtree. `dg bg` jobs report their exit code and output tail into the helper's inbox
+whole subtree, deepest runs first.
+
+The forwarded kinds are `turn_done`, `question`, `approval`, `request_cancelled`,
+`interrupted`, `stalled`, `exited` and `error`. Each message says what happened in words the
+parent's vendor can act on; a question or approval also gives the `dg answer` command for it.
+The child's supervisor forwards on each pass and once more when it ends, also when its vendor
+could not start. A forward posts the message first and moves `forward.cursor` after. The
+message's sender is `run:<child id>:<event seq>`, so a forward cut off between the two finds
+the message already in the parent's inbox and does not post it again. The parent's inbox
+keeps its record shape: `text` and `sender`. `dg bg` jobs report their exit code and output tail into the helper's inbox
 the same way.
 
 Helpers reach delegate through a `dg` shim that runs the same delegate with the same
