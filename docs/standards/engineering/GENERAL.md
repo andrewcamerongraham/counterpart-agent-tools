@@ -302,7 +302,11 @@ def _get_cached_document(path: Path) -> Document:
 
 ### 29. Choose names that communicate intent clearly at the point of use
 
-A reader should understand the purpose of a function from its name, arguments and return type. Avoid redundant wording and unnecessary implementation details.
+Name a function or method for the effect the caller wants or the question it answers. Make important side effects clear, especially when a name suggests a read but the call changes state. Apply this to public and private code.
+
+During review, read the name and signature where the code is used. For callbacks, hooks and fixtures that run implicitly, look at their registration or declaration. What would a reader expect to happen? Compare that expectation with the implementation.
+
+If the purpose is unclear, rename the callable or split unrelated responsibilities before adding an explanation. Keep names short when context already supplies the meaning. Respect names required by external interfaces. Use Rules 71 and 74 for constraints and reasons the code cannot express.
 
 Choose exported names that make sense without the module name. Distinguish similar exports by purpose.
 
