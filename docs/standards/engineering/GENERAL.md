@@ -561,6 +561,14 @@ def load_customer(name: str) -> Customer:
 - Record each discrepancy you find, including errors in your own documentation.
 - Never guess a signature that Python's inspection tools cannot show.
 
+#### Write for the current state
+
+Describe how the system works today so a new reader can follow the instructions without knowing the previous design. Keep history only when it helps the reader migrate, maintain compatibility or understand a design decision that still matters.
+
+In a pull request, explain what changes, why it matters and how you verified it. Mention discarded approaches only when they affect the review.
+
+Read each sentence as someone new to the project. What would you lose if you cut it? If the answer is nothing, cut it.
+
 [Documentation](https://abseil.io/resources/swe-book/html/ch10.html) · [inspect — Inspect live objects](https://docs.python.org/3/library/inspect.html)
 
 ### 73. Say when a callback runs and how it is called
