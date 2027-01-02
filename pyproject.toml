@@ -11,6 +11,7 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "counterpart-standards-check",
     "counterpart-credentials",
     "counterpart-retrieval",
     "counterpart-ticket-search",
@@ -23,6 +24,7 @@ dev = [
 ]
 
 [tool.uv.sources]
+counterpart-standards-check = { workspace = true }
 counterpart-credentials = { workspace = true }
 counterpart-retrieval = { workspace = true }
 counterpart-ticket-search = { workspace = true }
