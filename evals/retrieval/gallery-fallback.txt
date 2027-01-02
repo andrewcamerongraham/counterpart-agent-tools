@@ -1,0 +1,1 @@
+If the repository index is missing, get it with `counterpart-retrieval index --paths` (the docs index tool). Reuse a supplied index.

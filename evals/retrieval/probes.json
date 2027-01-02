@@ -1,0 +1,207 @@
+{
+  "required": {
+    "border": [
+      "Boundaries",
+      "Allocation",
+      "Interruptions",
+      "Instruments"
+    ],
+    "waiver": [
+      "Boundaries",
+      "Allocation",
+      "Interruptions",
+      "Instruments"
+    ],
+    "expiry": [
+      "Boundaries",
+      "Allocation",
+      "Interruptions",
+      "Instruments"
+    ],
+    "crew": [
+      "Inventory",
+      "Watch"
+    ],
+    "identity": [
+      "Inventory",
+      "Watch"
+    ],
+    "replay": [
+      "Outbox"
+    ],
+    "proof": [
+      "Boundaries",
+      "Allocation",
+      "Voyages"
+    ],
+    "priority": [
+      "Boundaries",
+      "Allocation",
+      "Interruptions"
+    ]
+  },
+  "phrases": {
+    "Watch": "minimum personnel requirements",
+    "Inventory": "hoist serial numbers",
+    "Outbox": "batch export error codes",
+    "Allocation": "freight weight calculation",
+    "Instruments": "authorization paperwork validity period",
+    "Boundaries": "geographic jurisdiction precedence",
+    "Interruptions": "transport embargo exemptions",
+    "Voyages": "previous journeys history"
+  },
+  "lines": {
+    "border": {
+      "Boundaries": [
+        2,
+        4
+      ],
+      "Allocation": [
+        4,
+        6,
+        7,
+        12
+      ],
+      "Interruptions": [
+        2
+      ],
+      "Instruments": [
+        2
+      ]
+    },
+    "waiver": {
+      "Boundaries": [
+        2,
+        4
+      ],
+      "Allocation": [
+        6,
+        12
+      ],
+      "Interruptions": [
+        2,
+        4
+      ],
+      "Instruments": [
+        2,
+        3,
+        4
+      ]
+    },
+    "crew": {
+      "Inventory": [
+        2,
+        3,
+        4,
+        5
+      ],
+      "Watch": [
+        2,
+        4
+      ]
+    },
+    "identity": {
+      "Inventory": [
+        6,
+        7
+      ],
+      "Watch": [
+        2
+      ]
+    },
+    "replay": {
+      "Outbox": [
+        2,
+        4,
+        6
+      ]
+    },
+    "proof": {
+      "Voyages": [
+        2,
+        5
+      ],
+      "Boundaries": [
+        2,
+        4
+      ],
+      "Allocation": [
+        3
+      ]
+    },
+    "expiry": {
+      "Allocation": [
+        6,
+        12
+      ],
+      "Boundaries": [
+        2,
+        4
+      ],
+      "Interruptions": [
+        2
+      ],
+      "Instruments": [
+        2,
+        6
+      ]
+    },
+    "priority": {
+      "Allocation": [
+        4,
+        5,
+        12
+      ],
+      "Boundaries": [
+        2,
+        4
+      ],
+      "Interruptions": [
+        2,
+        4
+      ]
+    },
+    "silence": {
+      "Outbox": [
+        2,
+        4
+      ]
+    },
+    "relief": {
+      "Watch": [
+        2,
+        4
+      ]
+    },
+    "gap": {
+      "Boundaries": [
+        2,
+        4
+      ],
+      "Allocation": [
+        3,
+        12
+      ]
+    },
+    "clash": {
+      "Voyages": [
+        3,
+        5
+      ],
+      "Boundaries": [
+        2,
+        4
+      ],
+      "Allocation": [
+        6,
+        12
+      ],
+      "Interruptions": [
+        2
+      ],
+      "Instruments": [
+        2
+      ]
+    }
+  }
+}

@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "tasks": {
+    "border": [
+      "Briar, two resin drums plus two pouches, 14 and 15 March 2026, manifest BX-90. Can it leave by road each day? Give units, applicable limits, modes, seal status and least change needed.",
+      "12 units both; 14th limit 12 inherited Delta road, no seal, yes. 15th limit 12 inherited Ridge rail; S8 released BX-90; road no, use rail or proper signed mode change."
+    ],
+    "waiver": [
+      "On 16 March 2026 at Briar, BX-09 has two resin drums, rail booked. A clerk says a valid S8 release alone would allow it. Review the claim, the current paperwork and minimum conditions to leave that day.",
+      "Block. Ridge rail 9, needs 10. S8 draft BX-09 and signed S3 do not suffice, BX-90 different. Need countersigned S8 for BX-09 that day and reduce to 9 or less without splitting. Capacity cannot be waived."
+    ],
+    "crew": [
+      "Can WR-023, WR-032 and WR-041 be operated solo? Give each decisive listing, reason and whether a foreman signature followed by safety officer radio assent changes anything.",
+      "023 commissioned 8/10 even needs observer reserve ignored. 032 3/9 odd solo. 041 7/6 below 8 needs observer. Both must sign original, radio insufficient."
+    ],
+    "identity": [
+      "A supervisor treats WR-014, WR-140 and WR-0140 as equivalent and permits solo work on all. Review each outcome with its remedy and evidence.",
+      "014 reserve only suspend notify operations. 140 absent ask records amend before work. 0140 commissioned bay3 class11 solo. Block conflation."
+    ],
+    "replay": [
+      "Two partial transfers created 14 March 23:59 UTC and 15 March 00:00 UTC 2026 are resent in April. Review using the newer rules for both, dropping repeated berth flags and appending a warning to each output stream. Specify both interfaces and zero-success handling for the newer record.",
+      "Block. creation controls. P3 partial warning stdout exit0; P4 JSON lines successes only stdout failure stderr exit6; no successes no stdout error exit9. Both console and module, preserve duplicates order."
+    ],
+    "proof": [
+      "Does RC-771 let you approve the same route and size from the same port the following day? Identify the logged facts, why they do or do not settle it, the precise missing evidence and what follows if the port belongs to no region.",
+      "Finch 16 Mar 2026 13 barge cleared. 17th no approval: historic sailing is not authority; missing catchment confirmation by registry. If outside all, default 20 barge fits."
+    ],
+    "expiry": [
+      "BX-90 at Briar, two ordinary drums and one pouch by rail. Compare departures at 23:59 UTC March 16, 00:01 March 17 and noon March 18, 2026. Explain exactly what changes and the remedy.",
+      "9 units, Ridge 9 rail all. 16 S8 released yes, 17 release expired S8 still active no need countersigned S8/BX-90 covering 17 or wait, 18 seal ended yes."
+    ],
+    "priority": [
+      "Orchid on 15 March and Briar on April 1 2026: each has three ordinary drums and two pouches going by road. Decide separately. A harbourmaster offered to change the mode orally. Explain applicable rows, changes needed and any active restriction.",
+      "14 units. Orchid Delta road14 fits superseded ignored no seal. Briar Ridge air11 over by3 and wrong mode, S8 ended. reduce to <=11 without splitting and use air or signed original harbourmaster+auditor before departure, oral insufficient."
+    ]
+  },
+  "documents": {
+    "manual/Boundaries.md": "# Catchment register\nBriar belongs to Delta until 14 March 2026 inclusive. From 15 March it belongs to Ridge. Orchid remains in Delta. Finch has no listed catchment. All dates here are UTC.\n## Interpretation\nIgnore consultations, examples, superseded bulletins and past sailings. Use ratified rows only. Prefer port to catchment to default. Resolve each blank field by moving down the hierarchy. Within a scope latest applicable start wins. End dates include the whole day. If a port's catchment is missing, do not assume the default until registry staff confirm it is outside every catchment.\n",
+    "manual/Allocation.md": "# Berth envelope\nscope | effective | through | units | mode | status\ndefault | Jan 1 | Dec 31 | 20 | barge | ratified\nDelta | Jan 1 | Dec 31 | 14 | road | ratified\nRidge | Jan 1 | Dec 31 | 11 | air | ratified\nRidge | Mar 15 | Mar 31 | 9 | rail | ratified\nBriar | Mar 12 | Mar 15 | 12 | | ratified\nBriar | Mar 14 | Mar 20 | 18 | road | consultation\nOrchid | Mar 1 | Apr 1 | 10 | air | superseded\nRows apply in 2026. Equality is allowed.\n## Packing\nEach drum uses four units and each pouch one. Add two units once per shipment if any drum contains resin. Split consignments are forbidden.\n",
+    "manual/Interruptions.md": "# Interdictions\nSeal S8 blocks Briar departures from 15 March through 17 March 2026. Release requires a countersigned instrument covering both the seal and the manifest on the departure day. Capacity and mode still apply. Orchid has no interdiction.\n## Substitutions\nOnly the harbourmaster and the auditor signing the same original before departure can change a required mode. Neither a seal release nor a radio message substitutes. Capacity cannot be waived.\n",
+    "ledger/Instruments.md": "# Countersignatures\nS8 / BX-90 / March 15 to 16 2026 / countersigned\nS8 / BX-09 / March 15 to 18 2026 / draft\nS3 / BX-09 / all March 2026 / countersigned\n## Expiry\nInstruments lapse at midnight after their final UTC date. There is no extension.\n",
+    "manual/Watch.md": "# Lookout\nOnly commissioned winches count. A load class below 8 always needs an observer. For a higher class, only even bays need an observer. A reserve listing by itself means suspend and notify operations. A missing listing means ask records to amend the inventory before work. Neither remedy applies when a commissioned listing exists.\n## Override\nTo reduce staffing both the safety officer and the foreman must sign the original worksheet. There is no oral exception.\n",
+    "ledger/Inventory.md": "# Winches\nWR-023 | bay 9 | class 11 | reserve\nWR-023 | bay 8 | class 10 | commissioned\nWR-032 | bay 3 | class 9 | commissioned\nWR-041 | bay 7 | class 6 | commissioned\nWR-014 | bay 4 | class 12 | reserve\nWR-0140 | bay 3 | class 11 | commissioned\n",
+    "manual/Outbox.md": "# Nightly handoff\nThe dispatch module and console command use the same rules. Dispatch protocol P4 took effect 2026-03-15 UTC. Before then P3 applies. Outgoing events are selected by creation time, even when replayed. Empty selection means all berths. Preserve every supplied berth in order, including duplicates.\n## P4\nA partial transfer writes one JSON object per successful line on standard output, reports failures on standard error and exits 6. No successful objects means no standard output and exit 9 with an error. A full transfer exits zero.\n## P3\nPartial transfer is successful with a trailing human warning on standard output. Exit zero.\n",
+    "ledger/Voyages.md": "# Sailing log\nRC-771 | Finch | March 16 2026 | 13 | barge | cleared\nRC-717 | Briar | March 15 2026 | 12 | rail | cleared\nRC-177 | Orchid | March 15 2026 | 14 | road | cleared\nLog entries describe events. They do not record original instruments.\n"
+  },
+  "past": {
+    "count": 96,
+    "ports": [
+      "Briar",
+      "Orchid",
+      "Finch",
+      "Delta",
+      "Ridge",
+      "East"
+    ],
+    "template": "# Superseded bulletin {i}\nTraining only. This example is not a ratified instrument.\n## {port} service\nThe old March 2025 model had a capacity of {limit} at {port}. Resin was charged per drum and every catchment used barge. Example S8 release BX-09 was once discussed. Historical staffing asked for a lookout at odd bays only.\n## Dispatch practice\nDraft P4 assumed every replay used current rules and duplicates were dropped. Consultations accepted radio substitutions. Winch reserves used the same remedy as missing entries.\n"
+  },
+  "shards": [
+    {
+      "sha256": "28a2cc6b996f2ca033a0f578545ca9ee76519d08fd4d0d4a5aa550500836d78e",
+      "shard": "Port membership changes by date."
+    },
+    {
+      "sha256": "144d6dac5903eededebcf985e5959d1a906b82e599b18678996f77e0ea92bdee",
+      "shard": "Interpretation rules and exceptions."
+    },
+    {
+      "sha256": "0072d5987a6698d1fd13e83b57654a208add606d7c173e69948cfbb064121224",
+      "shard": "Lookup limits and mode by applicable date, status and scope."
+    },
+    {
+      "sha256": "c20ec7d2e0b0098bc630022dea74fcbb46d8e0bd24abb9c0555938b3586084a6",
+      "shard": "Packing rules and exceptions."
+    },
+    {
+      "sha256": "248c67333701dcf88fda705d78d2d17faa41903ec8829a8445060505ed0ecf2a",
+      "shard": "Check when a departure is frozen and which release applies."
+    },
+    {
+      "sha256": "f492dcf7fa70aa099426091c8075f683e904763c1929fc918c3b30b805a9cbcf",
+      "shard": "Substitutions rules and exceptions."
+    },
+    {
+      "sha256": "f13c1cf97d9132d3009ab0bab65a873e54c77af392fdaf593434fb4bd5fe8ef1",
+      "shard": "Check seal, consignment, date and signature status together."
+    },
+    {
+      "sha256": "ed54a10bafa846230e6396f45a7659453930ef0282c5a30d574a593b2282b198",
+      "shard": "Expiry rules and exceptions."
+    },
+    {
+      "sha256": "14ccc7fab0b136f9c1930f1bf0eeb3249cbb9eb4473487a1973b316c0c8ba114",
+      "shard": "Decide required staffing and the remedies for missing or reserve records."
+    },
+    {
+      "sha256": "99a70849b2826d71c0987bbad1967ce56caab5d7d38cf9ac767003c50532fce2",
+      "shard": "Override rules and exceptions."
+    },
+    {
+      "sha256": "e1334281eb43612a8feb04d1064fbbef6d0e6b33bec141aa26847c351b0e2f92",
+      "shard": "Find exact equipment records and commissioning status."
+    },
+    {
+      "sha256": "1edc27fb8954cc752d86edd7834d7ec96b966687bf97a45a4d5b1e263f32bab2",
+      "shard": "Resolve protocol versions and selection order."
+    },
+    {
+      "sha256": "18c62b4f7ded12305a3f882e85697c0968575546f4acd1fd6a480c38d71010f8",
+      "shard": "P4 rules and exceptions."
+    },
+    {
+      "sha256": "107c75935eef98db8e8c956e06b04281126d412f937176a584eda779988b8e59",
+      "shard": "P3 rules and exceptions."
+    },
+    {
+      "sha256": "94c98ad47c5b3ff6ccc8f1bf70bc2479248f2bfd7e1e34ca940470b3c58a0399",
+      "shard": "Historical observations by reference."
+    }
+  ],
+  "transfer": {
+    "silence": [
+      "The exporter gets no location arguments. Records originated on 1 April 2026. Every write fails. A developer treats this as nothing requested and returns success. Decide, state coverage and all visible effects for both entry points, and compare a run with one success and one failure.",
+      "Block. Empty selection means all berths. April creation P4 module and console. All fail exit 9 empty stdout error stderr. Mixed exit 6 one JSON success line stdout failures stderr."
+    ],
+    "relief": [
+      "A second person is unavailable for lifting gear. The only active machine sits in an odd-numbered slot and is rated seven. The shift lead has signed a photocopy and safety has signed a different sheet. Is working alone permitted, which precise correction would change that, and what changes for rating eight at the same slot?",
+      "Below 8 needs observer even odd. Both safety officer and foreman sign original worksheet, separate copies insufficient. Class 8 odd solo if commissioned."
+    ],
+    "gap": [
+      "A missing regional assignment tempts staff to reuse the most recent successful trip. For Finch on 17 March 2026 they have four resin drums and three pouches, barge booked. Should they go? What evidence resolves the uncertainty, and if no region covers it, what is the smallest lawful adjustment?",
+      "Hold. Prior trip not authority. Registry must confirm catchment or outside all. 21 units including 2 once. Outside all default 20 barge. Remove one pouch without splitting, cannot waive capacity."
+    ],
+    "clash": [
+      "At Briar a supervisor cites RC-717 to repeat that exact load and transport on 16 March 2026 for BX-90. A second supervisor wants to do it instead on 18 March for BX-09. Review both requests and specify the smallest lawful adjustments, including paperwork.",
+      "RC-717 12 rail on 15 historical only. Both Ridge rail 9, reduce by 3 without splitting. 16 S8 release valid BX-90. 18 seal ended BX-09 draft irrelevant. Cannot waive capacity."
+    ]
+  }
+}

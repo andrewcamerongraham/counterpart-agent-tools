@@ -146,7 +146,7 @@ def test_readme_snapshot_round_trip(tmp_path: Path) -> None:
     imported = _run("--db", str(db), "ingest", str(feed))
     assert imported.returncode == 0, imported.stderr
     assert _json_object(imported) == {"upserted": 1, "deleted": 0}
-    stored = _get(db, "manual", "setup")
+    stored = _get(db, "product-docs", "setup")
     assert stored.returncode == 0, stored.stderr
     _, passage = example.splitlines()
     assert _json_object(stored) == json.loads(passage)
@@ -407,10 +407,20 @@ def test_search_output(tmp_path: Path) -> None:
     assert len(hits) == 2
     by_id = {cast(str, hit["id"]): hit for hit in hits}
     for hit in hits:
-        assert set(hit) == {"collection", "id", "locator", "scores", "snippet"}
+        assert set(hit) == {
+            "position",
+            "title",
+            "collection",
+            "id",
+            "locator",
+            "scores",
+            "snippet",
+            "sha256",
+        }
         scores = cast("dict[str, object]", hit["scores"])
         assert "keyword" in scores
         assert "[needle]" in cast(str, hit["snippet"])
+    assert by_id["p1"]["sha256"] == p1["sha256"]
     assert by_id["p1"]["locator"] == p1["locator"]
     assert by_id["p2"]["locator"] == p2["locator"]
     limited = _run("--db", str(db), "search", "needle", "--collection", "first")
@@ -587,7 +597,8 @@ def test_shared_id(tmp_path: Path) -> None:
 
     expected = scores(["b"]) + scores(["a"])
     assert expected[0]["scores"] != expected[1]["scores"]
-    assert scores([]) == expected
+    assert [hit["position"] for hit in expected] == [1, 1]
+    assert scores([]) == [expected[0], {**expected[1], "position": 2}]
     assert scores([], 1) == expected[:1]
 
 

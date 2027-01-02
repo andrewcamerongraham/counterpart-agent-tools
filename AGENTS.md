@@ -24,3 +24,15 @@ Read the [shared standards](docs/standards/README.md) for the work you are doing
 
 - Never commit a secret of any kind. Tools read secrets from the environment at run time.
 - Adding or installing any package needs the maintainer's explicit approval. Reproducing the committed `uv.lock` does not.
+
+## Repository documentation
+
+Use Counterpart Retrieval for documentation instead of grep or direct reads.
+Reuse the supplied path index. If it is missing, including after compaction,
+run `counterpart-retrieval index --paths`. For a large tree, add a directory.
+Find topics with `counterpart-retrieval evidence "topic"` or add `--keyword`
+when no local model is configured. Use `counterpart-retrieval search --literal`
+for exact identifiers. Read documents with `counterpart-retrieval get PATH`.
+Use `counterpart-retrieval index --document PATH` for section numbers and
+`counterpart-retrieval get PATH --select 1,3-5` to batch complete passages.
+Check the governing source and its exceptions before deciding.
