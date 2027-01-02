@@ -17,6 +17,8 @@ Read the [shared standards](docs/standards/README.md) for the work you are doing
 
 ## Tests
 
+When implementing or reviewing a change to how callers reach a behaviour, or investigating a slow or misleading check, invoke [test-relevance](.agents/skills/test-relevance/SKILL.md).
+
 - `uv run pytest` runs the whole suite offline. It needs no network and no secrets.
 - A ticket's tests are written and seen failing before the code that makes them pass.
 
