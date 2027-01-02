@@ -106,15 +106,42 @@ If release-please omits an owed dependant, do not fabricate a release or rewrite
 
 Use GitHub's existing commit-status boundary. Do not invent an attestation service.
 
+### Automatic result for documentation
+
+For an open pull request from this repository to `main`, the documentation
+workflow records a `release-smoke` success marked **not applicable** when the
+head contains the current tip of `main` and every changed path is one of:
+
+- a root Markdown file such as `SECURITY.md`
+- a Markdown file under `docs/`
+- a component README at `tools/<component>/README.md`
+
+The workflow accepts the `.md` extension and excludes hidden paths. Both names
+of a renamed file must qualify. The workflow runs on open, reopen, push, edit
+and ready-for-review events. It uses the trusted default branch revision and
+reads GitHub metadata without checking out or running the proposed changes.
+The status links to a dated run summary with the base branch and both revisions.
+
+Forks, mixed changes, empty or incomplete comparisons and stale revisions get
+no automatic approval. An existing `release-smoke` decision, including a pending
+one, is left alone. If the workflow cannot verify the change, use the manual
+review below. The two required CI summaries still have to pass.
+Wait for the workflow to finish before posting a manual result. GitHub reads
+and writes statuses in separate requests, so simultaneous decisions can race.
+
+Run the offline cases with `node --test .github/tests/documentation-smoke.test.mjs`.
+
+### Manual results and pre-merge review
+
 The maintainer runs the applicable live adapter smoke tests on the exact pull request head SHA. The maintainer writes a dated local tier-2 report and records a `release-smoke` commit status on that head SHA. The status target URL points to the dated report, and the description states the outcome.
 
 A release candidate gets `success` only after all released components' applicable live adapter smoke tests pass. The maintainer reviews the report and records the status. A contributor's self-authored report alone confers no approval.
 
-If no released component has a live adapter, the report lists the components and explains why tier 2 is not applicable. The maintainer records a not-applicable success for that release candidate. Ordinary non-release pull requests receive a maintainer-recorded not-applicable success.
+If no released component has a live adapter, the report lists the components and explains why tier 2 is not applicable. The maintainer records a not-applicable success for that release candidate. Other non-release pull requests receive a maintainer-recorded not-applicable success.
 
 A failure, a missing status, or a status on another SHA never satisfies the current candidate. A new head needs a new result.
 
-The report records the base branch, exact base SHA, exact head SHA, release or non-release classification, and applicable components. Before every merge, the maintainer compares that recorded pair and branch with the live pull request. Any base-branch, base-SHA or head-SHA change invalidates the earlier approval, including a not-applicable success at an unchanged head.
+The report records the base branch, exact base SHA, exact head SHA, release or non-release classification, and applicable components. Before every merge, including an automatic documentation exemption, the maintainer compares that recorded pair and branch with the live pull request. Any base-branch, base-SHA or head-SHA change invalidates the earlier approval, including a not-applicable success at an unchanged head.
 
 Before a deliberate retarget, replace `release-smoke` success with `pending`. For an automatic base advance, the same invalidation is a mandatory pre-merge check: an old green status alone grants no merge permission. The maintainer reclassifies against the new pair, reruns the base-dependent `ci` release check and both quality legs against that pair, and records a new applicable smoke result before merging. If a previously non-release pull request becomes a release candidate, its earlier not-applicable success cannot substitute for live smoke.
 
