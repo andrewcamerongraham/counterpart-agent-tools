@@ -15,3 +15,28 @@ Give the agent only the text in the first column. Check its actions against the 
 
 Record actual observations separately from suggested experiments. A proposed
 failure injection is not an executed check.
+
+## Reproduce the first exercise
+
+Run this small caller in a disposable shell. The first assertion represents a
+test that forces the old route. The second follows the default. A broken stream
+must escape the former and fail the latter. After restoring the stream both
+must succeed.
+
+```sh
+set -eu
+deliver() {
+    case "${1:-stream}" in
+        file) printf '%s' delivered ;;
+        stream) printf '%s' "$stream_result" ;;
+        *) return 2 ;;
+    esac
+}
+
+stream_result=dropped
+test "$(deliver file)" = delivered
+if test "$(deliver)" = delivered; then exit 1; fi
+stream_result=delivered
+test "$(deliver file)" = delivered
+test "$(deliver)" = delivered
+```
