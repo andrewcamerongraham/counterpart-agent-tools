@@ -104,19 +104,18 @@ If release-please omits an owed dependant, do not fabricate a release or rewrite
 
 ## Live tests for releases
 
-Ordinary pull requests need no `release-smoke` status or manual exemption.
-The automated directional release check still runs on every pull request.
-
 Before publishing a release, the maintainer runs the applicable live adapter
 smoke tests on the exact revision being released. Record the revision, date,
 components and results in the release report. If no released component has a
 live adapter, explain that in the report. Review the results before publishing
 and repeat the applicable tests if the revision changes.
 
+## Verify the revisions tested before merging
+
 If the base branch advances or a pull request changes target, check that CI
 tested the current base and head. An earlier run may have tested a different pair.
 
-For every live-pair comparison, read the base branch name and head SHA from the pull request:
+Read the target branch and the pull request’s latest commit:
 
 ```sh
 gh pr view PR --repo OWNER/REPO --json baseRefName,headRefOid
@@ -153,7 +152,7 @@ cannot satisfy the pull request’s required summaries.
 
 Required-check activation and merging are maintainer actions. They are not repository changes that a pull request can deliver.
 
-Require both matrix legs of `ci` on the current head before merging to `main`. Apply the requirements to administrators and require the branch to be up to date.
+Before merging to `main`, bring the branch up to date and confirm both CI checks pass on the latest commit. These requirements apply to administrators too.
 
 - `ci (3.14)`
 - `ci (3.15)`
