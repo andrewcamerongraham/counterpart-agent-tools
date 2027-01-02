@@ -383,21 +383,31 @@ def test_repo_name_in_a_renamed_checkout(project: Path) -> None:
     _run(project, "index", "--repo", "different", ok=False)
 
 
-def test_readme_title_examples(tmp_path: Path) -> None:
+def test_readme_passage_examples(tmp_path: Path) -> None:
     _git(tmp_path, "init", "-q")
     relative = "tools/search/README.md"
     path = tmp_path / relative
     path.parent.mkdir(parents=True)
     path.write_bytes((Path(__file__).parents[1] / "README.md").read_bytes())
+    lines = path.read_text(encoding="utf-8").splitlines()
+    expected_order = ["Update", "Install", "Pin"]
+    headings = ", ".join(f"`{title}`" for title in expected_order)
+    assert lines.count(f"Expected headings in order: {headings}.") == 1
     examples = [
         line
-        for line in path.read_text(encoding="utf-8").splitlines()
+        for line in lines
         if line.startswith(f"counterpart-retrieval get {relative} --")
-        and "title" in line
+        and ("title" in line or "--select" in line)
     ]
-    assert len(examples) == 2
+    assert len(examples) == 3
     for line, expected in zip(
-        examples, [["Install", "Update"], ["Install", "Pin", "Update"]], strict=True
+        examples,
+        [
+            expected_order,
+            ["Install", "Update"],
+            ["Install", "Pin", "Update"],
+        ],
+        strict=True,
     ):
         data = _run(tmp_path, *shlex.split(line)[1:])
         assert [

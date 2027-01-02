@@ -62,18 +62,14 @@ CI and pre-commit also check the release script with a separate type command bec
 
 ## Components and releases
 
-Workspace members live under `tools/*`. The repository starts with no release components, so release-please is inactive:
+Workspace members live under `tools/*`. The [release configuration](release-please-config.json) lists registered packages. The [release manifest](.release-please-manifest.json) records their versions. A starting version of `0.0.0` does not imply that an installable release exists.
 
-- `release-please-config.json` has an empty `packages` object.
-- `.release-please-manifest.json` is empty.
-- No release pull request is proposed.
-
-Register a component when its package exists:
+To register a new package, follow these steps.
 
 1. Add `tools/<component>/pyproject.toml`.
 2. Add `tools/<component>` and its package name to `release-please-config.json`.
 3. Add `"tools/<component>": "0.0.0"` to `.release-please-manifest.json`.
-4. Add the path to the workspace members in the root `pyproject.toml`.
+4. Check that the workspace pattern in the root `pyproject.toml` includes the package.
 
 Release-please uses manifest mode, separate pull requests and tags `<component>-v<semver>`. It does not use linked-version groups. See [CONTRIBUTING.md](CONTRIBUTING.md) for the registration, release-proposal repair, smoke-status and branch-protection procedures.
 

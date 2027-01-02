@@ -249,12 +249,15 @@ counterpart-retrieval index --document tools/search/README.md > outline.json
 jq -c '.hits[] | {position, title}' outline.json
 ```
 
-The heading list shows Install at position 3, Pin at 4 and Update at 5.
-To read Update first and then Install and Pin, request all three at once.
+To read one section followed by a range, supply the positions in the order
+you want. The [passage example test](tests/test_repository.py)
+(`test_readme_passage_examples`) checks these examples against this README.
 
 ```sh
 counterpart-retrieval get tools/search/README.md --select 5,3-4
 ```
+
+Expected headings in order: `Update`, `Install`, `Pin`.
 
 If you already know the path, lines or heading names, skip the index.
 Each command below is a separate example.

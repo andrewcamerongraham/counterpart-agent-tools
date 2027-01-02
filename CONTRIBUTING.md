@@ -44,13 +44,9 @@ Mypy skips dot-directories during recursive discovery. CI and pre-commit also ru
 
 The root `pyproject.toml` declares a uv workspace. Workspace members live under `tools/*`. Each member is a small, typed Python package with its own `pyproject.toml`.
 
-The repository starts with no release components. This is the inactive empty-component state:
+The [release configuration](release-please-config.json) lists registered packages. The [release manifest](.release-please-manifest.json) records their versions. A starting version of `0.0.0` does not imply that an installable release exists.
 
-- `release-please-config.json` has `"packages": {}`.
-- `.release-please-manifest.json` is `{}`.
-- Release-please therefore proposes no release.
-
-Register the first component only when a real package exists:
+To register a new package, follow these steps.
 
 1. Add the package under `tools/<component>` with a valid `pyproject.toml`.
 2. Add its path and package name to `release-please-config.json`:
@@ -65,7 +61,7 @@ Register the first component only when a real package exists:
    ```
 
 3. Add `"tools/<component>": "0.0.0"` to `.release-please-manifest.json`.
-4. Add the package path to the workspace members in the root `pyproject.toml`.
+4. Check that the workspace pattern in the root `pyproject.toml` includes the package.
 
 Do not add product placeholders for future packages. A component registers its own package when that package exists.
 
