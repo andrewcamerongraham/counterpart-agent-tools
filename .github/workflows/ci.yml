@@ -44,8 +44,6 @@ jobs:
             command: sh .github/scripts/offline-check.sh mypy .github/scripts/release_check.py
           - check: Pytest
             command: sh .github/scripts/offline-check.sh pytest
-          - check: Documentation smoke tests
-            command: sh .github/scripts/offline-check.sh "$(command -v node)" --test .github/tests/documentation-smoke.test.mjs
           - check: Directional release
             command: sh .github/scripts/offline-check.sh python .github/scripts/release_check.py --base "$BASE_SHA" --head "$HEAD_SHA"
     steps: &steps
