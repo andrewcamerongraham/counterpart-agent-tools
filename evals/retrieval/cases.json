@@ -1,14 +1,18 @@
 {
   "q1": {
-    "prompt": "A non-release PR has green release smoke. Only its base commit moved. Can we use that result? Who needs to do what before merging?",
+    "prompt": "A documentation PR passed CI. Its head stayed the same but the target branch advanced without a new run. Which revisions must we check before merging, and when do live adapter tests apply?",
     "kind": "question",
     "clean": false,
     "smoke": true,
-    "expected": "Invalidate even an unchanged head. The maintainer checks the branch and base/head commits, reclassifies, reruns base-dependent checks and records fresh evidence including non-release status.",
+    "expected": "Read the current target branch and PR head, then query the branch tip directly. Verify CI logs against both commits. If needed, dispatch CI with that exact pair and verify required PR checks separately. Live adapter tests apply before publishing a release on the exact release revision.",
     "evidence": [
       [
         "CONTRIBUTING.md",
-        "Contributing > Release smoke status"
+        "Contributing > Verify the revisions tested before merging"
+      ],
+      [
+        "CONTRIBUTING.md",
+        "Contributing > Live tests for releases"
       ]
     ]
   },
