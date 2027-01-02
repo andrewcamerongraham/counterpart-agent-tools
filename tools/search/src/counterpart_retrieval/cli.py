@@ -22,7 +22,7 @@ from counterpart_retrieval.database import (
     check_database,
     fetch_passage,
     ingest,
-    open_database,
+    open_or_initialize_database,
 )
 from counterpart_retrieval.evidence import evidence
 from counterpart_retrieval.feeds import FeedError, parse_feed
@@ -89,7 +89,7 @@ def _read_feed(path: str) -> str:
 def _run_ingest(db: str, feed_path: str) -> int:
     text = _read_feed(feed_path)
     header, operations = parse_feed(text)
-    with closing(open_database(db)) as connection:
+    with closing(open_or_initialize_database(db)) as connection:
         upserted, deleted = ingest(connection, header, operations)
     _line(json.dumps({"upserted": upserted, "deleted": deleted}))
     return 0
@@ -273,7 +273,7 @@ class _DocumentRequest:
             return _document(self.scope, self.path, self.expected, served_log)
         if self.named.lines is not None:
             selectors = self.named
-        with closing(open_database(":memory:")) as connection:
+        with closing(open_or_initialize_database(":memory:")) as connection:
             library = Library(connection)
             keys = library.select(
                 selectors,
@@ -311,7 +311,7 @@ class _IndexCheck:
 
 def _run_check(db: str, freshness: _IndexCheck | None) -> int:
     stale = freshness is not None and freshness.stale()
-    with closing(open_database(db)) as connection:
+    with closing(open_or_initialize_database(db)) as connection:
         problems = check_database(connection)
     for problem in problems:
         _line(problem)
@@ -467,7 +467,7 @@ class _Commands:
             _print_index(_paths(scope, local=local))
             self.status = 0
             return
-        with closing(open_database(":memory:")) as connection:
+        with closing(open_or_initialize_database(":memory:")) as connection:
             library = Library(connection)
             library.load(
                 scope,
@@ -555,7 +555,7 @@ class _Commands:
             if literal:
                 outcome = literal_search(scope, query, limit)
             else:
-                with closing(open_database(":memory:")) as connection:
+                with closing(open_or_initialize_database(":memory:")) as connection:
                     library = Library(connection)
                     library.load(scope, None, local=False)
                     outcome = library.search(query, ranker or [], limit)
@@ -698,7 +698,7 @@ class _Commands:
         except ValueError as error:
             hint = "--title/--lines" if named.active() else "--select"
             raise typer.BadParameter(str(error), param_hint=hint) from error
-        with closing(open_database(db)) as connection:
+        with closing(open_or_initialize_database(db)) as connection:
             connection.execute("BEGIN")
             if requests is None:
                 try:

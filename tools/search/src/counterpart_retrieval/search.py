@@ -9,7 +9,7 @@ from contextlib import closing
 
 import attrs
 
-from counterpart_retrieval.database import fetch_candidates, open_database
+from counterpart_retrieval.database import fetch_candidates, open_or_initialize_database
 from counterpart_retrieval.rankers import RankerUnavailable, get_ranker
 
 __all__ = ["SearchOutcome", "run_search", "search_database"]
@@ -34,7 +34,7 @@ def run_search(
     limit: int,
 ) -> SearchOutcome:
     """Run one search and return its complete result."""
-    with closing(open_database(db_path)) as connection:
+    with closing(open_or_initialize_database(db_path)) as connection:
         return search_database(
             connection, query_arguments, collections, ranker_names, limit
         )

@@ -22,6 +22,7 @@ __all__ = [
     "passage_locations",
     "ingest",
     "open_database",
+    "open_or_initialize_database",
 ]
 
 _SCHEMA = """
@@ -80,12 +81,15 @@ def _encode(value: dict[str, object]) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
-def open_database(path: str) -> sqlite3.Connection:
+def open_or_initialize_database(path: str) -> sqlite3.Connection:
     """Open or create the database and ensure its schema exists."""
     connection = sqlite3.connect(path)
     connection.row_factory = sqlite3.Row
     connection.executescript(_SCHEMA)
     return connection
+
+
+open_database = open_or_initialize_database
 
 
 def _upsert(

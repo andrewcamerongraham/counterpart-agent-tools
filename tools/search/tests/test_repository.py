@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from counterpart_retrieval import agent_response, response_pages
+from counterpart_retrieval import inline_or_save_response, response_pages
 
 
 def _git(root: Path, *args: str) -> str:
@@ -565,11 +565,13 @@ def test_literal_search_reports_boundaries(project: Path) -> None:
     _run(project, "--db", "feed.db", *args, "needle", ok=False)
 
 
-def test_agent_response_keeps_large_results_in_separate_files(project: Path) -> None:
+def test_large_responses_are_saved_in_separate_files(project: Path) -> None:
     text = _run(project, "get", "docs/guide.md").decode()
-    assert agent_response(text, directory=project, inline_limit=len(text)) == text
-    first = agent_response(text, directory=project, inline_limit=len(text) - 1)
-    second = agent_response("🍁", directory=project, inline_limit=0)
+    assert (
+        inline_or_save_response(text, directory=project, inline_limit=len(text)) == text
+    )
+    first = inline_or_save_response(text, directory=project, inline_limit=len(text) - 1)
+    second = inline_or_save_response("🍁", directory=project, inline_limit=0)
     assert isinstance(first, Path)
     assert isinstance(second, Path)
     assert first != second
@@ -579,13 +581,13 @@ def test_agent_response_keeps_large_results_in_separate_files(project: Path) -> 
     if os.name == "posix":
         assert first.stat().st_mode & 0o077 == 0
     with pytest.raises(ValueError, match="negative"):
-        agent_response(text, directory=project, inline_limit=-1)
+        inline_or_save_response(text, directory=project, inline_limit=-1)
 
 
 def test_default_delivery_boundary_preserves_text(tmp_path: Path) -> None:
     limit = "🍁" * 12_000
-    assert agent_response(limit, directory=tmp_path) == limit
-    saved = agent_response(limit + "!", directory=tmp_path)
+    assert inline_or_save_response(limit, directory=tmp_path) == limit
+    saved = inline_or_save_response(limit + "!", directory=tmp_path)
     assert isinstance(saved, Path)
     assert saved.read_bytes() == (limit + "!").encode()
 

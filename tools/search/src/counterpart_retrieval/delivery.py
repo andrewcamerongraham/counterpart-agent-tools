@@ -5,10 +5,10 @@
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-__all__ = ["agent_response", "response_pages"]
+__all__ = ["inline_or_save_response", "response_pages"]
 
 
-def agent_response(
+def inline_or_save_response(
     text: str, *, directory: Path, inline_limit: int = 12_000
 ) -> str | Path:
     """Return text inline or save it in full in the caller's session directory."""

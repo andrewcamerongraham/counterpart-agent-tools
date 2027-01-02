@@ -335,14 +335,14 @@ through follow-up calls, then remove it at session end. Each response
 needs its own file so later searches cannot change earlier selections.
 
 A shell caller can redirect output into a new file in its session
-directory. Python adapters can use `agent_response` with a character
+directory. Python adapters can use `inline_or_save_response` with a character
 budget. Here `session_dir` is a private directory owned by the adapter
 and `captured_text` is the complete decoded command output.
 
 ```python
-from counterpart_retrieval import agent_response, response_pages
+from counterpart_retrieval import inline_or_save_response, response_pages
 
-result = agent_response(captured_text, directory=session_dir)
+result = inline_or_save_response(captured_text, directory=session_dir)
 ```
 
 The helper returns a string for inline text or a `Path` to a new UTF-8

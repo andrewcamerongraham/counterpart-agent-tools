@@ -42,7 +42,7 @@ def _saved_documents(response: dict[str, object]) -> set[tuple[str, str]]:
     return {_identity(row) for row in cast(list[object], rows) if isinstance(row, dict)}
 
 
-def identify(rows: list[dict[str, object]]) -> None:
+def set_selection_stamp(rows: list[dict[str, object]]) -> None:
     stamp = _stamp(rows)
     for row in rows:
         row["selection"] = stamp
@@ -116,7 +116,7 @@ def literal_search(scope: Scope, terms: list[str], limit: int) -> LiteralOutcome
             }
         )
         served.append((record.collection, record.id, record.sha256))
-    identify(hits)
+    set_selection_stamp(hits)
     return LiteralOutcome(
         status="COMPLETE",
         notices=[],
@@ -235,7 +235,7 @@ class Library:
             {**self.headings[c, i], **hit}
             for (c, i, _), hit in zip(outcome.served, outcome.hits, strict=True)
         ]
-        identify(hits)
+        set_selection_stamp(hits)
         return attrs.evolve(outcome, hits=hits)
 
     def _saved(self, response: dict[str, object]) -> list[Key]:

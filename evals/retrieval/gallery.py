@@ -27,7 +27,7 @@ class Gallery(TypedDict):
     required: dict[str, list[str]]
 
 
-def _corpus(root: Path, documents: dict[str, str]) -> str:
+def _create_corpus_and_write_index(root: Path, documents: dict[str, str]) -> str:
     corpus = root / "corpus"
     corpus.mkdir()
     subprocess.run(["git", "init", "--quiet"], cwd=corpus, check=True)
@@ -66,7 +66,7 @@ def prepare(root: Path, *, conditional: bool = False, delivery: bool = False) ->
     advice = (BASE / file).read_text(encoding="utf-8")
     data = cast(Gallery, json.loads(raw))
     root.mkdir(mode=0o700)
-    index = _corpus(root, data["documents"])
+    index = _create_corpus_and_write_index(root, data["documents"])
     digest = hashlib.sha256(raw + advice.encode() + index.encode()).hexdigest()
     label = (
         "Repository index already supplied from counterpart-retrieval index --paths.\n"

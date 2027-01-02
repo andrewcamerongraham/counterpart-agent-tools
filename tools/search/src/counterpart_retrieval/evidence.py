@@ -18,7 +18,7 @@ import attrs
 
 from counterpart_retrieval.feeds import parse_passage
 from counterpart_retrieval.fusion import interleave, rank_topic
-from counterpart_retrieval.library import document_info, identify
+from counterpart_retrieval.library import document_info, set_selection_stamp
 from counterpart_retrieval.markdown import snapshot_bytes
 from counterpart_retrieval.records import PassageRecord
 from counterpart_retrieval.search import SearchOutcome
@@ -240,5 +240,5 @@ def evidence(
             }
         )
         served.append((p.collection, p.id, p.sha256))
-    identify(hits)
+    set_selection_stamp(hits)
     return SearchOutcome("COMPLETE", [], hits, 0, tuple(served))
