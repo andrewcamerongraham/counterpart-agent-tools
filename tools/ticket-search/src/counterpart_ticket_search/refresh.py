@@ -7,16 +7,21 @@ import json
 import os
 import re
 import sqlite3
-from collections.abc import Callable, Sequence
-from contextlib import closing
+from collections.abc import Callable, Generator, Sequence
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
 import attrs
-from counterpart_retrieval.database import fetch_passage, ingest, open_database
+from counterpart_retrieval.database import (
+    apply_feed,
+    fetch_passage,
+    open_or_initialize_database,
+)
 from counterpart_retrieval.feeds import parse_feed
 from counterpart_retrieval.records import PassageRecord, passage_digest, record_json
+from counterpart_retrieval.search import SearchOutcome, search_database
 from counterpart_retrieval.served_log import cache_root, default_log_path
 
 from counterpart_ticket_search.github import Listing
@@ -27,6 +32,7 @@ __all__ = [
     "ListingFailure",
     "ListingFunction",
     "refresh",
+    "RefreshBusyError",
 ]
 
 ListingFunction = Callable[[str], object]
@@ -191,7 +197,8 @@ def _feed(collection: str, repo: str, records: Sequence[PassageRecord]) -> str:
 class Snapshot:
     """Records visible to the caller during this refresh."""
 
-    db: str
+    namespace: str
+    lexical: SearchOutcome | None
     records: dict[str, PassageRecord]
 
 
@@ -221,14 +228,61 @@ def _database(
     return path
 
 
+class RefreshBusyError(Exception):
+    """Another command is refreshing this repository."""
+
+
+@contextmanager
+def _reserve_refresh(db: Path | None, repo: str) -> Generator[None]:
+    if db == Path(":memory:"):
+        yield
+        return
+    directory = cache_root(os.environ) / "counterpart-ticket-search"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.is_symlink() or (
+        os.name == "posix" and directory.stat().st_mode & 0o077
+    ):
+        raise ValueError("ticket cache directory must be private")
+    lock = directory / (hashlib.sha256(repo.encode()).hexdigest() + ".lock")
+    if lock.is_symlink() or (db is not None and db.resolve() == lock):
+        raise ValueError("invalid ticket refresh lock")
+    with closing(sqlite3.connect(lock, timeout=0)) as guard:
+        try:
+            guard.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as error:
+            if getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY:
+                raise RefreshBusyError from error
+            raise
+        yield
+
+
 def refresh(
     db: Path | None,
     repo: str,
     listing: ListingFunction,
     fetch: FetchFunction,
     served_log: Path | None = None,
+    *,
+    query: Sequence[str] = (),
+    limit: int | None = 10,
 ) -> Snapshot:
-    """Refresh one repository's issues into the database as one snapshot."""
+    """Reserve the repository before listing and rank inside the write transaction.
+
+    Release both locks before embedding or delivering results to a slow caller.
+    """
+    with _reserve_refresh(db, repo):
+        return _refresh_and_rank(db, repo, listing, fetch, served_log, query, limit)
+
+
+def _refresh_and_rank(
+    db: Path | None,
+    repo: str,
+    listing: ListingFunction,
+    fetch: FetchFunction,
+    served_log: Path | None,
+    query: Sequence[str],
+    limit: int | None,
+) -> Snapshot:
     collection = f"github-issues/{repo}"
     try:
         raw_listing = listing(repo)
@@ -260,10 +314,26 @@ def refresh(
         records.append(record)
     text = _feed(collection, repo, records)
     header, operations = parse_feed(text)
-    if db is None:
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if os.name == "posix" and path.parent.stat().st_mode & 0o077:
-            raise ValueError("ticket cache directory must be private")
-    with closing(open_database(str(path))) as connection:
-        ingest(connection, header, operations)
-    return Snapshot(str(path), {record.id: record for record in records})
+    by_id = {record.id: record for record in records}
+    with closing(open_or_initialize_database(str(path))) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        foreign = connection.execute(
+            "SELECT id FROM passages WHERE collection = ? AND source_scope <> ?",
+            (collection, repo),
+        )
+        if any(row["id"] in by_id for row in foreign):
+            raise ValueError("ticket ID belongs to another source")
+        apply_feed(connection, header, operations)
+        lexical = (
+            search_database(
+                connection,
+                query,
+                [collection],
+                [],
+                len(records) if limit is None else limit,
+                source_scope=repo,
+            )
+            if query
+            else None
+        )
+    return Snapshot(scope or collection, lexical, by_id)

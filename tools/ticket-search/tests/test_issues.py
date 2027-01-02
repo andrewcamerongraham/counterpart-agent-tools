@@ -5,6 +5,7 @@
 import importlib.metadata
 import io
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -279,6 +280,7 @@ def test_issue_snapshot_deletes_transferred(
             str(db),
             "--repo",
             _REPO,
+            "--keyword",
             "--served-log",
             str(served_log),
             "needle",
@@ -298,6 +300,7 @@ def test_issue_snapshot_deletes_transferred(
             str(db),
             "--repo",
             _REPO,
+            "--keyword",
             "--served-log",
             str(served_log),
             "transferredword",
@@ -338,6 +341,7 @@ def test_incomplete_listing_keeps_cache(
         str(db),
         "--repo",
         _REPO,
+        "--keyword",
         "--served-log",
         str(served_log),
         "needle",
@@ -400,6 +404,7 @@ def test_incomplete_listing_keeps_cache(
         str(missing),
         "--repo",
         _REPO,
+        "--keyword",
         "--served-log",
         str(tmp_path / "missing.jsonl"),
         "needle",
@@ -421,6 +426,7 @@ def test_incomplete_listing_keeps_cache(
         str(missing_fetch),
         "--repo",
         _REPO,
+        "--keyword",
         "--served-log",
         str(tmp_path / "missing-fetch.jsonl"),
         "needle",
@@ -463,6 +469,7 @@ def test_refresh_fetches_only_new_or_changed(
                 str(db),
                 "--repo",
                 _REPO,
+                "--keyword",
                 "--served-log",
                 str(served_log),
                 "first",
@@ -493,6 +500,7 @@ def test_refresh_fetches_only_new_or_changed(
                 str(db),
                 "--repo",
                 _REPO,
+                "--keyword",
                 "--served-log",
                 str(served_log),
                 "newbodyword",
@@ -526,6 +534,7 @@ def test_refresh_fetches_only_new_or_changed(
                 str(db),
                 "--repo",
                 _REPO,
+                "--keyword",
                 "--served-log",
                 str(served_log),
                 "older",
@@ -559,6 +568,7 @@ def test_refresh_fetches_only_new_or_changed(
                 str(db),
                 "--repo",
                 _REPO,
+                "--keyword",
                 "--served-log",
                 str(served_log),
                 "again",
@@ -607,6 +617,7 @@ def test_wrapper_matches_core_search(
             str(db),
             "--repo",
             _REPO,
+            "--keyword",
             "--served-log",
             str(wrapper_log),
             "--limit",
@@ -717,17 +728,28 @@ def test_default_listing_pages(
         monkeypatch.setattr(github, "run_gh", gh)
         fake_fetch = _FakeFetch({})
         code = main(
-            ["--db", str(tmp_path / "failed.sqlite"), "--repo", _REPO, "word"],
+            [
+                "--db",
+                str(tmp_path / "failed.sqlite"),
+                "--repo",
+                _REPO,
+                "--keyword",
+                "word",
+            ],
             fetch=fake_fetch,
         )
         assert code == 2
         _assert_refresh_failure(capsys, "refresh failed: listing")
         assert fake_fetch.calls == []
 
-    failure({"errors": [{"message": "bad"}]})
+    failure([_page() | {"errors": [{"message": "bad"}]}])
     failure({}, returncode=1)
     failure({}, stdout="not json")
-    failure({"data": {"repository": {"issues": {}}}})
+    missing_nodes = _page()
+    data = cast(dict[str, object], missing_nodes["data"])
+    repository = cast(dict[str, object], data["repository"])
+    del cast(dict[str, object], repository["issues"])["nodes"]
+    failure([missing_nodes])
 
     fetch_fake = _FakeGh([_result(0, json.dumps(_issue(3, body="x")))])
     monkeypatch.setattr(github, "run_gh", fetch_fake)
@@ -745,7 +767,7 @@ def test_default_listing_pages(
     )
     monkeypatch.setattr(github, "run_gh", gh)
     missing_db = tmp_path / "missing.sqlite"
-    code = main(["--db", str(missing_db), "--repo", _REPO, "word"])
+    code = main(["--db", str(missing_db), "--repo", _REPO, "--keyword", "word"])
     assert code == 2
     _assert_refresh_failure(capsys, "refresh failed: issue 3")
     assert not missing_db.exists()
@@ -776,7 +798,16 @@ class _FakeRefreshOnOutput(io.StringIO):
 def test_log_during_refresh(tmp_path: Path) -> None:
     db = tmp_path / "issues.db"
     log = tmp_path / "events"
-    args = ["--db", str(db), "--repo", _REPO, "--served-log", str(log), "needle"]
+    args = [
+        "--db",
+        str(db),
+        "--repo",
+        _REPO,
+        "--keyword",
+        "--served-log",
+        str(log),
+        "needle",
+    ]
     first = "2024-01-01T00:00:00Z"
     second = "2024-01-02T00:00:00Z"
     original: dict[str, object] = {}
@@ -807,6 +838,7 @@ def test_log_during_refresh(tmp_path: Path) -> None:
                         str(db),
                         "--repo",
                         _REPO,
+                        "--keyword",
                         "--served-log",
                         str(tmp_path / "other"),
                         "needle",
@@ -850,7 +882,7 @@ def test_cache_and_batch(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> 
     listing = _FakeListing([nodes, nodes, nodes, nodes, nodes, nodes[:2]])
     fetch = _FakeFetch({i: _issue(i, body="needle complete") for i in (10, 20, 30)})
     log = tmp_path / "events"
-    args = ["--repo", _REPO, "--served-log", str(log)]
+    args = ["--repo", _REPO, "--keyword", "--served-log", str(log)]
     assert main([*args, "needle"], listing=listing, fetch=fetch) == 0
     saved = tmp_path / "hits.json"
     saved.write_text(capsys.readouterr().out, encoding="utf-8")
@@ -869,7 +901,11 @@ def test_cache_and_batch(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> 
     assert [json.loads(line)["event"] for line in before.splitlines()] == [
         "search_hit"
     ] * 3 + ["get"] * 6
-    for select in ("2-1", "1,4", "1-3"):
+    for select, reason in [
+        ("2-1", "reversed passage range"),
+        ("1,4", "passage position 4 exceeds 3 rows"),
+        ("1-3", "ticket changed, missing or outside"),
+    ]:
         assert (
             main(
                 [*args, "--select", select, "--results", str(saved)],
@@ -878,7 +914,8 @@ def test_cache_and_batch(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> 
             )
             == 2
         )
-        assert capsys.readouterr().out == ""
+        output = capsys.readouterr()
+        assert output.out == "" and reason in output.err
         assert log.read_bytes() == before
 
 
@@ -891,7 +928,7 @@ def test_viewer_and_repo_scope(
     explicit: bool,
 ) -> None:
     node = _listed(1, "2024-01-01T00:00:00Z")
-    args = ["--repo", _REPO, "needle"]
+    args = ["--repo", _REPO, "--keyword", "needle"]
     if explicit:
         args = ["--db", str(tmp_path / "custom.db"), *args]
     for viewer, identity, body in [
@@ -924,7 +961,7 @@ def test_changed_saved_issue(
 ) -> None:
     first = "2024-01-01T00:00:00Z"
     second = "2024-01-02T00:00:00Z"
-    args = ["--repo", _REPO]
+    args = ["--repo", _REPO, "--keyword"]
     listing = _FakeListing([[_listed(1, first)], [_listed(1, second)]])
     assert (
         main(
@@ -954,7 +991,7 @@ def test_state_only_change_refuses_saved_hit(
 ) -> None:
     first = "2024-01-01T00:00:00Z"
     second = "2024-01-02T00:00:00Z"
-    args = ["--repo", _REPO]
+    args = ["--repo", _REPO, "--keyword"]
     listing = _FakeListing([[_listed(1, first)], [_listed(1, second)]])
     assert main([*args, "body"], listing=listing, fetch=_FakeFetch({1: _issue(1)})) == 0
     saved = tmp_path / "result.json"
@@ -979,7 +1016,16 @@ def test_log_alias(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     log.hardlink_to(db)
     assert (
         main(
-            ["--repo", _REPO, "--db", str(db), "--served-log", str(log), "word"],
+            [
+                "--repo",
+                _REPO,
+                "--keyword",
+                "--db",
+                str(db),
+                "--served-log",
+                str(log),
+                "word",
+            ],
             listing=_FakeListing([[]]),
             fetch=_FakeFetch({}),
         )
@@ -995,7 +1041,7 @@ def test_log_alias(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
 def test_bad_time(timestamp: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert (
         main(
-            ["--repo", _REPO, "word"],
+            ["--repo", _REPO, "--keyword", "word"],
             listing=_FakeListing([[_listed(1, timestamp)]]),
             fetch=_FakeFetch({}),
         )
@@ -1009,7 +1055,11 @@ def test_missing_body(capsys: pytest.CaptureFixture[str]) -> None:
     del issue["body"]
     listing = _FakeListing([[_listed(1, "2024-01-01T00:00:00Z")]])
     assert (
-        main(["--repo", _REPO, "word"], listing=listing, fetch=_FakeFetch({1: issue}))
+        main(
+            ["--repo", _REPO, "--keyword", "word"],
+            listing=listing,
+            fetch=_FakeFetch({1: issue}),
+        )
         == 2
     )
     _assert_refresh_failure(capsys, "refresh failed: issue 1")
@@ -1018,7 +1068,7 @@ def test_missing_body(capsys: pytest.CaptureFixture[str]) -> None:
 def test_saved_hit_checks_scope_on_stdin(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    args = ["--repo", _REPO]
+    args = ["--repo", _REPO, "--keyword"]
     node = _listed(1, "2024-01-01T00:00:00Z")
     first = _page(node)
     second = _page(node, identity="replacement")
@@ -1037,3 +1087,177 @@ def test_saved_hit_checks_scope_on_stdin(
     output = capsys.readouterr()
     assert "scope changed" in output.err and output.out == ""
     assert fetch.calls == [1, 1]
+
+
+def test_memory_search_reads_the_refreshed_issues(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    listing = _FakeListing([[_listed(1, "2024-01-01T00:00:00Z")]])
+    assert (
+        main(
+            ["--repo", _REPO, "--db", ":memory:", "--keyword", "needle"],
+            listing=listing,
+            fetch=_FakeFetch({1: _issue(1, body="needle")}),
+        )
+        == 0
+    )
+    assert [hit["id"] for hit in json.loads(capsys.readouterr().out)["hits"]] == ["1"]
+
+
+def test_foreign_passage_blocks_the_entire_refresh(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db = tmp_path / "shared.db"
+    other = _record(_COLLECTION, "2", "Other", "unrelated")
+    _ingest_other(db, _COLLECTION, other)
+    log = tmp_path / "events"
+    nodes = [_listed(i, "2024-01-01T00:00:00Z") for i in (1, 2)]
+    args = [
+        "--repo",
+        _REPO,
+        "--db",
+        str(db),
+        "--served-log",
+        str(log),
+        "--keyword",
+        "body",
+    ]
+    assert (
+        main(
+            args,
+            listing=_FakeListing([nodes]),
+            fetch=_FakeFetch({i: _issue(i) for i in (1, 2)}),
+        )
+        == 2
+    )
+    output = capsys.readouterr()
+    assert not output.out and "another source" in output.err
+    assert not log.exists()
+    assert _core_get(db, _COLLECTION, "1", log).returncode == 2
+    assert _json_object(_core_get(db, _COLLECTION, "2", log)) == other
+    assert (
+        main(
+            [*args[:-1], "unrelated"],
+            listing=_FakeListing([nodes[:1]]),
+            fetch=_FakeFetch({1: _issue(1)}),
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out)["hits"] == []
+
+
+def test_missing_model_reports_incomplete_without_delivery(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("COUNTERPART_EMBEDDER", raising=False)
+    listing = _FakeListing([[_listed(1, "2024-01-01T00:00:00Z")]])
+    log = tmp_path / "events"
+    assert (
+        main(
+            ["--repo", _REPO, "--served-log", str(log), "body"],
+            listing=listing,
+            fetch=_FakeFetch({1: _issue(1)}),
+        )
+        == 2
+    )
+    _assert_refresh_failure(capsys, "embedding_unavailable")
+    assert not log.exists()
+
+
+def _stub_embedder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Return controlled vectors for unrelated and related terms.
+
+    Test double:
+        Kind: stub
+        Replaces: local embedding executable
+        Reason: offline tests need deterministic similarity scores
+        Real behaviour: the CLI encodes, caches and combines independent rankings
+        Limitation: cannot measure real semantic relevance
+    """
+    program = tmp_path / "embed"
+    program.write_bytes((Path(__file__).parent / "vectors.py").read_bytes())
+    program.chmod(0o700)
+    monkeypatch.setenv("COUNTERPART_EMBEDDER", str(program))
+    monkeypatch.setenv("COUNTERPART_EMBEDDING_REVISION", "test-v1")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="fixture uses a POSIX executable")
+def test_hybrid_promotes_a_shared_runner_up_and_replays_without_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _stub_embedder(tmp_path, monkeypatch)
+    nodes = [_listed(i, "2024-01-01T00:00:00Z") for i in (1, 2, 3)]
+    listing = _FakeListing([nodes, nodes, nodes, nodes, nodes])
+    fetch = _FakeFetch(
+        {
+            1: _issue(1, body="car repair repair"),
+            2: _issue(2, body="car repair garage"),
+            3: _issue(3, body=("background " * 250) + "automobile"),
+        }
+    )
+    args = ["--repo", _REPO, "--limit", "1"]
+    for question in ("vehicle", "car"):
+        assert main([*args, question], listing=listing, fetch=fetch) == 0
+        response = capsys.readouterr().out
+        hits = json.loads(response)["hits"]
+        assert [h["id"] for h in hits] == ["3"]
+        assert hits[0]["position"] == 1
+    saved = tmp_path / "hits"
+    saved.write_text(response)
+    assert main([*args, "repair"], listing=listing, fetch=fetch) == 0
+    assert [h["id"] for h in json.loads(capsys.readouterr().out)["hits"]] == ["2"]
+    assert main(["--repo", _REPO, "repair"], listing=listing, fetch=fetch) == 0
+    assert {h["id"] for h in json.loads(capsys.readouterr().out)["hits"]} == {
+        "1",
+        "2",
+        "3",
+    }
+    monkeypatch.delenv("COUNTERPART_EMBEDDER")
+    assert (
+        main(
+            [*args, "--results", str(saved), "--select", "1"],
+            listing=listing,
+            fetch=fetch,
+        )
+        == 0
+    )
+    assert (
+        json.loads(capsys.readouterr().out)["text"]
+        == ("background " * 250) + "automobile"
+    )
+
+
+def test_overlapping_refresh_is_refused_before_loading_another_listing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ["--repo", _REPO, "--db", str(tmp_path / "shared.db"), "--keyword", "needle"]
+    nested = _FakeListing([[]])
+    codes: list[int] = []
+
+    def fetch_during_refresh(repo: str, number: int) -> object:
+        """Attempt another search during the first issue fetch.
+
+        Test double:
+            Kind: stub
+            Replaces: the GitHub issue fetch
+            Reason: coordinate two refreshes at the same point every time
+            Real behaviour: both commands use real SQLite and the normal wrapper
+            Limitation: cannot measure process scheduling or network delay
+        """
+        assert repo == _REPO
+        codes.append(main(args, listing=nested, fetch=_FakeFetch({})))
+        return _issue(number, body="needle")
+
+    first = _FakeListing([[_listed(1, "2024-01-01T00:00:00Z")]])
+    assert main(args, listing=first, fetch=fetch_during_refresh) == 0
+    assert codes == [2]
+    assert nested.calls == []
+    busy, success = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert busy == {
+        "status": "INCOMPLETE",
+        "notices": ["refresh already in progress"],
+        "hits": [],
+    }
+    assert [h["id"] for h in success["hits"]] == ["1"]
+    assert main(args, listing=nested, fetch=_FakeFetch({})) == 0
+    assert json.loads(capsys.readouterr().out)["hits"] == []

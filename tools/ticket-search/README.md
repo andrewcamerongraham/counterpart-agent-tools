@@ -3,32 +3,63 @@
 
 # counterpart-ticket-search
 
-Refresh one repository's issues into a `counterpart-retrieval` database and then
-search them.
+Find related GitHub issues even when the wording differs. Ticket Search refreshes
+the visible issues, combines local semantic search with keyword matches and
+lets you read complete issues by result position. It returns candidates for
+review. You decide whether an issue duplicates another one.
 
 ## Install
 
+This is a development build. No compatible release tags have been published.
+From the root of the Agent Tools checkout, use Python 3.14 or later and uv.
+
 ```sh
-uv tool install --no-sources --with "counterpart-retrieval @ git+https://github.com/andrewcamerongraham/counterpart-agent-tools@<retrieval-tag>#subdirectory=tools/search" "counterpart-ticket-search @ git+https://github.com/andrewcamerongraham/counterpart-agent-tools@<ticket-search-tag>#subdirectory=tools/ticket-search"
+uv sync --locked --package counterpart-ticket-search --no-dev
+uv run --locked --package counterpart-ticket-search counterpart-ticket-search --version
 ```
+
+The remaining examples assume the environment's executable directory is on
+PATH. Authenticate the GitHub CLI for the target repository. Configure a
+[trusted local embedding provider](../search/README.md#configure-a-trusted-local-embedding-provider)
+with `COUNTERPART_EMBEDDER` and `COUNTERPART_EMBEDDING_REVISION`.
+The provider receives the question and uncached issue titles and body blocks.
+Use only an offline executable approved to process the repository's contents.
+The command never downloads a model. If the provider is missing or fails,
+the command returns `INCOMPLETE`, notice `embedding_unavailable` and exit 2.
+Use `--keyword` explicitly to search without a model.
 
 ## Pin
 
-Use the two compatible release tags tested together. The workspace supplies local sources during development. Check the version with:
-
-```sh
-counterpart-ticket-search --version
-```
+Pin the checkout revision and its lockfile together. Both development packages
+report `0.0.0`, so a version string alone cannot identify a tested pair.
+Use Retrieval and Ticket Search from the same revision. Before publishing,
+verify both release tags together outside the workspace and record them here.
 
 ## Update
 
-Update the tags in the install command and run it again.
+Move to a reviewed revision and repeat the locked setup. Change the embedding
+revision whenever the model or its encoding settings change.
+
+## How search works
+
+SQLite FTS5 ranks matching words. Independently, Retrieval compares the
+question with each issue title and body in blocks of up to 1,200 body
+characters. Each issue contributes its best positive similarity match.
+The two rankings combine by reciprocal rank before applying `--limit`.
+Equal combined scores favour semantic order. A semantic match alone can
+be weak. Inspect the full issue before treating it as relevant.
+
+With `--keyword`, only the word ranking runs. Replaying saved positions uses
+neither ranking and requires no model. It still refreshes the repository.
+The shared vector cache keys ticket blocks by visibility scope, provider,
+revision and text. Treat this cache as private. Older vectors can persist
+until eviction, but only currently visible issues participate in ranking.
 
 ## Command line
 
 ```text
 counterpart-ticket-search --version
-counterpart-ticket-search [--db PATH] --repo OWNER/NAME [--served-log PATH] [--limit N] [--select LIST] QUESTION...
+counterpart-ticket-search [--db PATH] --repo OWNER/NAME [--served-log PATH] [--limit N] [--keyword] [--select LIST] QUESTION...
 counterpart-ticket-search [--db PATH] --repo OWNER/NAME [--served-log PATH] --results FILE|- --select LIST
 ```
 
@@ -41,8 +72,8 @@ counterpart-ticket-search [--db PATH] --repo OWNER/NAME [--served-log PATH] --re
   is a Typer usage error: exit 2, no JSON, and no `gh` call.
 - `--served-log` and `--limit` mean what they mean for
   `counterpart-retrieval`. `--limit` defaults to 10.
-- One run does a refresh and then a search, in that order. The refresh prints
-  nothing.
+- The refresh and keyword search share one transaction. Model ranking uses
+  only those captured records after the write lock is released.
 
 ## Retrieve complete issues
 
@@ -72,6 +103,15 @@ check the current listing before serving issues. Stored metadata includes
 the scope digest so an account or repository change requires fresh bodies.
 Use a separate file for the served log. The cache contains issue text.
 Keep the database and saved responses private.
+
+A per-repository lock in the private cache prevents overlapping refreshes
+under the same cache root, including calls with an explicit database.
+If another refresh holds the lock, the command returns `INCOMPLETE` with
+`refresh already in progress`. Retry after that command finishes. SQLite
+releases the lock when the connection closes. The empty lock file can
+remain. Use the same cache root for callers sharing a database.
+An explicit `--db :memory:` keeps the issue database for one call only.
+The served log and embedding cache are independent of this setting.
 
 ## Issue boundary
 
@@ -129,7 +169,9 @@ with no case change. Give the repository in one fixed form.
    unchanged for an issue that was not fetched, and a new record for a fetched
    issue. An issue that the complete listing does not name, such as a
    transferred or deleted issue, is therefore removed. Passages of other
-   collections and other scopes do not change.
+   collections and other scopes do not change. If another source owns the
+   same collection and ID, the transaction aborts before overwriting it.
+   An in-memory database lasts through the keyword search for that run.
 
 A new record has these values: `id` is the issue number in decimal; `title` is
 the issue title; `text` is the body, or the empty string when the body is null;
@@ -149,11 +191,10 @@ state changes even when the body is unchanged. Apart from that field, normal
 search output follows the shared command.
 
 
-After a complete refresh, the command runs the core search with the question
-words, the collection `github-issues/OWNER/NAME` and `--limit`. Apart from ticket_version, its standard
-output, its exit status and its served-log events are the same as for
-`counterpart-retrieval --db PATH search QUESTION... --collection github-issues/OWNER/NAME --limit N`
-on the refreshed database.
+A keyword hit includes the SQLite snippet and score. Semantic-only hits
+have an empty keyword score map and a preview from the best matching block.
+Only the final displayed order is numbered and logged. A direct selection
+logs the complete issues delivered instead of unseen candidates.
 
 The refresh fails when the listing function raises an exception or returns an
 invalid listing, or when a needed fetch raises an exception or returns an

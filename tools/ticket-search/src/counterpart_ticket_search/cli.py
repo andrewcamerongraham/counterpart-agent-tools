@@ -7,6 +7,7 @@ import importlib.metadata
 import json
 import re
 import sqlite3
+import textwrap
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated
@@ -14,9 +15,11 @@ from typing import Annotated
 import attrs
 import typer
 from counterpart_retrieval.cli import print_search, serve_passages
+from counterpart_retrieval.evidence import rank_by_similarity
 from counterpart_retrieval.feeds import FeedError
+from counterpart_retrieval.fusion import fuse_evidence
 from counterpart_retrieval.records import PassageRecord
-from counterpart_retrieval.search import run_search
+from counterpart_retrieval.search import SearchOutcome
 from counterpart_retrieval.selection import hit_rows, read_response, select_rows
 from typer.main import get_command
 
@@ -26,6 +29,7 @@ from counterpart_ticket_search.refresh import (
     IssueFailure,
     ListingFailure,
     ListingFunction,
+    RefreshBusyError,
     Snapshot,
     refresh,
 )
@@ -95,6 +99,62 @@ def _saved(results: Path | None, collection: str) -> list[dict[str, object]] | N
     return rows
 
 
+def _rank_issues(snapshot: Snapshot, query: str) -> dict[str, str]:
+    blocks: list[str] = []
+    owners: list[str] = []
+    for record in snapshot.records.values():
+        chunks = textwrap.wrap(record.text, width=1200) or [""]
+        for chunk in chunks:
+            blocks.append(f"{record.title}\n{chunk}")
+            owners.append(record.id)
+    (ranking,) = rank_by_similarity(
+        blocks,
+        [query],
+        depth=len(blocks),
+        positive_only=True,
+        namespace=snapshot.namespace,
+    )
+    snippets: dict[str, str] = {}
+    for i in ranking:
+        if owners[i] not in snippets:
+            snippets[owners[i]] = " ".join(blocks[i].split("\n", 1)[1].split()[:16])
+    return snippets
+
+
+def _rank_snapshot(
+    snapshot: Snapshot, query: str, limit: int, *, keyword_only: bool
+) -> SearchOutcome:
+    lexical = snapshot.lexical
+    if lexical is None or not query.strip():
+        raise ValueError("expected a nonempty question")
+    if keyword_only:
+        return lexical
+    try:
+        semantic = _rank_issues(snapshot, query)
+    except OSError, ValueError, sqlite3.Error, RecursionError:
+        raise typer.Exit(_incomplete("embedding_unavailable")) from None
+    keywords = {str(row["id"]): row for row in lexical.hits}
+    selected = fuse_evidence([(semantic, keywords)], limit=limit)
+    hits: list[dict[str, object]] = []
+    served = []
+    for position, identifier in enumerate(selected, 1):
+        record = snapshot.records[identifier]
+        row = keywords.get(identifier)
+        if row is None:
+            row = {
+                "collection": record.collection,
+                "id": identifier,
+                "title": record.title,
+                "locator": record.locator,
+                "scores": {},
+                "snippet": semantic[identifier],
+                "sha256": record.sha256,
+            }
+        hits.append({**row, "position": position})
+        served.append((record.collection, identifier, record.sha256))
+    return SearchOutcome("COMPLETE", [], hits, 0, tuple(served))
+
+
 @attrs.frozen
 class _Command:
     listing: ListingFunction
@@ -108,7 +168,15 @@ class _Command:
             Path | None, typer.Option(help="Override the per-repository cache.")
         ] = None,
         served_log: Path | None = None,
-        limit: int = 10,
+        limit: Annotated[int, typer.Option(min=1)] = 10,
+        *,
+        keyword_only: Annotated[
+            bool,
+            typer.Option(
+                "--keyword",
+                help="Search only matching words without an embedding model.",
+            ),
+        ] = False,
         select: Annotated[
             str | None,
             typer.Option(help="Return complete issues by hit position, e.g. 3,1-2."),
@@ -116,7 +184,6 @@ class _Command:
         results: Annotated[
             Path | None, typer.Option(help="Saved search response or - for stdin.")
         ] = None,
-        *,
         _version_flag: Annotated[
             bool, typer.Option("--version", is_eager=True, callback=_version)
         ] = False,
@@ -129,9 +196,19 @@ class _Command:
         collection = f"github-issues/{repo}"
         try:
             saved = _saved(results, collection)
-            snapshot = refresh(db, repo, self.listing, self.fetch, served_log)
+            snapshot = refresh(
+                db,
+                repo,
+                self.listing,
+                self.fetch,
+                served_log,
+                query=query or (),
+                limit=limit if keyword_only else None,
+            )
             if saved is None:
-                outcome = run_search(snapshot.db, query or [], [collection], [], limit)
+                outcome = _rank_snapshot(
+                    snapshot, " ".join(query or []), limit, keyword_only=keyword_only
+                )
                 saved = outcome.hits
                 _resolve(snapshot, collection, saved, live=True)
                 if select is None:
@@ -140,6 +217,8 @@ class _Command:
             raise typer.Exit(
                 serve_passages(_resolve(snapshot, collection, rows), served_log)
             )
+        except RefreshBusyError:
+            raise typer.Exit(_incomplete("refresh already in progress")) from None
         except ListingFailure:
             raise typer.Exit(_incomplete("refresh failed: listing")) from None
         except IssueFailure as error:

@@ -14,17 +14,17 @@ description: >-
 Use this skill before you write a ticket, or when you need to know whether a
 ticket already covers a behaviour, decision or problem.
 
-## Check the version first
+## Check availability
 
-Run `counterpart-ticket-search --version` first. The supported range is
-`>=0.1.0,<0.2.0`. When the command is missing, or its version is outside that
-range, stop and print this install command:
+Use the matching development builds of Ticket Search and Retrieval from one
+reviewed Agent Tools revision. Both report `0.0.0`. No tested release tags
+exist yet. Run `counterpart-ticket-search --version`. If unavailable, report
+the missing prerequisite and refer to the [locked setup](../../tools/ticket-search/README.md#install).
+Never install software automatically.
 
-```sh
-uv tool install --no-sources --with "counterpart-retrieval @ git+https://github.com/andrewcamerongraham/counterpart-agent-tools@<retrieval-tag>#subdirectory=tools/search" "counterpart-ticket-search @ git+https://github.com/andrewcamerongraham/counterpart-agent-tools@<ticket-search-tag>#subdirectory=tools/ticket-search"
-```
-
-The skill never installs anything.
+The default combines matches by meaning with word matches. It requires an
+approved local embedding executable and model revision. It sends issue
+contents to that executable. It does not classify duplicates.
 
 ## Search
 
@@ -41,9 +41,9 @@ For an existing response use `--results FILE --select 1,3-5` instead of the
 question. A changed or missing selection requires a fresh search.
 
 The command refreshes that repository's issues into the database, then searches
-them. The search is keyword search, so ask with more than one phrasing. An
-INCOMPLETE result, or a result with no hits, is not evidence that no ticket
-exists.
+them. If semantic search fails, report the coverage gap. You may retry
+with `--keyword` for partial evidence. Label the result as keyword-only.
+Never conclude there is no existing ticket from a failed or empty search.
 
 ## Use the result
 

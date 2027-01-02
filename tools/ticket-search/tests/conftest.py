@@ -8,8 +8,9 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def _state_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the platform state directories at this test's temporary directory."""
+def _isolate_ticket_cache_and_logs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     state = tmp_path / "state"
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     monkeypatch.setenv("XDG_STATE_HOME", str(state / "xdg"))

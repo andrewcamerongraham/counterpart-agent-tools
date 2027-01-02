@@ -110,7 +110,15 @@ def _encode(
     return [_vector(v) for v in cast(list[object], raw)]
 
 
-def _semantic(blocks: list[_Block], queries: list[str]) -> list[list[int]]:
+def rank_by_similarity(
+    texts: list[str],
+    queries: list[str],
+    *,
+    depth: int = _DEPTH,
+    positive_only: bool = False,
+    namespace: str = "",
+) -> list[list[int]]:
+    """Rank texts for each query using cached embeddings from the local provider."""
     program = Path(os.environ.get("COUNTERPART_EMBEDDER", ""))
     revision = os.environ.get("COUNTERPART_EMBEDDING_REVISION", "")
     if not program.is_absolute() or not revision:
@@ -119,9 +127,14 @@ def _semantic(blocks: list[_Block], queries: list[str]) -> list[list[int]]:
             "or use --keyword"
         )
     provider = hashlib.sha256(program.read_bytes()).hexdigest()
-    texts = [b.description() for b in blocks]
     keys = [
-        hashlib.sha256(json.dumps([provider, revision, t]).encode()).hexdigest()
+        hashlib.sha256(
+            json.dumps(
+                [provider, revision, t, namespace]
+                if namespace
+                else [provider, revision, t]
+            ).encode()
+        ).hexdigest()
         for t in texts
     ]
     root = cache_root(os.environ) / "counterpart-retrieval" / "embeddings"
@@ -157,11 +170,11 @@ def _semantic(blocks: list[_Block], queries: list[str]) -> list[list[int]]:
             )
 
     def nearest(query: list[float]) -> list[int]:
-        return sorted(
-            range(len(keys)),
-            key=lambda i: math.sumprod(query, known[keys[i]]),
-            reverse=True,
-        )[:_DEPTH]
+        scores = [math.sumprod(query, known[key]) for key in keys]
+        eligible = (
+            i for i, score in enumerate(scores) if not positive_only or score > 0
+        )
+        return sorted(eligible, key=scores.__getitem__, reverse=True)[:depth]
 
     return [nearest(q) for q in query_vectors]
 
@@ -214,7 +227,9 @@ def evidence(
     blocks = list(_blocks(scope))
     sparse = _lexical(blocks, queries)
     dense: list[list[int]] = (
-        [[] for _ in queries] if keyword else _semantic(blocks, queries)
+        [[] for _ in queries]
+        if keyword
+        else rank_by_similarity([b.description() for b in blocks], queries)
     )
     rankings = [
         _diverse(blocks, rank_topic(d, s, lexical_weight=3))

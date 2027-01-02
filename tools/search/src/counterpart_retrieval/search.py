@@ -46,12 +46,18 @@ def search_database(
     collections: Sequence[str],
     ranker_names: Sequence[str],
     limit: int,
+    *,
+    source_scope: str | None = None,
 ) -> SearchOutcome:
     """Search a caller-owned SQLite index using the shared rankers."""
     query = " ".join(query_arguments)
     words = query.split()
     requested = dict.fromkeys(("keyword", *ranker_names))
-    candidates = fetch_candidates(connection, words, collections) if words else []
+    candidates = (
+        fetch_candidates(connection, words, collections, source_scope=source_scope)
+        if words
+        else []
+    )
     notices: list[str] = []
     scores_by_ranker: dict[str, dict[tuple[str, str], float]] = {}
     counts = Counter(c.id for c in candidates)

@@ -16,6 +16,7 @@ from counterpart_retrieval.records import (
 )
 
 __all__ = [
+    "apply_feed",
     "check_database",
     "fetch_candidates",
     "fetch_passage",
@@ -152,23 +153,34 @@ def ingest(
     operations: Sequence[FeedOperation],
 ) -> tuple[int, int]:
     """Apply one validated feed in a single transaction."""
+    with connection:
+        return apply_feed(connection, header, operations)
+
+
+def apply_feed(
+    connection: sqlite3.Connection,
+    header: FeedHeader,
+    operations: Sequence[FeedOperation],
+) -> tuple[int, int]:
+    """Apply a validated feed inside the caller's transaction without committing."""
+    if not connection.in_transaction:
+        connection.execute("BEGIN")
     upserted = 0
     deleted = 0
     ids: list[str] = []
-    with connection:
-        for operation in operations:
-            if isinstance(operation, Upsert):
-                _upsert(connection, operation.record, header.source_scope)
-                upserted += 1
-                ids.append(operation.record.id)
-            else:
-                deleted += _delete_one(
-                    connection, header.collection, operation.id, header.source_scope
-                )
-        if header.kind == "snapshot":
-            deleted += _delete_missing(
-                connection, header.collection, header.source_scope, ids
+    for operation in operations:
+        if isinstance(operation, Upsert):
+            _upsert(connection, operation.record, header.source_scope)
+            upserted += 1
+            ids.append(operation.record.id)
+        else:
+            deleted += _delete_one(
+                connection, header.collection, operation.id, header.source_scope
             )
+    if header.kind == "snapshot":
+        deleted += _delete_missing(
+            connection, header.collection, header.source_scope, ids
+        )
     return upserted, deleted
 
 
@@ -236,6 +248,8 @@ def fetch_candidates(
     connection: sqlite3.Connection,
     words: Sequence[str],
     collections: Sequence[str],
+    *,
+    source_scope: str | None = None,
 ) -> list[Candidate]:
     """Return matching passages ordered by keyword score, collection and id."""
     sql = (
@@ -250,6 +264,9 @@ def fetch_candidates(
         placeholders = ", ".join("?" for _ in collections)
         sql += f" AND p.collection IN ({placeholders})"
         parameters.extend(collections)
+    if source_scope is not None:
+        sql += " AND p.source_scope = ?"
+        parameters.append(source_scope)
     sql += " ORDER BY score DESC, p.collection, p.id"
     rows = connection.execute(sql, parameters).fetchall()
     return [_candidate_from_row(row) for row in rows]
