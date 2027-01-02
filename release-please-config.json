@@ -7,6 +7,10 @@
     "tools/search": {
       "release-type": "python",
       "package-name": "retrieval"
+    },
+    "tools/ticket-search": {
+      "release-type": "python",
+      "package-name": "ticket-search"
     }
   }
 }
